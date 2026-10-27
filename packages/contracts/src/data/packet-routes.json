@@ -1,0 +1,16 @@
+{
+  "151": "energyMeterCommand",
+  "160": "energyMeterCommandAck",
+  "152": "energyMeterReadings",
+  "153": "energyMeterReadings",
+  "3": "acCommand",
+  "103": "acCommand",
+  "13": "acCommandAck",
+  "113": "acCommandAck",
+  "4": "acManualRemoteEvent",
+  "104": "acManualRemoteEvent",
+  "119": "groupCommandAck",
+  "120": "groupCommandAck",
+  "20": "groupCommandAck",
+  "21": "groupCommandAck"
+}

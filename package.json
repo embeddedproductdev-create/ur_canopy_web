@@ -1,0 +1,30 @@
+{
+  "name": "energy-meter-platform",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/contracts",
+    "apps/ingest",
+    "apps/api",
+    "apps/simulator",
+    "apps/web"
+  ],
+  "scripts": {
+    "build": "tsc -b packages/contracts apps/ingest apps/api apps/simulator",
+    "test": "npm run build && vitest run && npm run test --workspace=@energy/web",
+    "typecheck": "tsc -b --pretty false packages/contracts apps/ingest apps/api apps/simulator",
+    "start": "npm run start --workspace=@energy/web",
+    "web:build": "npm run build --workspace=@energy/web",
+    "web:test": "npm run test --workspace=@energy/web",
+    "web:lint": "npm run lint --workspace=@energy/web"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "5.8.3",
+    "vitest": "^5.0.5"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@energy/ingest",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "build": "tsc -b",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@energy/contracts": "0.1.0",
+    "mongodb": "^6.17.0",
+    "mqtt": "^5.14.0"
+  }
+}

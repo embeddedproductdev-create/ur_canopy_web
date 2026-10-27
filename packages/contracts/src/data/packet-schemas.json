@@ -1,0 +1,238 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "oneOf": [
+    {
+      "title": "Energy meter command 151",
+      "type": "object",
+      "required": [
+        "JsonPacketID",
+        "Action",
+        "Label",
+        "RegCount",
+        "RegisterMap"
+      ],
+      "properties": {
+        "JsonPacketID": { "const": 151 },
+        "Action": { "enum": ["ADD", "UPDATE", "REMOVE"] },
+        "Label": { "type": "string", "maxLength": 19 },
+        "RegCount": { "type": "integer", "minimum": 0, "maximum": 30 },
+        "RegisterMap": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "object",
+            "required": ["ParamIdx", "Available", "ModbusAddr", "DataType"],
+            "properties": {
+              "ParamIdx": { "type": "integer" },
+              "Available": { "type": ["integer", "boolean"] },
+              "ModbusAddr": { "type": "integer" },
+              "DataType": { "type": "string" }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "Energy meter command acknowledgement 160",
+      "type": "object",
+      "required": [
+        "JsonPacketID",
+        "GwySerNo",
+        "NodeSerNo",
+        "SlaveAddr",
+        "MsgSeqNo",
+        "ErrorSource",
+        "ErrorCode",
+        "ErrorMsg",
+        "Rssi"
+      ],
+      "properties": {
+        "JsonPacketID": { "const": 160 },
+        "ErrorSource": { "enum": ["GATEWAY", "NODE"] },
+        "ErrorCode": { "type": ["integer", "string"] },
+        "ErrorMsg": { "type": "string" },
+        "Rssi": { "type": "number" },
+        "GwySerNo": { "type": "string" },
+        "NodeSerNo": { "type": "string" },
+        "SlaveAddr": { "type": ["integer", "string"] },
+        "MsgSeqNo": { "type": ["integer", "string"] }
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "Energy meter readings 152",
+      "type": "object",
+      "required": [
+        "JsonPacketID",
+        "GwySerNo",
+        "NodeSerNo",
+        "SlaveAddr",
+        "MsgSeqNo",
+        "Readings",
+        "ErrorCode",
+        "ErrorMsg"
+      ],
+      "properties": {
+        "JsonPacketID": { "const": 152 },
+        "Readings": { "$ref": "#/definitions/readings" },
+        "ErrorCode": { "type": ["integer", "string"] },
+        "ErrorMsg": { "type": "string" },
+        "GwySerNo": { "type": "string" },
+        "NodeSerNo": { "type": "string" },
+        "SlaveAddr": { "type": ["integer", "string"] },
+        "MsgSeqNo": { "type": ["integer", "string"] }
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "Energy meter readings 153",
+      "type": "object",
+      "required": [
+        "JsonPacketID",
+        "GwySerNo",
+        "NodeSerNo",
+        "SlaveAddr",
+        "MsgSeqNo",
+        "Readings",
+        "ErrorCode",
+        "ErrorMsg"
+      ],
+      "properties": {
+        "JsonPacketID": { "const": 153 },
+        "Readings": { "$ref": "#/definitions/readings" },
+        "ErrorCode": { "type": ["integer", "string"] },
+        "ErrorMsg": { "type": "string" },
+        "GwySerNo": { "type": "string" },
+        "NodeSerNo": { "type": "string" },
+        "SlaveAddr": { "type": ["integer", "string"] },
+        "MsgSeqNo": { "type": ["integer", "string"] }
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "AC command 3",
+      "type": "object",
+      "required": ["JsonPacketID", "currACState"],
+      "properties": {
+        "JsonPacketID": { "const": 3 },
+        "currACState": { "$ref": "#/definitions/acState" }
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "AC command 103",
+      "type": "object",
+      "required": ["JsonPacketID", "currACState"],
+      "properties": {
+        "JsonPacketID": { "const": 103 },
+        "currACState": { "$ref": "#/definitions/acState" }
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "AC acknowledgement 13",
+      "type": "object",
+      "required": ["JsonPacketID", "currACState"],
+      "properties": {
+        "JsonPacketID": { "const": 13 },
+        "currACState": { "$ref": "#/definitions/acState" }
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "AC acknowledgement 113",
+      "type": "object",
+      "required": ["JsonPacketID", "currACState"],
+      "properties": {
+        "JsonPacketID": { "const": 113 },
+        "currACState": { "$ref": "#/definitions/acState" }
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "AC manual remote event 4",
+      "type": "object",
+      "required": ["JsonPacketID", "currACState"],
+      "properties": {
+        "JsonPacketID": { "const": 4 },
+        "currACState": { "$ref": "#/definitions/acState" }
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "AC manual remote event 104",
+      "type": "object",
+      "required": ["JsonPacketID", "currACState"],
+      "properties": {
+        "JsonPacketID": { "const": 104 },
+        "currACState": { "$ref": "#/definitions/acState" }
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "Group acknowledgement 119",
+      "type": "object",
+      "required": ["JsonPacketID", "Seq"],
+      "properties": {
+        "JsonPacketID": { "const": 119 },
+        "Seq": { "type": ["integer", "string"] }
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "Group acknowledgement 120",
+      "type": "object",
+      "required": ["JsonPacketID", "Seq"],
+      "properties": {
+        "JsonPacketID": { "const": 120 },
+        "Seq": { "type": ["integer", "string"] }
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "Group acknowledgement 20",
+      "type": "object",
+      "required": ["JsonPacketID", "Seq"],
+      "properties": {
+        "JsonPacketID": { "const": 20 },
+        "Seq": { "type": ["integer", "string"] }
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "Group acknowledgement 21",
+      "type": "object",
+      "required": ["JsonPacketID", "Seq"],
+      "properties": {
+        "JsonPacketID": { "const": 21 },
+        "Seq": { "type": ["integer", "string"] }
+      },
+      "additionalProperties": true
+    }
+  ],
+  "definitions": {
+    "readings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["Idx", "Available", "Raw"],
+        "properties": {
+          "Idx": { "type": "integer" },
+          "Available": { "type": ["integer", "boolean"] },
+          "Raw": {}
+        },
+        "additionalProperties": true
+      }
+    },
+    "acState": {
+      "type": "object",
+      "properties": {
+        "AmbientTemperature": { "type": "number" }
+      },
+      "additionalProperties": true
+    }
+  }
+}
