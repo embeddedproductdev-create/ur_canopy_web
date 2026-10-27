@@ -1,0 +1,50 @@
+<!-- TODO(Figma frame: Login): Replace this clean demo sign-in placeholder with the client login frame. -->
+<main class="login-page">
+  <section class="login-art">
+    <a class="login-brand" routerLink="/login">
+      <span class="brand-mark"><i class="fa-solid fa-bolt" aria-hidden="true"></i></span>
+      <span><strong>energy<span>OS</span></strong><small>MONITORING PLATFORM</small></span>
+    </a>
+    <div class="art-content">
+      <span class="eyebrow">ENERGY INTELLIGENCE, SIMPLIFIED</span>
+      <h1>See the full picture.<br><span>Make every watt count.</span></h1>
+      <p>One clear view of energy, comfort and performance across every connected site.</p>
+      <div class="art-metric">
+        <div class="metric-icon"><i class="fa-solid fa-leaf" aria-hidden="true"></i></div>
+        <div><strong>18.6% <span>↓</span></strong><small>energy use this month</small></div>
+        <div class="mini-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+    </div>
+    <small class="login-art-footer">A clearer view of a more efficient future.</small>
+  </section>
+
+  <section class="login-form-wrap">
+    <div class="login-form">
+      <span class="mobile-brand">ENERGYOS · DEMO WORKSPACE</span>
+      <span class="eyebrow">WELCOME BACK</span>
+      <h2>Sign in to your workspace</h2>
+      <p class="form-intro">Choose a sample role to explore its dashboard and data scope.</p>
+
+      <label class="field-label" for="demo-role">Demo account</label>
+      <div class="role-options">
+        @for (item of roles; track item.role) {
+          <button
+            type="button"
+            class="role-option"
+            [class.role-selected]="selectedRole() === item.role"
+            (click)="selectedRole.set(item.role)"
+          >
+            <span class="role-radio"><span></span></span>
+            <span class="role-copy"><strong>{{ item.name }}</strong><small>{{ item.email }}</small></span>
+            @if (item.role === "platform_admin") { <span class="role-tag">ALL SITES</span> }
+          </button>
+        }
+      </div>
+      <button class="sign-in-button" type="button" (click)="login()">
+        Continue to dashboard <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+      </button>
+      <p class="demo-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Demo access only. No password is required.</p>
+      <small class="login-legal">By continuing, you agree to the demo workspace terms.</small>
+    </div>
+  </section>
+</main>

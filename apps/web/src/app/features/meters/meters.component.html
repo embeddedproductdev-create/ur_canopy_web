@@ -1,0 +1,124 @@
+<!-- TODO(Figma frame: Settings / Meters): Replace the meter list and command form with the client Figma frame. -->
+<section class="meters-page">
+  <header class="page-heading">
+    <div>
+      <div class="breadcrumb">SETTINGS <i class="fa-solid fa-chevron-right" aria-hidden="true"></i> METER MANAGEMENT</div>
+      <h1>Energy meters</h1>
+      <p>Manage meter profiles, register mappings and device commands.</p>
+    </div>
+    <button class="primary-button" type="button" (click)="openAddForm()">
+      <i class="fa-solid fa-plus" aria-hidden="true"></i> Add meter
+    </button>
+  </header>
+
+  <section class="meters-summary">
+    <div><span class="summary-icon online"><i class="fa-solid fa-signal" aria-hidden="true"></i></span><span><small>Online</small><strong>{{ onlineCount() }}</strong></span></div>
+    <div><span class="summary-icon offline"><i class="fa-solid fa-plug-circle-xmark" aria-hidden="true"></i></span><span><small>Offline</small><strong>{{ offlineCount() }}</strong></span></div>
+    <div><span class="summary-icon maintenance"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i></span><span><small>Maintenance</small><strong>{{ maintenanceCount() }}</strong></span></div>
+    <div class="summary-total"><small>Total meters</small><strong>{{ meters().length }}</strong></div>
+  </section>
+
+  @if (commandMessage()) {
+    <div class="command-message" [class.command-pending]="commandStatus() === 'pending'" [class.command-success]="commandStatus() === 'success'" [class.command-error]="commandStatus() === 'error'">
+      @if (commandStatus() === "pending") { <span class="loading-spinner"></span> }
+      @else if (commandStatus() === "success") { <i class="fa-solid fa-circle-check" aria-hidden="true"></i> }
+      @else if (commandStatus() === "error") { <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> }
+      @else { <i class="fa-solid fa-circle-info" aria-hidden="true"></i> }
+      <span>{{ commandMessage() }}</span>
+      @if (confirmingRemoveId()) {
+        <button type="button" class="confirm-remove" [disabled]="submitting()" (click)="confirmPendingRemoval()">Confirm remove</button>
+        <button type="button" class="cancel-remove" [disabled]="submitting()" (click)="cancelRemove()">Cancel</button>
+      }
+    </div>
+  }
+
+  <section class="meter-table-card">
+    <header class="table-card-heading"><div><h2>Meter inventory</h2><p>Devices visible to your account and site access.</p></div><span class="count-pill">{{ meters().length }} devices</span></header>
+    @if (loading()) {
+      <div class="list-state"><span class="loading-spinner"></span> Loading meters…</div>
+    } @else if (loadError()) {
+      <div class="list-state error-state" role="alert"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>{{ loadError() }}</span><button type="button" (click)="retry()">Try again</button></div>
+    } @else if (meters().length === 0) {
+      <div class="list-state empty-state"><i class="fa-solid fa-gauge" aria-hidden="true"></i><strong>No meters in this scope</strong><span>Add a meter to start managing its register template.</span></div>
+    } @else {
+      <div class="table-scroll">
+        <table class="meters-table">
+          <thead><tr><th>METER</th><th>GATEWAY / NODE</th><th>SITE</th><th>STATUS</th><th>REGISTERS</th><th>LAST SEEN</th><th>ACTIONS</th></tr></thead>
+          <tbody>
+            @for (meter of meters(); track meter.id) {
+              <tr>
+                <td><div class="meter-primary"><span class="meter-icon"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i></span><span><strong>{{ meter.label }}</strong><small>{{ meter.id }}</small></span></div></td>
+                <td><div class="serial-value">{{ meter.gatewaySerial }}</div><small class="serial-secondary">{{ meter.nodeSerial }} · Slave {{ meter.slaveAddress }}</small></td>
+                <td><span class="site-value">{{ meter.siteName }}</span></td>
+                <td><app-status-badge [value]="meter.status" /></td>
+                <td><span class="register-count">{{ meter.registers.length }} mapped</span></td>
+                <td class="last-seen">{{ meter.lastSeen | date: "dd MMM, HH:mm" }}</td>
+                <td><div class="row-actions">
+                  <button type="button" aria-label="Edit meter" title="Edit meter" (click)="editMeter(meter)"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i></button>
+                  <button type="button" aria-label="Remove meter" title="Remove meter" class="remove-action" (click)="requestRemove(meter)"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>
+                </div></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+
+  @if (formVisible()) {
+    <div class="modal-backdrop" role="presentation" (click)="closeForm()">
+      <section class="meter-modal" role="dialog" aria-modal="true" aria-labelledby="meter-form-title" (click)="$event.stopPropagation()">
+        <header class="modal-heading">
+          <div><span class="modal-eyebrow">{{ formAction() }} METER COMMAND</span><h2 id="meter-form-title">{{ formAction() === "ADD" ? "Add energy meter" : "Update energy meter" }}</h2><p>Configure the device and its register mapping.</p></div>
+          <button type="button" class="close-button" aria-label="Close form" [disabled]="submitting()" (click)="closeForm()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </header>
+        <form [formGroup]="meterForm" (ngSubmit)="submitCommand()">
+          <div class="form-grid">
+            <label class="form-field">Meter label <span class="required">*</span>
+              <input type="text" formControlName="label" maxlength="19" placeholder="e.g. Main incomer" />
+              <small class="field-hint" [class.field-error]="meterForm.controls.label.invalid && meterForm.controls.label.touched">{{ meterForm.controls.label.value.length }}/19 characters · unique within the site</small>
+              @if (meterForm.controls.label.hasError("maxlength") && meterForm.controls.label.touched) { <small class="validation-error">Labels must be 19 characters or fewer.</small> }
+              @if (meterForm.controls.label.hasError("required") && meterForm.controls.label.touched) { <small class="validation-error">A meter label is required.</small> }
+            </label>
+            <label class="form-field">Site <span class="required">*</span>
+              <select formControlName="siteId"><option value="" disabled>Select site</option>@for (site of sites(); track site.id) { <option [value]="site.id">{{ site.name }}</option> }</select>
+            </label>
+            <label class="form-field">Gateway serial number <span class="required">*</span><input type="text" formControlName="gatewaySerial" placeholder="e.g. GWY00013" /></label>
+            <label class="form-field">Node serial number <span class="required">*</span><input type="text" formControlName="nodeSerial" placeholder="e.g. NODE-001" /></label>
+            <label class="form-field">Slave address <span class="required">*</span><input type="number" min="1" max="247" formControlName="slaveAddress" /></label>
+          </div>
+
+          <div class="register-heading">
+            <div><h3>Register mapping</h3><p>Map Modbus registers to the parameter catalog.</p></div>
+            <button type="button" class="add-register" [disabled]="registers.length >= 30" (click)="addRegister()"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add row <span>{{ registers.length }}/30</span></button>
+          </div>
+          <div class="register-table-wrap">
+            <table class="register-table">
+              <thead><tr><th>PARAM IDX</th><th>AVAILABLE</th><th>MODBUS ADDRESS</th><th>DATA TYPE</th><th></th></tr></thead>
+              <tbody formArrayName="registers">
+                @for (register of registers.controls; track $index) {
+                  <tr [formGroupName]="$index">
+                    <td><input aria-label="Parameter index" type="number" min="0" max="65535" formControlName="ParamIdx" /></td>
+                    <td><select aria-label="Register available" formControlName="Available"><option [ngValue]="1">Yes</option><option [ngValue]="0">No</option></select></td>
+                    <td><input aria-label="Modbus address" type="number" min="0" max="65535" formControlName="ModbusAddr" /></td>
+                    <td><select aria-label="Data type" formControlName="DataType">@for (type of dataTypes; track type) { <option [value]="type">{{ type }}</option> }</select></td>
+                    <td><button type="button" class="remove-register" aria-label="Remove register row" [disabled]="registers.length <= 1" (click)="removeRegister($index)"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (meterForm.invalid && meterForm.touched) { <p class="form-validation"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> Please fix the highlighted values before sending this command.</p> }
+          <footer class="modal-actions">
+            <button type="button" class="secondary-button" [disabled]="submitting()" (click)="closeForm()">Cancel</button>
+            <button type="submit" class="primary-button" [disabled]="submitting()">
+              @if (submitting()) { <span class="loading-spinner"></span> Command pending… }
+              @else { <i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send {{ formAction() }} command }
+            </button>
+          </footer>
+        </form>
+      </section>
+    </div>
+  }
+  <p class="sample-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Sample meter inventory and acknowledgement timings are for development only.</p>
+</section>

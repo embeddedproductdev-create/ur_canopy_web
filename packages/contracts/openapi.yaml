@@ -1,0 +1,241 @@
+openapi: 3.1.0
+info:
+  title: Energy Meter Platform API
+  version: 0.1.0
+  description: Initial client-facing contract for the Angular monitoring dashboard.
+servers:
+  - url: /api
+    description: Same-origin API in production; local API may be configured per environment.
+security:
+  - bearerAuth: []
+paths:
+  /sites:
+    get:
+      operationId: listSites
+      summary: List sites visible to the authenticated user
+      responses:
+        "200":
+          description: Visible sites
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Site"
+  /dashboard:
+    get:
+      operationId: getDashboard
+      summary: Read dashboard KPIs and chart series
+      parameters:
+        - $ref: "#/components/parameters/StartDate"
+        - $ref: "#/components/parameters/EndDate"
+        - in: query
+          name: state
+          schema: { type: string }
+        - in: query
+          name: city
+          schema: { type: string }
+        - in: query
+          name: zone
+          schema: { type: string }
+      responses:
+        "200":
+          description: Dashboard metrics and trends
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Dashboard"
+  /alerts:
+    get:
+      operationId: listAlerts
+      summary: List alerts visible to the authenticated user
+      parameters:
+        - in: query
+          name: search
+          schema: { type: string }
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [all, open, acknowledged, resolved]
+      responses:
+        "200":
+          description: Matching alerts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Alert"
+  /meters:
+    get:
+      operationId: listMeters
+      summary: List meters visible to the authenticated user
+      responses:
+        "200":
+          description: Matching meters
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Meter"
+    post:
+      operationId: createMeter
+      summary: Create a meter and queue an ADD command
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MeterCommandInput"
+      responses:
+        "202":
+          description: Command accepted and pending device acknowledgement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeterCommandResult"
+  /meters/{meterId}:
+    parameters:
+      - in: path
+        name: meterId
+        required: true
+        schema: { type: string }
+    put:
+      operationId: updateMeter
+      summary: Update a meter and queue an UPDATE command
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MeterCommandInput"
+      responses:
+        "202":
+          description: Command accepted and pending device acknowledgement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeterCommandResult"
+    delete:
+      operationId: removeMeter
+      summary: Remove a meter and queue a REMOVE command
+      responses:
+        "202":
+          description: Command accepted and pending device acknowledgement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeterCommandResult"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    StartDate:
+      in: query
+      name: startDate
+      schema: { type: string, format: date }
+    EndDate:
+      in: query
+      name: endDate
+      schema: { type: string, format: date }
+  schemas:
+    Site:
+      type: object
+      required: [id, tenantId, name, state, city, zone]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        name: { type: string }
+        state: { type: string }
+        city: { type: string }
+        zone: { type: string }
+    Kpi:
+      type: object
+      required: [label, value, unit, detail, trend]
+      properties:
+        label: { type: string }
+        value: { type: string }
+        unit: { type: string }
+        detail: { type: string }
+        trend: { type: string, enum: [up, down, neutral] }
+    EnergyPoint:
+      type: object
+      required: [period, monthly, today]
+      properties:
+        period: { type: string }
+        monthly: { type: number }
+        today: { type: number }
+    TemperaturePoint:
+      type: object
+      required: [time, setTemperature, roomTemperature]
+      properties:
+        time: { type: string }
+        setTemperature: { type: number }
+        roomTemperature: { type: number }
+    Dashboard:
+      type: object
+      required: [kpis, energy, temperature]
+      properties:
+        kpis: { type: array, items: { $ref: "#/components/schemas/Kpi" } }
+        energy: { type: array, items: { $ref: "#/components/schemas/EnergyPoint" } }
+        temperature: { type: array, items: { $ref: "#/components/schemas/TemperaturePoint" } }
+    Alert:
+      type: object
+      required: [id, tenantId, siteId, siteName, deviceName, category, message, severity, status, createdAt]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        siteId: { type: string }
+        siteName: { type: string }
+        deviceName: { type: string }
+        category: { type: string }
+        message: { type: string }
+        severity: { type: string, enum: [critical, warning, info] }
+        status: { type: string, enum: [open, acknowledged, resolved] }
+        createdAt: { type: string, format: date-time }
+    MeterRegister:
+      type: object
+      required: [ParamIdx, Available, ModbusAddr, DataType]
+      properties:
+        ParamIdx: { type: integer, minimum: 0, maximum: 65535 }
+        Available: { type: integer, enum: [0, 1] }
+        ModbusAddr: { type: integer, minimum: 0, maximum: 65535 }
+        DataType: { type: string, enum: [UINT16, INT16, UINT32, INT32, FLOAT32] }
+    Meter:
+      type: object
+      required: [id, tenantId, siteId, siteName, gatewaySerial, nodeSerial, slaveAddress, label, status, lastSeen, registers]
+      properties:
+        id: { type: string }
+        tenantId: { type: string }
+        siteId: { type: string }
+        siteName: { type: string }
+        gatewaySerial: { type: string }
+        nodeSerial: { type: string }
+        slaveAddress: { type: integer }
+        label: { type: string, maxLength: 19 }
+        status: { type: string, enum: [online, offline, maintenance] }
+        lastSeen: { type: string, format: date-time }
+        registers: { type: array, maxItems: 30, items: { $ref: "#/components/schemas/MeterRegister" } }
+    MeterCommandInput:
+      type: object
+      required: [siteId, label, gatewaySerial, nodeSerial, slaveAddress, registers]
+      properties:
+        siteId: { type: string }
+        label: { type: string, maxLength: 19 }
+        gatewaySerial: { type: string }
+        nodeSerial: { type: string }
+        slaveAddress: { type: integer, minimum: 1, maximum: 247 }
+        registers: { type: array, minItems: 1, maxItems: 30, items: { $ref: "#/components/schemas/MeterRegister" } }
+        action: { type: string, enum: [ADD, UPDATE] }
+    MeterCommandResult:
+      type: object
+      required: [meter, action, status]
+      properties:
+        meter: { $ref: "#/components/schemas/Meter" }
+        action: { type: string, enum: [ADD, UPDATE, REMOVE] }
+        status: { type: string, enum: [pending, success, error] }

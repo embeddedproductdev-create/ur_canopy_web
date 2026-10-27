@@ -1,0 +1,47 @@
+.alerts-page { display: grid; gap: 17px; }
+.page-heading { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
+.breadcrumb { display: flex; align-items: center; gap: 8px; color: #96a2ad; font-size: 8px; font-weight: 700; letter-spacing: 1px; }
+.breadcrumb i { font-size: 7px; }
+.page-heading h1 { margin: 7px 0 5px; color: #20384e; font-size: 22px; font-weight: 700; letter-spacing: -.7px; }
+.page-heading p { margin: 0; color: #83909c; font-size: 10px; }
+.export-button { display: flex; height: 36px; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #35866b; border-radius: 7px; background: #35866b; color: #fff; font-size: 9px; font-weight: 700; }
+.export-button:hover:not(:disabled) { background: #277258; }
+.export-button:disabled { opacity: .6; }
+.alerts-toolbar { display: flex; align-items: center; gap: 13px; padding: 12px; border: 1px solid #e9edf0; border-radius: 10px; background: #fff; }
+.search-box { display: flex; height: 34px; flex: 1; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #e9edf0; border-radius: 6px; color: #93a0ab; }
+.search-box i { font-size: 10px; }
+.search-box input { width: 100%; border: 0; outline: 0; color: #506375; font-size: 9px; }
+.search-box input::placeholder { color: #a2adb6; }
+.status-filter { display: flex; align-items: center; gap: 8px; color: #82909b; font-size: 9px; }
+.status-filter select { height: 34px; min-width: 125px; padding: 0 9px; border: 1px solid #e9edf0; border-radius: 6px; outline: 0; background: #fff; color: #506375; font-size: 9px; }
+.result-count { color: #8a97a2; font-size: 9px; white-space: nowrap; }
+.result-count strong { color: #43596c; }
+.table-card { overflow: hidden; border: 1px solid #e9edf0; border-radius: 10px; background: #fff; }
+.table-scroll { overflow-x: auto; }
+.alerts-table { width: 100%; min-width: 790px; border-collapse: collapse; }
+.alerts-table th { padding: 12px 14px; border-bottom: 1px solid #edf0f2; background: #fbfcfd; color: #98a3ad; font-size: 8px; font-weight: 700; letter-spacing: .65px; text-align: left; white-space: nowrap; }
+.alerts-table td { padding: 14px; border-bottom: 1px solid #f0f2f4; color: #566b7c; font-size: 9px; vertical-align: middle; }
+.alerts-table tbody tr:last-child td { border-bottom: 0; }
+.alerts-table tbody tr:hover { background: #fbfdfc; }
+.alert-id { color: #446277; font-size: 9px; font-weight: 700; }
+.alert-message { max-width: 260px; margin-top: 4px; color: #84919d; font-size: 9px; line-height: 1.45; }
+.site-name { color: #526779; font-weight: 650; }
+.device-name { margin-top: 4px; color: #96a1aa; font-size: 8px; }
+.category { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.category i { width: 12px; color: #879a9a; font-size: 10px; text-align: center; }
+.received-at { color: #81909c !important; white-space: nowrap; }
+.list-state { display: flex; min-height: 240px; align-items: center; justify-content: center; gap: 9px; color: #8b99a4; font-size: 10px; }
+.loading-spinner { width: 16px; height: 16px; border: 2px solid #e2eee8; border-top-color: #39866b; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.error-state { color: #c56760; }
+.error-state button { padding: 7px 9px; border: 0; border-radius: 5px; background: #fff0ef; color: #bf5d56; font-size: 9px; }
+.empty-state { display: grid; justify-items: center; align-content: center; gap: 8px; color: #8b99a4; }
+.empty-state > i { margin-bottom: 3px; color: #7faa98; font-size: 21px; }
+.empty-state strong { color: #526779; font-size: 12px; }
+.empty-state span { font-size: 9px; }
+:host ::ng-deep .mat-mdc-paginator { border-top: 1px solid #edf0f2; color: #71808d; font-size: 9px; }
+:host ::ng-deep .mat-mdc-paginator-page-size-label, :host ::ng-deep .mat-mdc-paginator-range-label { font-size: 9px; }
+:host ::ng-deep .mat-mdc-paginator-container { min-height: 49px; }
+.sample-note { display: flex; align-items: center; gap: 6px; margin: -5px 0 0; color: #9aa5ae; font-size: 8px; }
+.sample-note i { color: #9ab8aa; }
+@media (max-width: 600px) { .page-heading { align-items: flex-start; } .page-heading h1 { font-size: 19px; } .alerts-toolbar { flex-wrap: wrap; } .search-box { flex-basis: 100%; } .status-filter { flex: 1; } .result-count { margin-left: auto; } }

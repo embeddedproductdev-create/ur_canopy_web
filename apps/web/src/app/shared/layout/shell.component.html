@@ -1,0 +1,81 @@
+<!-- TODO(Figma frame: App shell): Align navigation, header and responsive spacing to the client's Figma frame. -->
+<div class="app-shell">
+  <aside class="sidebar" [class.sidebar-open]="sidebarOpen()">
+    <a class="brand" routerLink="/dashboard" aria-label="Energy Monitor home">
+      <span class="brand-mark"><i class="fa-solid fa-bolt" aria-hidden="true"></i></span>
+      <span class="brand-copy"><strong>energy<span>OS</span></strong><small>MONITORING PLATFORM</small></span>
+    </a>
+
+    <div class="tenant-switch">
+      <span class="tenant-avatar">N</span>
+      <span class="tenant-copy"><small>WORKSPACE</small><strong>{{ claims()?.tenantId === "platform" ? "All companies" : "Northstar Energy" }}</strong></span>
+      <i class="fa-solid fa-chevron-down tenant-chevron" aria-hidden="true"></i>
+    </div>
+
+    <div class="nav-caption">OVERVIEW</div>
+    <nav aria-label="Main navigation">
+      @for (item of visibleNavigation(); track item.path) {
+        <a
+          class="nav-link"
+          [routerLink]="item.path"
+          routerLinkActive="nav-link-active"
+          [routerLinkActiveOptions]="{ exact: true }"
+          [attr.aria-label]="item.label"
+        >
+          <i [class]="'fa-solid ' + item.icon" aria-hidden="true"></i>
+          <span>{{ item.label }}</span>
+          @if (item.path === "/alerts") { <span class="nav-count">3</span> }
+        </a>
+      }
+    </nav>
+
+    <div class="sidebar-bottom">
+      <div class="connection-card">
+        <span class="connection-dot"></span>
+        <span><strong>All systems normal</strong><small>Last sync · 2 min ago</small></span>
+      </div>
+      <div class="sidebar-footer">EnergyOS <span>v0.1.0 · Demo</span></div>
+    </div>
+  </aside>
+
+  @if (sidebarOpen()) {
+    <button class="sidebar-scrim" type="button" aria-label="Close navigation" (click)="sidebarOpen.set(false)"></button>
+  }
+
+  <main class="main-shell">
+    <header class="topbar">
+      <button class="mobile-menu" type="button" aria-label="Toggle navigation" (click)="toggleSidebar()">
+        <i class="fa-solid fa-bars" aria-hidden="true"></i>
+      </button>
+      <div class="topbar-title"><span>Workspace</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i><strong>{{ pageTitle() }}</strong></div>
+      <div class="topbar-actions">
+        <div class="header-date"><i class="fa-regular fa-calendar" aria-hidden="true"></i><span>Tuesday, 27 October 2026</span></div>
+        <div class="btn-group notification-menu" dropdown>
+          <button class="icon-button notification-trigger" dropdownToggle type="button" aria-label="Notifications">
+            <i class="fa-regular fa-bell" aria-hidden="true"></i><span class="notification-dot"></span>
+          </button>
+          <div *dropdownMenu class="dropdown-menu dropdown-menu-end notification-panel">
+            <strong>Notifications</strong>
+            <p><span class="notification-pip critical"></span> AHU-03 is above its temperature setpoint</p>
+            <p><span class="notification-pip warning"></span> One meter needs attention</p>
+            <a routerLink="/alerts">View all alerts</a>
+          </div>
+        </div>
+        <div class="btn-group profile-menu" dropdown>
+          <button class="profile-trigger" dropdownToggle type="button">
+            <span class="profile-avatar">{{ claims()?.name?.charAt(0) ?? "U" }}</span>
+            <span class="profile-text"><strong>{{ claims()?.name }}</strong><small>{{ roleLabel() }}</small></span>
+            <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+          </button>
+          <div *dropdownMenu class="dropdown-menu dropdown-menu-end profile-dropdown">
+            <span class="profile-email">{{ claims()?.email }}</span>
+            <button type="button" (click)="logout()"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i> Sign out</button>
+          </div>
+        </div>
+      </div>
+    </header>
+    <section class="page-content">
+      <router-outlet />
+    </section>
+  </main>
+</div>
