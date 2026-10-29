@@ -3,8 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "sim": "./dist/cli.js"
+  },
   "scripts": {
-    "dev": "tsx watch src/main.ts",
-    "build": "tsc -b"
+    "dev": "tsx src/cli.ts",
+    "build": "tsc -b",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@energy/contracts": "0.1.0",
+    "mongodb": "^6.17.0",
+    "mqtt": "^5.14.0"
   }
 }

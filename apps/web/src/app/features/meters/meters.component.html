@@ -19,10 +19,10 @@
   </section>
 
   @if (commandMessage()) {
-    <div class="command-message" [class.command-pending]="commandStatus() === 'pending'" [class.command-success]="commandStatus() === 'success'" [class.command-error]="commandStatus() === 'error'">
+    <div class="command-message" [class.command-pending]="commandStatus() === 'pending'" [class.command-success]="commandStatus() === 'success'" [class.command-error]="commandStatus() === 'error' || commandStatus() === 'timeout'">
       @if (commandStatus() === "pending") { <span class="loading-spinner"></span> }
       @else if (commandStatus() === "success") { <i class="fa-solid fa-circle-check" aria-hidden="true"></i> }
-      @else if (commandStatus() === "error") { <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> }
+      @else if (commandStatus() === "error" || commandStatus() === "timeout") { <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> }
       @else { <i class="fa-solid fa-circle-info" aria-hidden="true"></i> }
       <span>{{ commandMessage() }}</span>
       @if (confirmingRemoveId()) {
@@ -54,6 +54,7 @@
                 <td><span class="register-count">{{ meter.registers.length }} mapped</span></td>
                 <td class="last-seen">{{ meter.lastSeen | date: "dd MMM, HH:mm" }}</td>
                 <td><div class="row-actions">
+                  <button type="button" aria-label="Command history" title="Command history" (click)="showHistory(meter)"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i></button>
                   <button type="button" aria-label="Edit meter" title="Edit meter" (click)="editMeter(meter)"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i></button>
                   <button type="button" aria-label="Remove meter" title="Remove meter" class="remove-action" (click)="requestRemove(meter)"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>
                 </div></td>
@@ -64,6 +65,35 @@
       </div>
     }
   </section>
+
+  @if (historyMeterId()) {
+    <section class="meter-table-card history-card" aria-label="Command history">
+      <header class="table-card-heading"><div><h2>Command history</h2><p>{{ historyMeterId() }} · newest first</p></div><button type="button" class="secondary-button" (click)="closeHistory()">Close</button></header>
+      @if (historyLoading()) {
+        <div class="list-state"><span class="loading-spinner"></span> Loading history…</div>
+      } @else if (historyError()) {
+        <div class="list-state error-state" role="alert"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>{{ historyError() }}</span></div>
+      } @else if (history().length === 0) {
+        <div class="list-state empty-state"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><strong>No commands yet</strong><span>Commands sent to this meter appear here.</span></div>
+      } @else {
+        <div class="table-scroll">
+          <table class="meters-table">
+            <thead><tr><th>TIME</th><th>ACTION</th><th>STATUS</th><th>RESULT</th></tr></thead>
+            <tbody>
+              @for (command of history(); track command.id) {
+                <tr>
+                  <td class="last-seen">{{ command.createdAt | date: "dd MMM, HH:mm:ss" }}</td>
+                  <td>{{ command.action }}</td>
+                  <td><app-status-badge [value]="command.status" /></td>
+                  <td>{{ command.message ?? "Waiting for acknowledgement" }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  }
 
   @if (formVisible()) {
     <div class="modal-backdrop" role="presentation" (click)="closeForm()">

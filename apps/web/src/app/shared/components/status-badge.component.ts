@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, Input } from "@angular/core";
-import type { AlertSeverity, AlertStatus, MeterStatus } from "../../core/models";
+import type { AlertSeverity, AlertStatus, MeterCommandStatus, MeterStatus } from "../../core/models";
 
-type BadgeValue = AlertSeverity | AlertStatus | MeterStatus;
+type BadgeValue = AlertSeverity | AlertStatus | MeterStatus | MeterCommandStatus;
 
 @Component({
   selector: "app-status-badge",
@@ -20,6 +20,7 @@ type BadgeValue = AlertSeverity | AlertStatus | MeterStatus;
     .open, .pending { background: #fff6e8; color: #a97628; }
     .acknowledged { background: #eef3fa; color: #55759b; }
     .error { background: #fff0ef; color: #d45d55; }
+    .timeout { background: #fff7e9; color: #b77a22; }
   `],
   changeDetection: ChangeDetectionStrategy.OnPush
 })

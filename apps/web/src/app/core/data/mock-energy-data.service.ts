@@ -7,6 +7,7 @@ import {
   type DataScope,
   type EnergyAlert,
   type Meter,
+  type MeterCommandRecord,
   type MeterCommandResult,
   type MeterInput,
   type Site
@@ -198,6 +199,7 @@ const DASHBOARD_SAMPLE: DashboardData = {
 export class MockEnergyDataService implements EnergyDataPort {
   private readonly metersState = new BehaviorSubject<readonly Meter[]>(INITIAL_METERS);
   private nextMeterId = 1;
+  private readonly commandHistory: MeterCommandRecord[] = [];
 
   getSites(scope: DataScope): Observable<readonly Site[]> {
     return of(this.scopeSites(scope)).pipe(delay(180));
@@ -234,6 +236,10 @@ export class MockEnergyDataService implements EnergyDataPort {
     );
   }
 
+  getMeterCommands(_scope: DataScope, meterId: string): Observable<readonly MeterCommandRecord[]> {
+    return of(this.commandHistory.filter((command) => command.meterId === meterId).reverse()).pipe(delay(120));
+  }
+
   saveMeter(
     scope: DataScope,
     input: MeterInput,
@@ -263,6 +269,7 @@ export class MockEnergyDataService implements EnergyDataPort {
     return of({ meter, action, status: "success" as const }).pipe(
       delay(1250),
       tap(() => {
+        this.recordCommand(meter.id, action);
         const updated = existing === undefined
           ? [...this.metersState.value, meter]
           : this.metersState.value.map((item) => item.id === existing.id ? meter : item);
@@ -283,9 +290,26 @@ export class MockEnergyDataService implements EnergyDataPort {
     return of({ meter, action: "REMOVE" as const, status: "success" as const }).pipe(
       delay(900),
       tap(() => {
+        this.recordCommand(meterId, "REMOVE");
         this.metersState.next(this.metersState.value.filter((item) => item.id !== meterId));
       })
     );
+  }
+
+  private recordCommand(meterId: string, action: MeterCommandRecord["action"]): void {
+    const now = new Date().toISOString();
+    this.commandHistory.push({
+      id: `mock-cmd-${this.commandHistory.length + 1}`,
+      meterId,
+      action,
+      status: "success",
+      message: `${action} acknowledged by the device.`,
+      msgSeqNo: this.commandHistory.length,
+      createdAt: now,
+      acknowledgedAt: now,
+      errorSource: null,
+      errorCode: null
+    });
   }
 
   private scopeSites(scope: DataScope): readonly Site[] {

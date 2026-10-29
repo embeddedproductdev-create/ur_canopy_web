@@ -1,0 +1,158 @@
+{
+  "tenants": [
+    { "tenantId": "tenant-001", "siteId": null, "slug": "sample-tenant-one", "name": "Sample Tenant One" },
+    { "tenantId": "tenant-002", "siteId": null, "slug": "sample-tenant-two", "name": "Sample Tenant Two" }
+  ],
+  "sites": [
+    { "tenantId": "tenant-001", "siteId": "site-001", "name": "Sample Office", "siteType": "office" },
+    { "tenantId": "tenant-001", "siteId": "site-002", "name": "Sample Mall", "siteType": "mall" },
+    { "tenantId": "tenant-002", "siteId": "site-003", "name": "Sample Factory", "siteType": "factory" }
+  ],
+  "gateways": [
+    { "tenantId": "tenant-001", "siteId": "site-001", "GwySerNo": "GWY00013" },
+    { "tenantId": "tenant-001", "siteId": "site-002", "GwySerNo": "GWY00014" },
+    { "tenantId": "tenant-002", "siteId": "site-003", "GwySerNo": "GWY00015" }
+  ],
+  "nodes": [
+    { "meterId": "meter-00001", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00001", "SlaveAddr": 1 },
+    { "meterId": "meter-00002", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00002", "SlaveAddr": 2 },
+    { "meterId": "meter-00003", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00003", "SlaveAddr": 3 },
+    { "meterId": "meter-00004", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00004", "SlaveAddr": 4 },
+    { "meterId": "meter-00005", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00005", "SlaveAddr": 1 },
+    { "meterId": "meter-00006", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00006", "SlaveAddr": 2 },
+    { "meterId": "meter-00007", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00007", "SlaveAddr": 3 },
+    { "meterId": "meter-00008", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00008", "SlaveAddr": 4 },
+    { "meterId": "meter-00009", "GwySerNo": "GWY00015", "NodeSerNo": "NODE00009", "SlaveAddr": 1 },
+    { "meterId": "meter-00010", "GwySerNo": "GWY00015", "NodeSerNo": "NODE00010", "SlaveAddr": 2 }
+  ],
+  "nodeDefaults": {
+    "meterIdPrefix": "meter-",
+    "meterIdDigits": 5,
+    "nodeSerialPrefix": "NODE",
+    "nodeSerialDigits": 5,
+    "slaveAddressCycle": 4
+  },
+  "meterDefaults": {
+    "brandKey": "sample-brand",
+    "labelPrefix": "Sample meter",
+    "registerTemplate": [
+      { "ParamIdx": 1, "Available": 1, "ModbusAddr": 0, "DataType": "float32" },
+      { "ParamIdx": 2, "Available": 1, "ModbusAddr": 2, "DataType": "float32" },
+      { "ParamIdx": 3, "Available": 1, "ModbusAddr": 4, "DataType": "float32" },
+      { "ParamIdx": 4, "Available": 1, "ModbusAddr": 6, "DataType": "float32" },
+      { "ParamIdx": 5, "Available": 1, "ModbusAddr": 8, "DataType": "float32" },
+      { "ParamIdx": 6, "Available": 1, "ModbusAddr": 10, "DataType": "float32" },
+      { "ParamIdx": 7, "Available": 0, "ModbusAddr": 12, "DataType": "float32" },
+      { "ParamIdx": 8, "Available": 1, "ModbusAddr": 14, "DataType": "float32" }
+    ]
+  },
+  "parameters": [
+    { "ParamIdx": 1, "key": "energy_kwh", "unit": "kWh", "group": "energy", "rollupType": "delta", "semantic": "energyKwh" },
+    { "ParamIdx": 2, "key": "active_power_kw", "unit": "kW", "group": "power", "rollupType": "average", "semantic": "activePowerKw" },
+    { "ParamIdx": 3, "key": "voltage_v", "unit": "V", "group": "electrical", "rollupType": "average", "semantic": "voltageV" },
+    { "ParamIdx": 4, "key": "frequency_hz", "unit": "Hz", "group": "electrical", "rollupType": "average", "semantic": "frequencyHz" },
+    { "ParamIdx": 5, "key": "power_factor", "unit": "ratio", "group": "electrical", "rollupType": "average", "semantic": "powerFactor" },
+    { "ParamIdx": 6, "key": "thd_percent", "unit": "%", "group": "quality", "rollupType": "average", "semantic": "thdPercent" },
+    { "ParamIdx": 7, "key": "placeholder_parameter_7", "unit": "", "group": "placeholder", "rollupType": "last", "semantic": "unused" },
+    { "ParamIdx": 8, "key": "current_a", "unit": "A", "group": "electrical", "rollupType": "average", "semantic": "currentA" }
+  ],
+  "simulation": {
+    "intervalSeconds": 300,
+    "metersPerDay": 288,
+    "randomSeed": 20261027,
+    "siteTypes": {
+      "office": {
+        "maxPowerKw": 42,
+        "dailyLoad": [
+          { "fromHour": 0, "toHour": 6, "factor": 0.12 },
+          { "fromHour": 6, "toHour": 8, "factor": 0.35 },
+          { "fromHour": 8, "toHour": 18, "factor": 0.82 },
+          { "fromHour": 18, "toHour": 21, "factor": 0.38 },
+          { "fromHour": 21, "toHour": 24, "factor": 0.16 }
+        ]
+      },
+      "mall": {
+        "maxPowerKw": 105,
+        "dailyLoad": [
+          { "fromHour": 0, "toHour": 7, "factor": 0.1 },
+          { "fromHour": 7, "toHour": 10, "factor": 0.4 },
+          { "fromHour": 10, "toHour": 21, "factor": 0.9 },
+          { "fromHour": 21, "toHour": 24, "factor": 0.24 }
+        ]
+      },
+      "factory": {
+        "maxPowerKw": 180,
+        "dailyLoad": [
+          { "fromHour": 0, "toHour": 5, "factor": 0.55 },
+          { "fromHour": 5, "toHour": 7, "factor": 0.72 },
+          { "fromHour": 7, "toHour": 19, "factor": 0.94 },
+          { "fromHour": 19, "toHour": 22, "factor": 0.74 },
+          { "fromHour": 22, "toHour": 24, "factor": 0.6 }
+        ]
+      }
+    },
+    "valueRanges": {
+      "noiseFraction": 0.06,
+      "voltageV": { "min": 226, "max": 234 },
+      "frequencyHz": { "min": 49.8, "max": 50.2 },
+      "powerFactor": { "min": 0.88, "max": 0.99 },
+      "thdPercent": { "min": 1, "max": 5 },
+      "phaseCount": 3,
+      "minimumPowerKw": 0.2
+    },
+    "acState": {
+      "Power": "ON",
+      "Mode": "COOL",
+      "SetTemperature": 23,
+      "RoomTemperature": 26,
+      "FanSpeed": "AUTO",
+      "AmbientTemperature": 28.5
+    }
+  },
+  "commandResponder": {
+    "minimumLatencyMs": 40,
+    "maximumLatencyMs": 250,
+    "failureRate": 0.01,
+    "rssiDbm": -48,
+    "maxDevicesPerGateway": 256,
+    "newMeterIdPrefix": "command-",
+    "errorCodes": {
+      "success": 0,
+      "MODBUS_DEVICE_ALREADY_EXISTS": "MODBUS_DEVICE_ALREADY_EXISTS",
+      "MODBUS_DEVICE_NOT_FOUND": "MODBUS_DEVICE_NOT_FOUND",
+      "REGISTRY_FULL": "REGISTRY_FULL",
+      "MISSING_LABEL": "MISSING_LABEL",
+      "NODE_TIMEOUT": "NODE_TIMEOUT"
+    }
+  },
+  "faults": {
+    "offlineGapStartHour": 10,
+    "offlineGapDurationHours": 2,
+    "delayedBurstCount": 3,
+    "counterResetAtFraction": 0.5,
+    "badJsonPayload": "{\"JsonPacketID\":",
+    "outOfRangeMultiplier": 2,
+    "scenarioRates": {
+      "duplicate-delivery": 1,
+      "counter-reset": 1,
+      "offline-gap": 1,
+      "bad-json": 1,
+      "missing-required-field": 1,
+      "out-of-range-value": 1,
+      "delayed-burst-of-old-messages": 1,
+      "out-of-order-delivery": 1,
+      "node-communication-timeout": 1
+    },
+    "scenarios": [
+      { "name": "duplicate-delivery", "expectedOutcome": "deduplicated" },
+      { "name": "counter-reset", "expectedOutcome": "stored; cumulative counter resets once" },
+      { "name": "offline-gap", "expectedOutcome": "stored with a two-hour readings gap" },
+      { "name": "bad-json", "expectedOutcome": "rejected to dead_letters" },
+      { "name": "missing-required-field", "expectedOutcome": "rejected to dead_letters" },
+      { "name": "out-of-range-value", "expectedOutcome": "stored; packet schema permits sample Raw values without domain bounds" },
+      { "name": "delayed-burst-of-old-messages", "expectedOutcome": "stored with older receivedAt timestamps" },
+      { "name": "out-of-order-delivery", "expectedOutcome": "stored in arrival order with simulated timestamps out of order" },
+      { "name": "node-communication-timeout", "expectedOutcome": "no packet sent for the timed-out poll" }
+    ]
+  }
+}

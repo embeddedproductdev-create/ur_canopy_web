@@ -6,6 +6,7 @@ import type {
   DataScope,
   EnergyAlert,
   Meter,
+  MeterCommandRecord,
   MeterCommandResult,
   MeterInput,
   Site
@@ -24,6 +25,7 @@ export interface EnergyDataPort {
   ): Observable<DashboardData>;
   getAlerts(scope: DataScope, query: AlertQuery): Observable<readonly EnergyAlert[]>;
   getMeters(scope: DataScope): Observable<readonly Meter[]>;
+  getMeterCommands(scope: DataScope, meterId: string): Observable<readonly MeterCommandRecord[]>;
   saveMeter(
     scope: DataScope,
     input: MeterInput,

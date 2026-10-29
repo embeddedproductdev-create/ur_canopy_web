@@ -1,0 +1,11 @@
+{
+  "GATEWAY": {
+    "REGISTRY_FULL": "The gateway's meter registry is full. Remove a meter before adding another."
+  },
+  "NODE": {
+    "MODBUS_DEVICE_ALREADY_EXISTS": "A meter already exists at this node and slave address.",
+    "MODBUS_DEVICE_NOT_FOUND": "The meter was not found at this node and slave address.",
+    "MISSING_LABEL": "The device requires a meter label.",
+    "NODE_TIMEOUT": "The node did not respond to the command."
+  }
+}

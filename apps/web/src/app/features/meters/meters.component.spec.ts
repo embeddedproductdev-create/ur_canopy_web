@@ -12,7 +12,9 @@ import type {
   DataScope,
   EnergyAlert,
   Meter,
+  MeterCommandRecord,
   MeterCommandResult,
+  MeterCommandStatus,
   MeterInput,
   Site
 } from "../../core/models";
@@ -22,11 +24,21 @@ import { MetersComponent } from "./meters.component";
 class FakeEnergyData implements EnergyDataPort {
   lastInput: MeterInput | null = null;
   lastAction: "ADD" | "UPDATE" | null = null;
+  nextStatus: MeterCommandStatus = "success";
+  nextMessage: string | undefined;
+  meterLoads = 0;
+  history: readonly MeterCommandRecord[] = [];
   readonly getSites = (_scope: DataScope): Observable<readonly Site[]> => of(SAMPLE_SITES.slice(0, 1));
   readonly getDashboard = (_scope: DataScope, _filters: DashboardFilters): Observable<DashboardData> =>
     of({ kpis: [], energy: [], temperature: [] });
   readonly getAlerts = (_scope: DataScope, _query: AlertQuery): Observable<readonly EnergyAlert[]> => of([]);
-  readonly getMeters = (_scope: DataScope): Observable<readonly Meter[]> => of([SAMPLE_METER]);
+  getMeters(_scope: DataScope): Observable<readonly Meter[]> {
+    this.meterLoads += 1;
+    return of([SAMPLE_METER]);
+  }
+  getMeterCommands(_scope: DataScope, _meterId: string): Observable<readonly MeterCommandRecord[]> {
+    return of(this.history);
+  }
 
   saveMeter(
     _scope: DataScope,
@@ -48,7 +60,12 @@ class FakeEnergyData implements EnergyDataPort {
       lastSeen: "2026-10-27T00:00:00.000Z",
       registers: input.registers
     };
-    return of({ meter, action, status: "success" as const }).pipe(delay(1200));
+    return of({
+      meter,
+      action,
+      status: this.nextStatus,
+      ...(this.nextMessage === undefined ? {} : { message: this.nextMessage })
+    }).pipe(delay(1200));
   }
 
   removeMeter(_scope: DataScope, _meterId: string): Observable<MeterCommandResult> {
@@ -78,10 +95,12 @@ const SAMPLE_METER: Meter = {
 
 describe("MetersComponent", () => {
   let data: FakeEnergyData;
+  let toastErrors: string[];
 
   beforeEach(async () => {
     sessionStorage.clear();
     data = new FakeEnergyData();
+    toastErrors = [];
     await TestBed.configureTestingModule({
       imports: [MetersComponent],
       providers: [
@@ -90,7 +109,11 @@ describe("MetersComponent", () => {
         { provide: ENERGY_DATA, useValue: data },
         {
           provide: ToastrService,
-          useValue: { success: () => undefined, error: () => undefined, warning: () => undefined }
+          useValue: {
+            success: () => undefined,
+            error: (message: string) => toastErrors.push(message),
+            warning: () => undefined
+          }
         }
       ]
     }).compileComponents();
@@ -189,6 +212,94 @@ describe("MetersComponent", () => {
     tick(900);
     expect(component.commandStatus()).toBe("success");
     expect(component.confirmingRemoveId()).toBeNull();
+    fixture.destroy();
+  }));
+
+  function submitAdd(component: MetersComponent): void {
+    component.openAddForm();
+    component.meterForm.controls.label.setValue("Main incomer");
+    component.meterForm.controls.gatewaySerial.setValue("GWY00013");
+    component.meterForm.controls.nodeSerial.setValue("NODE-001");
+    component.submitCommand();
+  }
+
+  it("shows the mapped device message and an error toast when the device rejects a command", fakeAsync(() => {
+    TestBed.inject(AuthService).loginAs("company_admin");
+    const fixture = TestBed.createComponent(MetersComponent);
+    fixture.detectChanges();
+    tick();
+    const component = fixture.componentInstance;
+    data.nextStatus = "error";
+    data.nextMessage = "A meter already exists at this node and slave address.";
+
+    submitAdd(component);
+    tick(1200);
+
+    expect(component.commandStatus()).toBe("error");
+    expect(component.commandMessage()).toBe("A meter already exists at this node and slave address.");
+    expect(toastErrors).toContain("A meter already exists at this node and slave address.");
+    fixture.destroy();
+  }));
+
+  it("shows a timed out message when the device does not acknowledge", fakeAsync(() => {
+    TestBed.inject(AuthService).loginAs("company_admin");
+    const fixture = TestBed.createComponent(MetersComponent);
+    fixture.detectChanges();
+    tick();
+    const component = fixture.componentInstance;
+    data.nextStatus = "timeout";
+    data.nextMessage = "The command timed out waiting for the device to respond.";
+
+    submitAdd(component);
+    tick(1200);
+
+    expect(component.commandStatus()).toBe("timeout");
+    expect(component.commandMessage()).toContain("timed out");
+    expect(toastErrors.some((message) => message.includes("timed out"))).toBeTrue();
+    fixture.destroy();
+  }));
+
+  it("reloads the meter list after a successful command", fakeAsync(() => {
+    TestBed.inject(AuthService).loginAs("company_admin");
+    const fixture = TestBed.createComponent(MetersComponent);
+    fixture.detectChanges();
+    tick();
+    const loadsBefore = data.meterLoads;
+
+    submitAdd(fixture.componentInstance);
+    tick(1200);
+
+    expect(data.meterLoads).toBe(loadsBefore + 1);
+    fixture.destroy();
+  }));
+
+  it("loads the command history for a meter", fakeAsync(() => {
+    TestBed.inject(AuthService).loginAs("company_admin");
+    const fixture = TestBed.createComponent(MetersComponent);
+    fixture.detectChanges();
+    tick();
+    data.history = [
+      {
+        id: "cmd-1",
+        meterId: SAMPLE_METER.id,
+        action: "UPDATE",
+        status: "error",
+        message: "The meter was not found at this node and slave address.",
+        msgSeqNo: 4,
+        createdAt: "2026-10-29T00:00:00.000Z",
+        acknowledgedAt: null,
+        errorSource: "NODE",
+        errorCode: "MODBUS_DEVICE_NOT_FOUND"
+      }
+    ];
+    const component = fixture.componentInstance;
+
+    component.showHistory(SAMPLE_METER);
+    tick();
+
+    expect(component.historyMeterId()).toBe(SAMPLE_METER.id);
+    expect(component.history()).toHaveSize(1);
+    expect(component.history()[0]?.message).toContain("not found");
     fixture.destroy();
   }));
 });

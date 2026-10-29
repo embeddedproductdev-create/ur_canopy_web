@@ -26,6 +26,12 @@ export class AuthService {
     return user;
   }
 
+  /** Stores a token issued by the API together with the claims it carries. */
+  startSession(token: string, claims: UserClaims): void {
+    this.writeToken(token);
+    this.claimsState.set(claims);
+  }
+
   logout(): void {
     this.removeToken();
     this.claimsState.set(null);
@@ -46,7 +52,7 @@ export class AuthService {
       return null;
     }
     try {
-      const parsed: unknown = JSON.parse(atob(payload));
+      const parsed: unknown = JSON.parse(this.decodeBase64Url(payload));
       if (this.isClaims(parsed)) {
         return parsed;
       }
@@ -73,6 +79,11 @@ export class AuthService {
       Array.isArray(record["siteIds"]) &&
       record["siteIds"].every((siteId: unknown) => typeof siteId === "string")
     );
+  }
+
+  private decodeBase64Url(value: string): string {
+    const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+    return atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
   }
 
   private createDemoToken(claims: UserClaims): string {

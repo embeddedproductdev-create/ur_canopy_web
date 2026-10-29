@@ -80,7 +80,7 @@ export interface EnergyAlert {
 
 export type MeterStatus = "online" | "offline" | "maintenance";
 export type MeterCommandAction = "ADD" | "UPDATE" | "REMOVE";
-export type MeterCommandStatus = "pending" | "success" | "error";
+export type MeterCommandStatus = "pending" | "success" | "error" | "timeout";
 export type RegisterDataType = "UINT16" | "INT16" | "UINT32" | "INT32" | "FLOAT32";
 
 export interface MeterRegister {
@@ -114,9 +114,23 @@ export interface MeterInput {
 }
 
 export interface MeterCommandResult {
-  readonly meter: Meter;
+  readonly meter: Meter | null;
   readonly action: MeterCommandAction;
   readonly status: MeterCommandStatus;
+  readonly message?: string;
+}
+
+export interface MeterCommandRecord {
+  readonly id: string;
+  readonly meterId: string;
+  readonly action: MeterCommandAction;
+  readonly status: MeterCommandStatus;
+  readonly message: string | null;
+  readonly msgSeqNo: number;
+  readonly createdAt: string;
+  readonly acknowledgedAt: string | null;
+  readonly errorSource: string | null;
+  readonly errorCode: number | string | null;
 }
 
 export const ROLE_LABELS: Readonly<Record<UserRole, string>> = {

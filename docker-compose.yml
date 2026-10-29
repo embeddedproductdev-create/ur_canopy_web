@@ -41,6 +41,7 @@ services:
       - ./infra/mongo/init-replica-set.js:/scripts/init-replica-set.js:ro
       - ./infra/mongo/setup.js:/scripts/setup.js:ro
       - ./infra/mongo/seed.js:/scripts/seed.js:ro
+      - ./apps/simulator/config/fleet.json:/scripts/fleet.json:ro
     restart: "no"
 
   mosquitto:
@@ -90,6 +91,8 @@ services:
       MQTT_URL: ${APP_MQTT_URL:-mqtt://mosquitto:1883}
       MQTT_USERNAME: ${MQTT_USERNAME:-}
       MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      MQTT_CLIENT_ID: ${MQTT_CLIENT_ID:-unimation-ingest}
+      MQTT_CLEAN_SESSION: ${MQTT_CLEAN_SESSION:-false}
     depends_on:
       mongo:
         condition: service_healthy
@@ -114,8 +117,15 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
       target: development
+    ports:
+      - "127.0.0.1:${API_PORT:-3000}:3000"
     environment:
       NODE_ENV: development
+      API_PORT: 3000
+      JWT_DEV_SECRET: ${JWT_DEV_SECRET:-local-dev-signing-key-change-me-0123456789}
+      COMMAND_TIMEOUT_MS: ${COMMAND_TIMEOUT_MS:-30000}
+      COMMAND_RETRIES: ${COMMAND_RETRIES:-0}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:4200}
       SIM_CLOCK: ${SIM_CLOCK:-false}
       MONGO_URI: mongodb://mongo:27017/energy?directConnection=true
       MQTT_URL: ${APP_MQTT_URL:-mqtt://mosquitto:1883}

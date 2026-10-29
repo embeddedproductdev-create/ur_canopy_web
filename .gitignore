@@ -1,4 +1,6 @@
 .env
+.app-web.pid
+.logs/
 node_modules/
 **/node_modules/
 dist/

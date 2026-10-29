@@ -1,0 +1,135 @@
+import { provideHttpClient } from "@angular/common/http";
+import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
+import { TestBed } from "@angular/core/testing";
+import { firstValueFrom } from "rxjs";
+import { environment } from "../../../environments/environment";
+import { SUPPRESS_ERROR_TOAST } from "../http-error.interceptor";
+import type { DataScope, MeterCommandRecord, MeterInput } from "../models";
+import { HttpEnergyDataService } from "./http-energy-data.service";
+
+const base = environment.apiBaseUrl;
+const scope: DataScope = { tenantId: "tenant-001", role: "company_admin", siteIds: ["site-001"] };
+const input: MeterInput = {
+  siteId: "site-001",
+  label: "Main incomer",
+  gatewaySerial: "GWY00013",
+  nodeSerial: "NODE-9",
+  slaveAddress: 9,
+  registers: [{ ParamIdx: 1, Available: 1, ModbusAddr: 0, DataType: "FLOAT32" }]
+};
+const apiMeter = {
+  id: "meter-1",
+  tenantId: "tenant-001",
+  siteId: "site-001",
+  siteName: "Sample Office",
+  gatewaySerial: "GWY00013",
+  nodeSerial: "NODE-9",
+  slaveAddress: 9,
+  label: "Main incomer",
+  status: "online",
+  lastSeen: "2026-10-29T00:00:00.000Z",
+  registers: input.registers
+};
+const apiCommand: MeterCommandRecord = {
+  id: "cmd-1",
+  meterId: "meter-1",
+  action: "ADD",
+  status: "success",
+  message: "ADD acknowledged by the device.",
+  msgSeqNo: 3,
+  createdAt: "2026-10-29T00:00:00.000Z",
+  acknowledgedAt: "2026-10-29T00:00:01.000Z",
+  errorSource: null,
+  errorCode: null
+};
+
+describe("HttpEnergyDataService meter commands", () => {
+  let service: HttpEnergyDataService;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), HttpEnergyDataService]
+    });
+    service = TestBed.inject(HttpEnergyDataService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => http.verify());
+
+  it("POSTs an ADD with packet field names and returns the acknowledged result", async () => {
+    const pending = firstValueFrom(service.saveMeter(scope, input, "ADD"));
+    const request = http.expectOne(`${base}/meters`);
+    expect(request.request.method).toBe("POST");
+    expect(request.request.body).toEqual({
+      GwySerNo: "GWY00013",
+      NodeSerNo: "NODE-9",
+      SlaveAddr: 9,
+      Label: "Main incomer",
+      RegCount: 1,
+      RegisterMap: input.registers
+    });
+    expect(request.request.context.get(SUPPRESS_ERROR_TOAST)).toBeTrue();
+    request.flush({ status: "success", action: "ADD", message: "ADD acknowledged by the device.", meter: apiMeter, command: apiCommand });
+
+    const result = await pending;
+    expect(result.status).toBe("success");
+    expect(result.message).toContain("acknowledged");
+    expect(result.meter?.id).toBe("meter-1");
+  });
+
+  it("PUTs an UPDATE to the meter", async () => {
+    const pending = firstValueFrom(service.saveMeter(scope, input, "UPDATE", "meter-1"));
+    const request = http.expectOne(`${base}/meters/meter-1`);
+    expect(request.request.method).toBe("PUT");
+    request.flush({ status: "success", action: "UPDATE", message: "ok", meter: apiMeter, command: apiCommand });
+    expect((await pending).action).toBe("UPDATE");
+  });
+
+  it("returns a device rejection (422) as an error result with the mapped message", async () => {
+    const pending = firstValueFrom(service.saveMeter(scope, input, "ADD"));
+    http.expectOne(`${base}/meters`).flush(
+      { status: "error", action: "ADD", message: "A meter already exists at this node and slave address.", meter: null, command: apiCommand },
+      { status: 422, statusText: "Unprocessable Entity" }
+    );
+    const result = await pending;
+    expect(result.status).toBe("error");
+    expect(result.message).toContain("already exists");
+    expect(result.meter).toBeNull();
+  });
+
+  it("returns a 504 as a timeout result", async () => {
+    const pending = firstValueFrom(service.removeMeter(scope, "meter-1"));
+    const request = http.expectOne(`${base}/meters/meter-1`);
+    expect(request.request.method).toBe("DELETE");
+    request.flush(
+      { status: "timeout", action: "REMOVE", message: "The command timed out waiting for the device to respond.", meter: apiMeter, command: apiCommand },
+      { status: 504, statusText: "Gateway Timeout" }
+    );
+    const result = await pending;
+    expect(result.status).toBe("timeout");
+    expect(result.message).toContain("timed out");
+  });
+
+  it("throws the API message when another command is pending (409)", async () => {
+    const pending = firstValueFrom(service.saveMeter(scope, input, "UPDATE", "meter-1"));
+    http.expectOne(`${base}/meters/meter-1`).flush(
+      { error: "Another command for this meter is still pending." },
+      { status: 409, statusText: "Conflict" }
+    );
+    await expectAsync(pending).toBeRejectedWithError("Another command for this meter is still pending.");
+  });
+
+  it("maps command history", async () => {
+    const pending = firstValueFrom(service.getMeterCommands(scope, "meter-1"));
+    http.expectOne(`${base}/meters/meter-1/commands`).flush([apiCommand]);
+    const history = await pending;
+    expect(history[0]).toEqual(apiCommand);
+  });
+
+  it("fills the site fields the API does not provide", async () => {
+    const pending = firstValueFrom(service.getSites(scope));
+    http.expectOne(`${base}/sites`).flush([{ id: "site-001", tenantId: "tenant-001", name: "Sample Office" }]);
+    expect((await pending)[0]).toEqual({ id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "", city: "", zone: "" });
+  });
+});

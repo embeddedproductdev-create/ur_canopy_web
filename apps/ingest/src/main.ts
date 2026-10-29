@@ -21,6 +21,10 @@ export async function startIngest(
   const store = await MongoIngestStore.connect(mongoUri);
   const options: IClientOptions = {
     reconnectPeriod: 2_000,
+    clean: environment.MQTT_CLEAN_SESSION !== "false",
+    ...(environment.MQTT_CLIENT_ID
+      ? { clientId: environment.MQTT_CLIENT_ID }
+      : {}),
     ...(environment.MQTT_USERNAME
       ? { username: environment.MQTT_USERNAME }
       : {}),

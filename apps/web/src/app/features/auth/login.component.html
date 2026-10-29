@@ -43,6 +43,9 @@
       <button class="sign-in-button" type="button" (click)="login()">
         Continue to dashboard <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
       </button>
+      @if (errorMessage()) {
+        <p class="demo-note" role="alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> {{ errorMessage() }}</p>
+      }
       <p class="demo-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Demo access only. No password is required.</p>
       <small class="login-legal">By continuing, you agree to the demo workspace terms.</small>
     </div>

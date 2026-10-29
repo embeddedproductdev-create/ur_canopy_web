@@ -9,6 +9,7 @@ import {
   toDataScope,
   type Meter,
   type MeterCommandAction,
+  type MeterCommandRecord,
   type MeterCommandResult,
   type MeterCommandStatus,
   type MeterInput,
@@ -72,6 +73,10 @@ export class MetersComponent implements OnInit {
   readonly commandAction = signal<MeterCommandAction | null>(null);
   readonly commandMessage = signal("");
   readonly confirmingRemoveId = signal<string | null>(null);
+  readonly historyMeterId = signal<string | null>(null);
+  readonly history = signal<readonly MeterCommandRecord[]>([]);
+  readonly historyLoading = signal(false);
+  readonly historyError = signal("");
   readonly onlineCount = computed(() => this.meters().filter((meter) => meter.status === "online").length);
   readonly offlineCount = computed(() => this.meters().filter((meter) => meter.status === "offline").length);
   readonly maintenanceCount = computed(() => this.meters().filter((meter) => meter.status === "maintenance").length);
@@ -280,6 +285,16 @@ export class MetersComponent implements OnInit {
     this.load();
   }
 
+  showHistory(meter: Meter): void {
+    this.historyMeterId.set(meter.id);
+    this.loadHistory(meter.id);
+  }
+
+  closeHistory(): void {
+    this.historyMeterId.set(null);
+    this.history.set([]);
+  }
+
   trackMeter(_index: number, meter: Meter): string {
     return meter.id;
   }
@@ -289,12 +304,49 @@ export class MetersComponent implements OnInit {
     if (result.status === "success") {
       this.commandMessage.set(`${result.action} command acknowledged successfully.`);
       this.toastr.success(`${result.action} command completed.`, "Meter command");
+      this.reloadMeters();
     } else if (result.status === "error") {
-      this.commandMessage.set(`${result.action} command was rejected by the device.`);
+      this.commandMessage.set(result.message ?? `${result.action} command was rejected by the device.`);
       this.toastr.error(this.commandMessage(), "Meter command failed");
+    } else if (result.status === "timeout") {
+      this.commandMessage.set(result.message ?? `${result.action} command timed out.`);
+      this.toastr.error(this.commandMessage(), "Meter command timed out");
     } else {
       this.commandMessage.set(`${result.action} command queued · waiting for device acknowledgement…`);
     }
+  }
+
+  private reloadMeters(): void {
+    const claims = this.auth.claims();
+    if (claims === null) {
+      return;
+    }
+    this.dataPort.getMeters(toDataScope(claims)).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (meters) => this.meters.set(meters)
+    });
+    const openHistory = this.historyMeterId();
+    if (openHistory !== null) {
+      this.loadHistory(openHistory);
+    }
+  }
+
+  private loadHistory(meterId: string): void {
+    const claims = this.auth.claims();
+    if (claims === null) {
+      return;
+    }
+    this.historyLoading.set(true);
+    this.historyError.set("");
+    this.dataPort.getMeterCommands(toDataScope(claims), meterId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (commands) => {
+        this.history.set(commands);
+        this.historyLoading.set(false);
+      },
+      error: () => {
+        this.historyError.set("Command history could not be loaded.");
+        this.historyLoading.set(false);
+      }
+    });
   }
 
   private load(): void {

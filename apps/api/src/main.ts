@@ -1,1 +1,67 @@
+import { createServer } from "node:http";
+import { loadConfig } from "./config.js";
+import { createHandler } from "./http.js";
+import { createMeterService } from "./meter-service.js";
+import { connectCommandBus } from "./mqtt-bus.js";
+import { MongoMeterStore } from "./mongo-store.js";
+
 export const applicationName = "energy-api";
+
+async function start(): Promise<void> {
+  const config = loadConfig(process.env);
+  const store = await MongoMeterStore.connect(config.mongoUri);
+  const bus = await connectCommandBus(process.env);
+  const service = createMeterService({
+    store,
+    watcher: store,
+    bus,
+    timeoutMs: config.commandTimeoutMs,
+    retries: config.commandRetries,
+  });
+  const handle = createHandler({
+    service,
+    listSites: (claims) => store.listSites(claims),
+    jwtSecret: config.jwtSecret,
+    devLoginEnabled: config.devLoginEnabled,
+    corsOrigin: config.corsOrigin,
+  });
+
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      const url = new URL(request.url ?? "/", "http://localhost");
+      const path = url.pathname.replace(/^\/api(?=\/|$)/, "") || "/";
+      const headers: Record<string, string | undefined> = {};
+      for (const [name, value] of Object.entries(request.headers)) {
+        headers[name] = Array.isArray(value) ? value.join(",") : value;
+      }
+      void handle({
+        method: request.method ?? "GET",
+        path,
+        headers,
+        body: chunks.length > 0 ? Buffer.concat(chunks).toString("utf8") : undefined,
+      }).then((result) => {
+        response.writeHead(result.status, result.headers);
+        response.end(result.body === undefined ? undefined : JSON.stringify(result.body));
+      });
+    });
+  });
+  server.listen(config.port, () => {
+    console.log(`${applicationName} listening on :${config.port}`);
+  });
+
+  const shutdown = async (): Promise<void> => {
+    server.close();
+    await bus.close();
+    await store.close();
+    process.exit(0);
+  };
+  process.on("SIGINT", () => void shutdown());
+  process.on("SIGTERM", () => void shutdown());
+}
+
+start().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});

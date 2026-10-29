@@ -8,6 +8,9 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@energy/contracts": "0.1.0"
+    "@energy/contracts": "0.1.0",
+    "jose": "^6.2.13",
+    "mongodb": "^6.21.0",
+    "mqtt": "^5.16.1"
   }
 }
