@@ -16,6 +16,31 @@
   color: #263d52;
 }
 
+/* Design tokens from the Unimation Robotics screens (shell, dashboard, analytics, alerts). */
+:root {
+  --u-page: #eff3f4;
+  --u-card: #ffffff;
+  --u-ink: #1b1b1b;
+  --u-muted: #6f7782;
+  --u-line: #e8ecee;
+  --u-brand: #e8751a;
+  --u-black: #000000;
+  --u-green-fill: #d6ecdc;
+  --u-lilac-fill: #e6dcee;
+  --u-pink-fill: #f7d4d4;
+  --u-cream-fill: #f5efd9;
+  --u-blue-fill: #e3eefa;
+  --u-teal: #0db592;
+  --u-blue: #2b87f0;
+  --u-sky: #4bbdec;
+  --u-orange: #e8751a;
+  --u-red: #ee3f55;
+  --u-amber: #eba51a;
+  --u-radius-card: 24px;
+  --u-radius-pill: 999px;
+  --u-font: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
 * { box-sizing: border-box; }
 html, body { min-width: 320px; min-height: 100%; margin: 0; }
 body { background: #f6f8fb; font-size: 12px; }

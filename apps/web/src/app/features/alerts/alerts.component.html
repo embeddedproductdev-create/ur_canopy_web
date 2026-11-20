@@ -1,31 +1,5 @@
-<!-- TODO(Figma frame: Alerts): Replace the table, filters and empty states with the client Figma frame. -->
 <section class="alerts-page">
-  <header class="page-heading">
-    <div>
-      <div class="breadcrumb">MONITORING <i class="fa-solid fa-chevron-right" aria-hidden="true"></i> ALERTS</div>
-      <h1>Alerts</h1>
-      <p>Review and prioritize events across the sites in your workspace.</p>
-    </div>
-    <button class="export-button" type="button" (click)="exportAll()" [disabled]="loading()">
-      <i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i> Export All
-    </button>
-  </header>
-
-  <section class="alerts-toolbar">
-    <label class="search-box" for="alert-search">
-      <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-      <input id="alert-search" type="search" placeholder="Search alerts, devices or sites" [ngModel]="search()" (ngModelChange)="updateSearch($event)" />
-    </label>
-    <label class="status-filter">Status
-      <select [ngModel]="status()" (ngModelChange)="updateStatus($event)">
-        <option value="all">All statuses</option>
-        <option value="open">Open</option>
-        <option value="acknowledged">Acknowledged</option>
-        <option value="resolved">Resolved</option>
-      </select>
-    </label>
-    <span class="result-count"><strong>{{ alerts().length }}</strong> results</span>
-  </section>
+  <button class="export-button" type="button" (click)="exportAll()" [disabled]="loading()">Export All</button>
 
   <section class="table-card">
     @if (loading()) {
@@ -40,37 +14,48 @@
       <div class="list-state empty-state">
         <i class="fa-regular fa-bell-slash" aria-hidden="true"></i>
         <strong>No alerts found</strong>
-        <span>Try changing the search text or status filter.</span>
+        <span>New alerts from your devices appear here.</span>
       </div>
     } @else {
       <div class="table-scroll">
         <table class="alerts-table">
           <thead>
-            <tr><th>ALERT</th><th>SEVERITY</th><th>SITE / DEVICE</th><th>CATEGORY</th><th>STATUS</th><th>RECEIVED</th></tr>
+            <tr><th>Date</th><th>Time</th><th>Ac's</th><th>Error</th><th>Type</th><th>Location</th><th>Status</th></tr>
           </thead>
           <tbody>
             @for (alert of visibleAlerts(); track alert.id) {
               <tr>
-                <td><div class="alert-id">{{ alert.id }}</div><div class="alert-message">{{ alert.message }}</div></td>
-                <td><app-status-badge [value]="alert.severity" /></td>
-                <td><div class="site-name">{{ alert.siteName }}</div><div class="device-name">{{ alert.deviceName }}</div></td>
-                <td><span class="category"><i class="fa-solid" [class.fa-temperature-half]="alert.category === 'Temperature'" [class.fa-bolt]="alert.category === 'Energy'" [class.fa-tower-broadcast]="alert.category === 'Connectivity'" [class.fa-screwdriver-wrench]="alert.category === 'Maintenance'" aria-hidden="true"></i>{{ alert.category }}</span></td>
-                <td><app-status-badge [value]="alert.status" /></td>
-                <td class="received-at">{{ formatDate(alert.createdAt) }}</td>
+                <td><span class="date-pill">{{ formatDate(alert.createdAt) }}</span></td>
+                <td>{{ formatTime(alert.createdAt) }}</td>
+                <td>{{ alert.deviceName }}</td>
+                <td class="error-text">{{ alert.message }}</td>
+                <td>{{ alert.deviceType }}</td>
+                <td>{{ alert.siteName }}</td>
+                <td>
+                  <span class="state-chip" [class.state-on]="alert.status === 'open'" [class.state-off]="alert.status !== 'open'">{{ alert.status === "open" ? "On" : "Off" }}</span>
+                </td>
               </tr>
             }
           </tbody>
         </table>
       </div>
-      <mat-paginator
-        [length]="alerts().length"
-        [pageIndex]="pageIndex()"
-        [pageSize]="pageSize()"
-        [pageSizeOptions]="[5, 10, 25]"
-        (page)="onPage($event)"
-        aria-label="Select alert page"
-      />
+      <nav class="pager" aria-label="Alert pages">
+        <button type="button" class="pager-step" aria-label="Previous page" [disabled]="pageIndex() === 0" (click)="goToPage(pageIndex())">
+          <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Previous
+        </button>
+        <span class="pager-pages">
+          @for (item of pagerItems(); track $index) {
+            @if ("page" in item) {
+              <button type="button" class="pager-page" [class.pager-current]="item.page === pageIndex() + 1" [attr.aria-current]="item.page === pageIndex() + 1 ? 'page' : null" (click)="goToPage(item.page)">{{ item.page }}</button>
+            } @else {
+              <span class="pager-gap">…</span>
+            }
+          }
+        </span>
+        <button type="button" class="pager-step pager-next" aria-label="Next page" [disabled]="pageIndex() + 1 >= totalPages()" (click)="goToPage(pageIndex() + 2)">
+          Next <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+        </button>
+      </nav>
     }
   </section>
-  <p class="sample-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Example alerts are sample data for dashboard development.</p>
 </section>

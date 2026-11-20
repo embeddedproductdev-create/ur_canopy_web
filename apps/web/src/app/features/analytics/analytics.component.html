@@ -1,0 +1,245 @@
+<section class="analytics-page">
+  <form class="filter-row" (submit)="$event.preventDefault(); submit()">
+    <label>Start date
+      <input type="date" name="startDate" [value]="filters().startDate" (change)="setFilter('startDate', $any($event.target).value)" />
+    </label>
+    <label>End date
+      <input type="date" name="endDate" [value]="filters().endDate" (change)="setFilter('endDate', $any($event.target).value)" />
+    </label>
+    <label>State
+      <select name="state" (change)="setFilter('state', $any($event.target).value)">
+        <option value="" [selected]="filters().state === ''">All</option>
+        @for (state of states(); track state) { <option [value]="state" [selected]="filters().state === state">{{ state }}</option> }
+      </select>
+    </label>
+    <label>City
+      <select name="city" (change)="setFilter('city', $any($event.target).value)">
+        <option value="" [selected]="filters().city === ''">All</option>
+        @for (city of cities(); track city) { <option [value]="city" [selected]="filters().city === city">{{ city }}</option> }
+      </select>
+    </label>
+    <label>Store
+      <select name="store" (change)="setFilter('store', $any($event.target).value)">
+        <option value="" [selected]="filters().store === ''">All</option>
+        @for (store of stores(); track store) { <option [value]="store" [selected]="filters().store === store">{{ store }}</option> }
+      </select>
+    </label>
+    <button type="submit" class="submit-button">Submit</button>
+  </form>
+
+  @if (loading()) {
+    <div class="report-state"><span class="loading-spinner"></span> Loading report…</div>
+  } @else if (error()) {
+    <div class="report-state error-state" role="alert">
+      <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+      <span>{{ error() }}</span>
+      <button type="button" (click)="retry()">Try again</button>
+    </div>
+  } @else if (empty()) {
+    <div class="report-state report-empty">
+      <i class="fa-regular fa-chart-bar" aria-hidden="true"></i>
+      <strong>No data for these filters</strong>
+      <span>Try a different state, city or store.</span>
+    </div>
+  } @else if (data(); as report) {
+    <div class="kpi-row">
+      @for (kpi of kpis(); track kpi.label) {
+        <div [class]="'kpi-tile tone-' + kpi.tone">
+          <span class="kpi-label">{{ kpi.label }}</span>
+          <strong class="kpi-value">{{ kpi.value }}</strong>
+        </div>
+      }
+    </div>
+
+    <div class="report-group">
+      <div class="grid-two">
+        <article class="report-card hero-card">
+          <header>
+            <span class="card-icon"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i></span>
+            <span class="tag-stack">
+              <span class="tag-light">{{ report.monthly.storeLabel }}</span>
+              <span class="tag-dark">This month vs last month</span>
+            </span>
+            <button type="button" class="expand-button" aria-label="Expand site consumption" (click)="openPopup()">
+              <i class="fa-solid fa-share-from-square" aria-hidden="true"></i>
+            </button>
+          </header>
+          <h2>Monthly Energy Consumption</h2>
+          <div class="headline-row">
+            <strong class="headline green">{{ formatNumber(report.monthly.totalKw) }} Kw</strong>
+            <span class="delta red">+{{ formatNumber(report.monthly.changeKwh) }} kWh</span>
+          </div>
+          <app-apex-view [options]="monthlyOptions()" />
+        </article>
+
+        <article class="report-card hero-card">
+          <header>
+            <span class="card-icon"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i></span>
+            <span class="tag-stack">
+              <span class="tag-dark">Today Energy Consumption VS Yesterday</span>
+              <span class="tag-light">Today Energy Consumption VS Same Day Last Week</span>
+            </span>
+          </header>
+          <h2>Today Energy Consumption</h2>
+          <div class="headline-row">
+            <strong class="headline green">{{ formatNumber(report.today.totalKw) }} Kw</strong>
+            <span class="delta green">{{ formatNumber(report.today.deltaKwh) }} kWh<small>vs Yesterday</small></span>
+          </div>
+          <app-apex-view [options]="todayOptions()" />
+        </article>
+
+        <article class="report-card">
+          <header class="card-head">
+            <h2>Energy Saved</h2>
+            <span class="unit-toggle" role="group" aria-label="Energy saved unit">
+              <button type="button" [attr.aria-pressed]="savedUnit() === 'inr'" (click)="setSavedUnit('inr')">INR</button>
+              <button type="button" [attr.aria-pressed]="savedUnit() === 'kwh'" (click)="setSavedUnit('kwh')">KWH</button>
+            </span>
+          </header>
+          <p class="side-total"><strong class="saved-total green">{{ savedTotal() }}</strong><small>Saved this year</small></p>
+          <app-apex-view [options]="savedOptions()" />
+        </article>
+
+        <article class="report-card">
+          <header class="card-head">
+            <h2>CO2 Mitigated</h2>
+            <p class="side-total"><strong class="green">{{ formatNumber(report.co2.totalMt) }} mt CO2e</strong><small>Saved this year</small></p>
+          </header>
+          <app-apex-view [options]="co2Options()" />
+        </article>
+
+        <article class="report-card">
+          <h2>Average Set Temperature &amp; Room Temperature</h2>
+          <app-apex-view [options]="temperatureOptions()" />
+          <p class="axis-note"><span>KWH</span><span>This Month</span></p>
+        </article>
+
+        <article class="report-card">
+          <h2>Energy Efficacy Ratio</h2>
+          <div class="gauge-wrap">
+            <app-apex-view [options]="gaugeChart()" />
+            <strong class="gauge-value">{{ report.efficacyRatioPct }}%</strong>
+          </div>
+        </article>
+      </div>
+    </div>
+
+    <article class="report-card asset-card">
+      <h2>Asset Health Monitoring</h2>
+      <div class="grid-two">
+        <section class="asset-panel rank-list-energy">
+          <h3 class="rank-head head-amber">High Energy Consumption Sites</h3>
+          <ol>
+            @for (row of rows('energy'); track $index) {
+              <li class="rank-row"><span class="rank-index">{{ $index + 1 }}</span><span class="rank-name">{{ row.name }}</span><span [class]="'rank-value tint-' + ($index % 4)">{{ row.value }}</span></li>
+            }
+          </ol>
+          @if (hasMore('energy')) {
+            <button type="button" class="show-more" (click)="toggleRows('energy')">{{ expanded().energy ? "Show Less" : "Show More" }}</button>
+          }
+        </section>
+        <section class="asset-panel rank-list-utilization">
+          <h3 class="rank-head head-blue">High Utilization Asset (Running Hours)</h3>
+          <ol>
+            @for (row of rows('utilization'); track $index) {
+              <li class="rank-row"><span class="rank-index">{{ $index + 1 }}</span><span class="rank-name">{{ row.name }}</span><span [class]="'rank-value tint-' + ($index % 4)">{{ row.value }}</span></li>
+            }
+          </ol>
+          @if (hasMore('utilization')) {
+            <button type="button" class="show-more" (click)="toggleRows('utilization')">{{ expanded().utilization ? "Show Less" : "Show More" }}</button>
+          }
+        </section>
+      </div>
+      <section class="asset-panel filter-panel">
+        <div class="filter-list rank-list-filters">
+          <h3 class="rank-head head-sky">Longest Filter Cleaned AC's</h3>
+          <ol>
+            @for (row of rows('filters'); track $index) {
+              <li class="rank-row"><span class="rank-index">{{ $index + 1 }}</span><span class="rank-name">{{ row.name }}</span><span class="rank-value tint-0">{{ row.value }}</span></li>
+            }
+          </ol>
+          @if (hasMore('filters')) {
+            <button type="button" class="show-more" (click)="toggleRows('filters')">{{ expanded().filters ? "Show Less" : "Show More" }}</button>
+          }
+        </div>
+        <ul class="donut-legend" aria-label="Filter cleaning status">
+          <li><span class="swatch sw-sky"></span>On-Time <strong>{{ report.assetHealth.filterStatus.onTime }}%</strong></li>
+          <li><span class="swatch sw-amber"></span>Delayed <strong>{{ report.assetHealth.filterStatus.delayed }}%</strong></li>
+          <li><span class="swatch sw-blue"></span>Missed <strong>{{ report.assetHealth.filterStatus.missed }}%</strong></li>
+        </ul>
+        <app-apex-view class="donut-chart" [options]="donutChart()" />
+      </section>
+    </article>
+
+    <div class="grid-two">
+      <article class="report-card trend-card">
+        <h2>Room Temperature Versus Outside Temperature</h2>
+        <div class="pill-row" role="group" aria-label="Period">
+          @for (period of periods; track period.id) {
+            <button type="button" class="period-pill" [attr.aria-pressed]="roomPeriod() === period.id" (click)="roomPeriod.set(period.id)">{{ period.label }}</button>
+          }
+        </div>
+        <div class="location-row"><select disabled aria-label="Choose location" title="Per-location trends need live data"><option>Choose Location</option></select><button type="button" class="search-button" disabled>Search</button></div>
+        <app-apex-view [options]="roomOptions()" />
+      </article>
+      <article class="report-card trend-card">
+        <h2>KWH &amp; weather outside</h2>
+        <div class="pill-row" role="group" aria-label="Period">
+          @for (period of periods; track period.id) {
+            <button type="button" class="period-pill" [attr.aria-pressed]="weatherPeriod() === period.id" (click)="weatherPeriod.set(period.id)">{{ period.label }}</button>
+          }
+        </div>
+        <div class="location-row"><select disabled aria-label="Choose location" title="Per-location trends need live data"><option>Choose Location</option></select><button type="button" class="search-button" disabled>Search</button></div>
+        <app-apex-view [options]="weatherOptions()" />
+      </article>
+    </div>
+
+    <article class="report-card comparison-card">
+      <h2>Comparison Graph / Trend</h2>
+      <div class="comparison-controls">
+        <span class="legend-dot"><i class="dot dot-blue"></i>Store 1</span>
+        <span class="legend-dot"><i class="dot dot-amber"></i>Store 2</span>
+        <div class="pill-row" role="group" aria-label="Period">
+          @for (period of periods; track period.id) {
+            <button type="button" class="period-pill" [attr.aria-pressed]="comparisonPeriod() === period.id" (click)="comparisonPeriod.set(period.id)">{{ period.label }}</button>
+          }
+        </div>
+      </div>
+      <app-apex-view [options]="comparisonOptions()" />
+    </article>
+
+    <div class="grid-two">
+      <article class="report-card">
+        <h2>Energy Consumption Summary</h2>
+        <table class="summary-table">
+          <thead><tr><th></th><th>Store Location</th><th>Energy Consumption(KWH)</th><th>Efficiency Rating(%)</th></tr></thead>
+          <tbody>
+            @for (row of report.consumptionSummary; track $index) {
+              <tr><td>{{ $index + 1 }}</td><td>{{ row.location }}</td><td>{{ formatNumber(row.consumptionKwh) }}</td><td><span class="rating">{{ row.efficiencyPct }}</span></td></tr>
+            }
+          </tbody>
+        </table>
+      </article>
+      <article class="report-card">
+        <h2>Sustainability Matrix</h2>
+        <table class="matrix-table">
+          <thead><tr><th>location wise</th><th>CO2 Reduction (tons)</th><th>Energy Saved in INR</th></tr></thead>
+          <tbody>
+            @for (row of report.sustainability; track $index) {
+              <tr><td>{{ row.label }}</td><td>{{ row.co2Tons }}</td><td><span class="rating">₹{{ row.savedInr }}</span></td></tr>
+            }
+          </tbody>
+        </table>
+      </article>
+    </div>
+
+    @if (popupOpen()) {
+      <div class="popup-scrim">
+        <div class="popup-card" role="dialog" aria-modal="true" aria-label="Site-wise consumption">
+          <button type="button" class="popup-close" aria-label="Close" (click)="closePopup()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+          <app-apex-view [options]="breakdownOptions()" />
+        </div>
+      </div>
+    }
+  }
+</section>

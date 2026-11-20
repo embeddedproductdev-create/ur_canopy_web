@@ -1,63 +1,54 @@
-<!-- TODO(Figma frame: Dashboard / Analytical Report): Replace the placeholder layout styling with the client Figma frame. -->
 <section class="dashboard-page">
-  <header class="page-heading">
-    <div>
-      <div class="breadcrumb">OVERVIEW <i class="fa-solid fa-chevron-right" aria-hidden="true"></i> ENERGY PERFORMANCE</div>
-      <h1>Analytical Report</h1>
-      <p>Track consumption, savings and comfort across your connected sites.</p>
-    </div>
-    <span class="live-state"><span></span> Live data <small>Updated just now</small></span>
-  </header>
-
-  <app-filter-bar [sites]="sites()" (filtersChanged)="onFiltersChanged($event)" />
-
-  @if (error()) {
-    <section class="dashboard-state state-error" role="alert">
+  @if (loading()) {
+    <div class="page-state"><span class="loading-spinner"></span> Loading dashboard…</div>
+  } @else if (error()) {
+    <div class="page-state error-state" role="alert">
       <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
       <span>{{ error() }}</span>
-      <button type="button" (click)="retry()">Retry</button>
-    </section>
-  } @else if (loading()) {
-    <div class="kpi-grid" aria-label="Loading key metrics">
-      @for (_ of [1, 2, 3, 4, 5, 6]; track $index) { <div class="kpi-skeleton"></div> }
+      <button type="button" (click)="retry()">Try again</button>
     </div>
-  } @else if (empty()) {
-    <section class="dashboard-state">
-      <i class="fa-regular fa-folder-open" aria-hidden="true"></i>
-      <strong>No sites match these filters</strong>
-      <span>Choose a different state, city or zone to see performance.</span>
-      <button type="button" (click)="clearLocationFilters()">Clear location filters</button>
-    </section>
   } @else {
-    <section class="kpi-grid" aria-label="Energy performance key metrics">
-      @for (metric of data()?.kpis ?? []; track metric.label) { <app-kpi-card [metric]="metric" /> }
-    </section>
-
-    <div class="section-heading">
-      <div><h2>Consumption &amp; comfort</h2><p>Energy performance and room temperature trends.</p></div>
-      <span class="period-chip"><i class="fa-regular fa-calendar" aria-hidden="true"></i> This month</span>
+    <div class="stat-row">
+      @for (tile of tiles(); track tile.label) {
+        <div [class]="'stat-tile tone-' + tile.tone">
+          <i [class]="'fa-solid stat-icon ' + tile.icon" aria-hidden="true"></i>
+          <span class="stat-label">{{ tile.label }}</span>
+          <span class="stat-pill">
+            <span class="stat-value">{{ tile.value }}</span>
+            @if (tile.marker) { <i [class]="'fa-solid stat-marker ' + tile.marker" aria-hidden="true"></i> }
+          </span>
+        </div>
+      }
     </div>
 
-    <section class="chart-grid">
-      <app-chart-card
-        title="Monthly vs. today energy consumption"
-        subtitle="Daily usage in kWh · current month"
-        tag="kWh"
-        [options]="energyOptions()"
-        [loading]="loading()"
-        [empty]="(data()?.energy?.length ?? 0) === 0"
-        [error]="error()"
-      />
-      <app-chart-card
-        title="Set vs. room temperature"
-        subtitle="AC unit · AHU-03 · Pune Technology Park"
-        tag="°C"
-        [options]="temperatureOptions()"
-        [loading]="loading()"
-        [empty]="(data()?.temperature?.length ?? 0) === 0"
-        [error]="error()"
-      />
-    </section>
-    <div class="dashboard-footnote"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Sample dashboard data for demonstration · times shown in local site time.</div>
+    <div class="dashboard-body">
+      <div class="location-column">
+        <label class="search-box">
+          <input type="search" placeholder="Search Location" aria-label="Search location" [value]="search()" (input)="updateSearch($any($event.target).value)" />
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        </label>
+        <div class="location-list">
+          @for (location of locations(); track location.id) {
+            <article class="location-card">
+              <i class="fa-solid fa-location-dot location-icon" aria-hidden="true"></i>
+              <div class="location-copy">
+                <h2 class="location-name">{{ location.name }}</h2>
+                <p>{{ location.team }}</p>
+              </div>
+              <div class="location-total">
+                <span>Total ACs:</span>
+                <strong [class]="'location-acs chip-' + location.tone">{{ location.acs }}</strong>
+              </div>
+            </article>
+          } @empty {
+            <p class="location-empty">No locations match your search.</p>
+          }
+        </div>
+      </div>
+      <figure class="map-card">
+        <img src="assets/india-map-placeholder.svg" alt="Map of India (static placeholder)" />
+        <figcaption>Static map preview. Live maps are not connected yet.</figcaption>
+      </figure>
+    </div>
   }
 </section>

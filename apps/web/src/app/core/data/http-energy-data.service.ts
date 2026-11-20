@@ -4,8 +4,11 @@ import { catchError, map, Observable, of, throwError } from "rxjs";
 import { environment } from "../../../environments/environment";
 import { SUPPRESS_ERROR_TOAST } from "../http-error.interceptor";
 import type {
+  AnalyticsData,
+  AnalyticsFilters,
   DashboardData,
   DashboardFilters,
+  DashboardOverview,
   DataScope,
   EnergyAlert,
   Meter,
@@ -79,6 +82,21 @@ export class HttpEnergyDataService implements EnergyDataPort {
         .set("state", filters.state)
         .set("city", filters.city)
         .set("zone", filters.zone)
+    });
+  }
+
+  getDashboardOverview(_scope: DataScope): Observable<DashboardOverview> {
+    return this.http.get<DashboardOverview>(`${this.baseUrl}/dashboard/overview`);
+  }
+
+  getAnalytics(_scope: DataScope, filters: AnalyticsFilters): Observable<AnalyticsData> {
+    return this.http.get<AnalyticsData>(`${this.baseUrl}/analytics`, {
+      params: new HttpParams()
+        .set("startDate", filters.startDate)
+        .set("endDate", filters.endDate)
+        .set("state", filters.state)
+        .set("city", filters.city)
+        .set("store", filters.store)
     });
   }
 

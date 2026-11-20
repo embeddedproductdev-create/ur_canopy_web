@@ -62,6 +62,109 @@ export interface DashboardData {
   readonly temperature: readonly TemperaturePoint[];
 }
 
+export interface LocationSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly team: string;
+  readonly totalAcs: number;
+}
+
+export interface DashboardOverview {
+  readonly sites: number;
+  readonly acs: number;
+  readonly severe: number;
+  readonly moderate: number;
+  readonly low: number;
+  readonly locations: readonly LocationSummary[];
+}
+
+export type TrendPeriod = "1d" | "1w" | "1m" | "3m" | "6m" | "1y";
+
+export interface AnalyticsFilters {
+  readonly startDate: string;
+  readonly endDate: string;
+  readonly state: string;
+  readonly city: string;
+  readonly store: string;
+}
+
+export interface RankedRow {
+  readonly name: string;
+  readonly value: string;
+}
+
+export interface TrendSeries {
+  readonly labels: readonly string[];
+  readonly kwh: readonly number[];
+  readonly temperature: readonly number[];
+}
+
+export interface ComparisonSeries {
+  readonly labels: readonly string[];
+  readonly store1: readonly number[];
+  readonly store2: readonly number[];
+}
+
+export interface SummaryRow {
+  readonly location: string;
+  readonly consumptionKwh: number;
+  readonly efficiencyPct: number;
+}
+
+export interface SustainabilityRow {
+  readonly label: string;
+  readonly co2Tons: number;
+  readonly savedInr: number;
+}
+
+export interface AnalyticsData {
+  readonly totals: {
+    readonly consumptionKwh: number;
+    readonly energySavedKwh: number;
+    readonly moneySavedInr: number;
+    readonly co2KgMitigated: number;
+  };
+  readonly months: readonly string[];
+  readonly monthly: {
+    readonly storeLabel: string;
+    readonly totalKw: number;
+    readonly changeKwh: number;
+    readonly values: readonly number[];
+  };
+  readonly today: {
+    readonly hours: readonly string[];
+    readonly totalKw: number;
+    readonly deltaKwh: number;
+    readonly today: readonly number[];
+    readonly yesterday: readonly number[];
+  };
+  readonly energySaved: {
+    readonly inr: readonly number[];
+    readonly kwh: readonly number[];
+    readonly inrTotal: number;
+    readonly kwhTotal: number;
+  };
+  readonly co2: { readonly values: readonly number[]; readonly totalMt: number };
+  readonly temperature: {
+    readonly labels: readonly string[];
+    readonly set: readonly number[];
+    readonly room: readonly number[];
+  };
+  readonly efficacyRatioPct: number;
+  readonly siteBreakdown: readonly { readonly name: string; readonly value: number }[];
+  readonly assetHealth: {
+    readonly highEnergySites: readonly RankedRow[];
+    readonly highUtilization: readonly RankedRow[];
+    readonly filterCleaned: readonly RankedRow[];
+    readonly filterStatus: { readonly onTime: number; readonly delayed: number; readonly missed: number };
+  };
+  readonly roomVsOutside: Readonly<Record<TrendPeriod, TrendSeries>>;
+  readonly kwhWeather: Readonly<Record<TrendPeriod, TrendSeries>>;
+  readonly comparison: Readonly<Record<TrendPeriod, ComparisonSeries>>;
+  readonly consumptionSummary: readonly SummaryRow[];
+  readonly sustainability: readonly SustainabilityRow[];
+}
+
 export type AlertSeverity = "critical" | "warning" | "info";
 export type AlertStatus = "open" | "acknowledged" | "resolved";
 
@@ -71,6 +174,7 @@ export interface EnergyAlert {
   readonly siteId: string;
   readonly siteName: string;
   readonly deviceName: string;
+  readonly deviceType: string;
   readonly category: string;
   readonly message: string;
   readonly severity: AlertSeverity;

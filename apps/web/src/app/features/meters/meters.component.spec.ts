@@ -7,8 +7,10 @@ import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
 import type { AlertQuery, EnergyDataPort } from "../../core/data/energy-data.port";
 import type {
-  DashboardData,
-  DashboardFilters,
+  AnalyticsData,
+  AnalyticsFilters,
+  DashboardData,  DashboardFilters,
+  DashboardOverview,
   DataScope,
   EnergyAlert,
   Meter,
@@ -18,6 +20,7 @@ import type {
   MeterInput,
   Site
 } from "../../core/models";
+import { ANALYTICS_SAMPLE } from "../../core/data/analytics-sample";
 import { SAMPLE_SITES } from "../../core/models";
 import { MetersComponent } from "./meters.component";
 
@@ -31,6 +34,10 @@ class FakeEnergyData implements EnergyDataPort {
   readonly getSites = (_scope: DataScope): Observable<readonly Site[]> => of(SAMPLE_SITES.slice(0, 1));
   readonly getDashboard = (_scope: DataScope, _filters: DashboardFilters): Observable<DashboardData> =>
     of({ kpis: [], energy: [], temperature: [] });
+  readonly getDashboardOverview = (_scope: DataScope): Observable<DashboardOverview> =>
+    of({ sites: 0, acs: 0, severe: 0, moderate: 0, low: 0, locations: [] });
+  readonly getAnalytics = (_scope: DataScope, _filters: AnalyticsFilters): Observable<AnalyticsData> =>
+    of(ANALYTICS_SAMPLE);
   readonly getAlerts = (_scope: DataScope, _query: AlertQuery): Observable<readonly EnergyAlert[]> => of([]);
   getMeters(_scope: DataScope): Observable<readonly Meter[]> {
     this.meterLoads += 1;

@@ -1,5 +1,6 @@
 .env
 .app-web.pid
+.app-web.log
 .logs/
 node_modules/
 **/node_modules/
@@ -9,3 +10,7 @@ dist/
 **/.angular/
 *.tsbuildinfo
 coverage/
+.app-watch.pid
+.app-watch.log
+.app-watch.targets
+docs/

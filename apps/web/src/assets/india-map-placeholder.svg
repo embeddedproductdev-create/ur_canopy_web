@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 960" width="900" height="960" role="img" aria-label="Map of India (static placeholder)">
+  <rect width="900" height="960" fill="#75d4ea"/>
+  <path d="M120 40 L420 20 L640 70 L860 150 L880 330 L760 420 L700 520 L660 600 L600 700 L540 800 L470 900 L420 760 L360 640 L300 520 L200 420 L120 300 L60 180 Z" fill="#f4efe6" stroke="#cfd8c4" stroke-width="3"/>
+  <path d="M300 520 L420 440 L560 420 L660 450 L640 560 L560 660 L470 880 L400 720 L340 620 Z" fill="#9fd8b6" opacity=".85"/>
+  <path d="M600 90 L760 140 L840 230 L780 300 L680 260 Z" fill="#dfe8d8"/>
+  <g fill="#1b1b1b" font-family="Segoe UI, sans-serif" font-size="22" font-weight="600">
+    <text x="420" y="520">India</text>
+    <text x="150" y="190">Afghanistan</text>
+    <text x="300" y="330">Pakistan</text>
+    <text x="640" y="240">Nepal</text>
+    <text x="560" y="920" font-size="18">Sri Lanka</text>
+  </g>
+</svg>

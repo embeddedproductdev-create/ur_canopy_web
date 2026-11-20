@@ -1,8 +1,11 @@
 import type { Observable } from "rxjs";
 import type {
   AlertStatus,
+  AnalyticsData,
+  AnalyticsFilters,
   DashboardData,
   DashboardFilters,
+  DashboardOverview,
   DataScope,
   EnergyAlert,
   Meter,
@@ -23,6 +26,8 @@ export interface EnergyDataPort {
     scope: DataScope,
     filters: DashboardFilters
   ): Observable<DashboardData>;
+  getDashboardOverview(scope: DataScope): Observable<DashboardOverview>;
+  getAnalytics(scope: DataScope, filters: AnalyticsFilters): Observable<AnalyticsData>;
   getAlerts(scope: DataScope, query: AlertQuery): Observable<readonly EnergyAlert[]>;
   getMeters(scope: DataScope): Observable<readonly Meter[]>;
   getMeterCommands(scope: DataScope, meterId: string): Observable<readonly MeterCommandRecord[]>;

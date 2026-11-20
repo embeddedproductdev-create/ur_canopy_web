@@ -133,3 +133,39 @@ describe("HttpEnergyDataService meter commands", () => {
     expect((await pending)[0]).toEqual({ id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "", city: "", zone: "" });
   });
 });
+
+describe("HttpEnergyDataService dashboard and analytics", () => {
+  let service: HttpEnergyDataService;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), HttpEnergyDataService]
+    });
+    service = TestBed.inject(HttpEnergyDataService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => http.verify());
+
+  it("GETs the dashboard overview", async () => {
+    const overview = { sites: 1, acs: 2, severe: 0, moderate: 0, low: 0, locations: [] };
+    const pending = firstValueFrom(service.getDashboardOverview(scope));
+    const request = http.expectOne(`${base}/dashboard/overview`);
+    expect(request.request.method).toBe("GET");
+    request.flush(overview);
+    expect(await pending).toEqual(overview);
+  });
+
+  it("GETs analytics with the report filters as query parameters", async () => {
+    const pending = firstValueFrom(
+      service.getAnalytics(scope, { startDate: "2025-01-01", endDate: "2025-01-31", state: "KA", city: "", store: "S1" })
+    );
+    const request = http.expectOne((candidate) => candidate.url === `${base}/analytics`);
+    expect(request.request.params.get("startDate")).toBe("2025-01-01");
+    expect(request.request.params.get("state")).toBe("KA");
+    expect(request.request.params.get("store")).toBe("S1");
+    request.flush({ totals: {} });
+    expect(await pending).toEqual(jasmine.objectContaining({ totals: {} }));
+  });
+});

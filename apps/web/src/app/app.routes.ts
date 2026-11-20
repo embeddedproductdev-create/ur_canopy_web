@@ -40,9 +40,11 @@ export const routes: Routes = [
       },
       {
         path: "analytics",
-        data: { roles: allRoles, title: "Analytics", frame: "Analytics" },
+        data: { roles: allRoles },
         loadComponent: () =>
-          import("./features/placeholder/placeholder.component").then((module) => module.PlaceholderComponent)
+          import("./features/analytics/analytics.component").then(
+            (module) => module.AnalyticsComponent
+          )
       },
       {
         path: "ac-report",

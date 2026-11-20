@@ -1,21 +1,18 @@
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from "@angular/core";
-import { FormsModule } from "@angular/forms";
-import { MatPaginatorModule, PageEvent } from "@angular/material/paginator";
 import * as ExcelJS from "exceljs";
 import { ToastrService } from "ngx-toastr";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
-import {
-  toDataScope,
-  type AlertStatus,
-  type EnergyAlert
-} from "../../core/models";
-import { StatusBadgeComponent } from "../../shared/components/status-badge.component";
+import { toDataScope, type EnergyAlert } from "../../core/models";
+
+const PAGE_SIZE = 4;
+
+export type PagerItem = { readonly page: number } | { readonly gap: true };
 
 @Component({
   selector: "app-alerts",
   standalone: true,
-  imports: [FormsModule, MatPaginatorModule, StatusBadgeComponent],
+  imports: [],
   templateUrl: "./alerts.component.html",
   styleUrl: "./alerts.component.css",
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -25,38 +22,37 @@ export class AlertsComponent implements OnInit {
   private readonly claims = inject(AuthService).claims;
   private readonly toastr = inject(ToastrService);
   readonly alerts = signal<readonly EnergyAlert[]>([]);
-  readonly search = signal("");
-  readonly status = signal<AlertStatus | "all">("all");
   readonly loading = signal(true);
   readonly error = signal("");
   readonly pageIndex = signal(0);
-  readonly pageSize = signal(5);
+  readonly totalPages = computed(() => Math.max(1, Math.ceil(this.alerts().length / PAGE_SIZE)));
   readonly visibleAlerts = computed(() => {
-    const start = this.pageIndex() * this.pageSize();
-    return this.alerts().slice(start, start + this.pageSize());
+    const start = this.pageIndex() * PAGE_SIZE;
+    return this.alerts().slice(start, start + PAGE_SIZE);
+  });
+  readonly pagerItems = computed<readonly PagerItem[]>(() => {
+    const total = this.totalPages();
+    const current = this.pageIndex() + 1;
+    const pages = (from: number, to: number): PagerItem[] =>
+      Array.from({ length: to - from + 1 }, (_, offset) => ({ page: from + offset }));
+    if (total <= 6) {
+      return pages(1, total);
+    }
+    if (current <= 3) {
+      return [...pages(1, 5), { gap: true }, { page: total }];
+    }
+    if (current >= total - 2) {
+      return [{ page: 1 }, { gap: true }, ...pages(total - 4, total)];
+    }
+    return [{ page: 1 }, { gap: true }, ...pages(current - 1, current + 1), { gap: true }, { page: total }];
   });
 
   ngOnInit(): void {
     this.load();
   }
 
-  updateSearch(value: string): void {
-    this.search.set(value);
-    this.pageIndex.set(0);
-    this.load();
-  }
-
-  updateStatus(value: string): void {
-    if (value === "all" || value === "open" || value === "acknowledged" || value === "resolved") {
-      this.status.set(value);
-      this.pageIndex.set(0);
-      this.load();
-    }
-  }
-
-  onPage(event: PageEvent): void {
-    this.pageIndex.set(event.pageIndex);
-    this.pageSize.set(event.pageSize);
+  goToPage(page: number): void {
+    this.pageIndex.set(Math.min(Math.max(page, 1), this.totalPages()) - 1);
   }
 
   retry(): void {
@@ -119,13 +115,15 @@ export class AlertsComponent implements OnInit {
   }
 
   formatDate(value: string): string {
-    return new Intl.DateTimeFormat("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit"
-    }).format(new Date(value));
+    const date = new Date(value);
+    const part = (n: number): string => String(n).padStart(2, "0");
+    return `${part(date.getDate())}/${part(date.getMonth() + 1)}/${date.getFullYear()}`;
+  }
+
+  formatTime(value: string): string {
+    const date = new Date(value);
+    const part = (n: number): string => String(n).padStart(2, "0");
+    return `${part(date.getHours())}:${part(date.getMinutes())}`;
   }
 
   private load(): void {
@@ -137,12 +135,10 @@ export class AlertsComponent implements OnInit {
     }
     this.loading.set(true);
     this.error.set("");
-    this.dataPort.getAlerts(toDataScope(claims), {
-      search: this.search(),
-      status: this.status()
-    }).subscribe({
+    this.dataPort.getAlerts(toDataScope(claims), { search: "", status: "all" }).subscribe({
       next: (alerts) => {
         this.alerts.set(alerts);
+        this.pageIndex.set(0);
         this.loading.set(false);
       },
       error: () => {

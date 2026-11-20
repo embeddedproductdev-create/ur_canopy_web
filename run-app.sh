@@ -1,82 +1,220 @@
 #!/usr/bin/env bash
+# Local runner for the Unimation stack. Written for Git Bash on Windows (also works on Linux/macOS).
+#
+#   ./run-app.sh <start|stop|restart|status|logs|watch|exit> [service]
+#
+# service: mongo | mosquitto | nodered | ingest | api | web
+#          docker (every compose service) | all (default)
+# Env:     WEB_PORT (default 4200), WATCH_INTERVAL (seconds between health checks, default 15)
+#
+# start/restart check that Docker is running first, then keep a background watchdog that restarts
+# any started service that stops. stop/exit remove services from the watchdog before stopping them.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
 
-WEB_PORT="${WEB_PORT:-4300}"
-ANGULAR_PID_FILE="$ROOT_DIR/.app-web.pid"
-ANGULAR_LOG_FILE="$ROOT_DIR/.app-web.log"
+WEB_PORT="${WEB_PORT:-4200}"
+WEB_PID_FILE="$ROOT_DIR/.app-web.pid"
+WEB_LOG_FILE="$ROOT_DIR/.app-web.log"
+WEB_START_TIMEOUT="${WEB_START_TIMEOUT:-180}"
 
-ensure_docker() {
-  if ! command -v docker >/dev/null 2>&1; then
-    echo "Docker was not found in PATH."
-    exit 1
-  fi
+# Watchdog state. RUN_APP_STATE_DIR lets tests keep their files out of the repo.
+STATE_DIR="${RUN_APP_STATE_DIR:-$ROOT_DIR}"
+WATCH_PID_FILE="$STATE_DIR/.app-watch.pid"
+WATCH_LOG_FILE="$STATE_DIR/.app-watch.log"
+WATCH_TARGETS_FILE="$STATE_DIR/.app-watch.targets"
+WATCH_INTERVAL="${WATCH_INTERVAL:-15}"
 
-  if ! docker info >/dev/null 2>&1; then
-    echo "Docker is not running. Start Docker Desktop or the Docker daemon, then try again."
-    exit 1
-  fi
+# Start order. Stop and restart use the reverse.
+SERVICES=(mongo mosquitto nodered ingest api web)
+COMPOSE_SERVICES=(mongo mosquitto nodered ingest api)
 
-  if ! docker compose version >/dev/null 2>&1; then
-    echo "Docker Compose is not available. Please install the Docker Compose plugin."
-    exit 1
-  fi
+IS_WINDOWS=false
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) IS_WINDOWS=true ;; esac
+
+usage() {
+  cat <<EOF
+Usage: ./run-app.sh <action> [service]
+
+Actions:  start | stop | restart | status | logs | watch | exit
+Services: mongo | mosquitto | nodered | ingest | api | web
+          docker  every Docker service (mongo, mosquitto, nodered, ingest, api)
+          all     everything, including the Angular web app (default)
+
+Examples:
+  ./run-app.sh start            start everything
+  ./run-app.sh stop             stop everything (Docker volumes are kept)
+  ./run-app.sh restart web      restart only the Angular dev server
+  ./run-app.sh logs ingest      follow one service's logs
+  ./run-app.sh status           Docker, every service and the watchdog
+  ./run-app.sh watch            (re)start the watchdog for the services started so far
+  ./run-app.sh exit             stop the watchdog and every app, then quit
+Run with no arguments in a terminal for a menu.
+
+start and restart refuse to run when Docker is not running. After start, a background watchdog
+checks every WATCH_INTERVAL seconds (default 15) and restarts any started service that is down.
+stop removes a service from the watchdog first, so a stopped service stays stopped.
+
+The web app uses port WEB_PORT (default 4200).
+EOF
 }
 
-start_all() {
-  ensure_docker
-  echo "Starting Docker services..."
-  docker compose up -d --build
-  echo "Docker stack started."
+die() {
+  echo "Error: $*" >&2
+  exit 1
 }
 
-stop_all() {
-  ensure_docker
-  echo "Stopping Docker services..."
-  docker compose down --remove-orphans
-  echo "Docker stack stopped."
+# ---------- helpers ----------
+
+contains() {
+  local needle="$1" item
+  shift
+  for item in "$@"; do
+    [[ "$item" == "$needle" ]] && return 0
+  done
+  return 1
 }
 
-restart_all() {
-  ensure_docker
-  echo "Restarting Docker services..."
-  docker compose down --remove-orphans
-  docker compose up -d --build
-  echo "Docker stack restarted."
+compose_name() {
+  case "$1" in
+    nodered) echo "node-red" ;;
+    *) echo "$1" ;;
+  esac
 }
 
-start_service() {
-  local service="$1"
-  ensure_docker
-  echo "Starting $service..."
-  docker compose up -d "$service"
+service_port() {
+  case "$1" in
+    mongo) echo "${MONGO_PORT:-27017}" ;;
+    mosquitto) echo "${MQTT_PORT:-1883}" ;;
+    nodered) echo "${NODE_RED_PORT:-1880}" ;;
+    api) echo "${API_PORT:-3000}" ;;
+    web) echo "$WEB_PORT" ;;
+    *) echo "-" ;;
+  esac
 }
 
-stop_service() {
-  local service="$1"
-  ensure_docker
-  echo "Stopping $service..."
-  docker compose stop "$service"
+docker_available() {
+  command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1
 }
 
-restart_service() {
-  local service="$1"
-  ensure_docker
-  echo "Restarting $service..."
-  docker compose restart "$service"
-}
-
-start_web() {
-  if [[ -f "$ANGULAR_PID_FILE" ]]; then
-    local existing_pid
-    existing_pid="$(cat "$ANGULAR_PID_FILE" 2>/dev/null || true)"
-    if [[ -n "$existing_pid" ]] && kill -0 "$existing_pid" 2>/dev/null; then
-      echo "Angular app is already running with PID $existing_pid."
+# Refuse to begin start/restart/watch when a Docker service is involved and Docker is down.
+preflight_docker() {
+  local action="$1" target="$2" svc
+  for svc in $(targets_for "$target"); do
+    if contains "$svc" "${COMPOSE_SERVICES[@]}"; then
+      docker_available || die "Docker is not running, so '$action $target' was not started. Start Docker Desktop, then try again."
       return 0
     fi
-    rm -f "$ANGULAR_PID_FILE"
+  done
+}
+
+DOCKER_CHECKED=false
+ensure_docker() {
+  $DOCKER_CHECKED && return 0
+  command -v docker >/dev/null 2>&1 || die "Docker was not found in PATH."
+  docker info >/dev/null 2>&1 || die "Docker is not running. Start Docker Desktop, then try again."
+  docker compose version >/dev/null 2>&1 || die "Docker Compose plugin is not available."
+  DOCKER_CHECKED=true
+}
+
+# The api service lives in the "apps" profile; always pass the profile so it can be addressed.
+dc() {
+  docker compose --profile apps "$@"
+}
+
+# PID listening on a TCP port, empty if none.
+port_pid() {
+  if $IS_WINDOWS; then
+    netstat -ano 2>/dev/null | awk -v p=":$1\$" '$1 == "TCP" && $2 ~ p && $4 == "LISTENING" { print $5; exit }' || true
+  elif command -v lsof >/dev/null 2>&1; then
+    lsof -ti "tcp:$1" -sTCP:LISTEN 2>/dev/null | head -n 1 || true
+  elif command -v ss >/dev/null 2>&1; then
+    ss -ltnpH "sport = :$1" 2>/dev/null | sed -n 's/.*pid=\([0-9]*\).*/\1/p' | head -n 1 || true
+  fi
+}
+
+# $! is an MSYS pid on Git Bash; tasklist and taskkill need the Windows pid.
+native_pid() {
+  if $IS_WINDOWS && [[ -r "/proc/$1/winpid" ]]; then
+    cat "/proc/$1/winpid"
+  else
+    echo "$1"
+  fi
+}
+
+pid_alive() {
+  local pid="$1"
+  [[ -n "$pid" ]] || return 1
+  if $IS_WINDOWS; then
+    tasklist //FI "PID eq $pid" //NH 2>/dev/null | grep -q "[[:space:]]$pid[[:space:]]"
+  else
+    kill -0 "$pid" 2>/dev/null
+  fi
+}
+
+# Kills the process and its children. taskkill is needed on Git Bash: signalling the npm wrapper
+# would leave the node child holding the port.
+kill_tree() {
+  local pid="$1"
+  [[ -n "$pid" ]] || return 0
+  if $IS_WINDOWS; then
+    taskkill //PID "$pid" //T //F >/dev/null 2>&1 || true
+  else
+    pkill -TERM -P "$pid" 2>/dev/null || true
+    kill "$pid" 2>/dev/null || true
+  fi
+}
+
+# ---------- docker services ----------
+
+compose_start() {
+  local name="$1"
+  ensure_docker
+  echo "Starting $name..."
+  case "$name" in
+    ingest | api) dc up -d --build "$(compose_name "$name")" ;;
+    *) dc up -d "$(compose_name "$name")" ;;
+  esac
+}
+
+compose_stop() {
+  local name="$1"
+  ensure_docker
+  echo "Stopping $name..."
+  dc stop "$(compose_name "$name")"
+}
+
+compose_running() {
+  dc ps --services --filter status=running 2>/dev/null | grep -qx "$(compose_name "$1")"
+}
+
+# ---------- web (Angular dev server) ----------
+
+web_listener() {
+  [[ -f "$WEB_PID_FILE" ]] || return 0
+  sed -n 2p "$WEB_PID_FILE" 2>/dev/null || true
+}
+
+web_running() {
+  local listener
+  listener="$(web_listener)"
+  [[ -n "$listener" && "$(port_pid "$WEB_PORT")" == "$listener" ]]
+}
+
+web_start() {
+  if web_running; then
+    echo "web is already running: http://localhost:$WEB_PORT"
+    return 0
+  fi
+  rm -f "$WEB_PID_FILE"
+
+  local holder
+  holder="$(port_pid "$WEB_PORT")"
+  if [[ -n "$holder" ]]; then
+    echo "Port $WEB_PORT is already used by PID $holder, which this script did not start." >&2
+    echo "Free it, or pick another port: WEB_PORT=4300 ./run-app.sh start web" >&2
+    return 1
   fi
 
   if [[ ! -d "$ROOT_DIR/node_modules" ]]; then
@@ -84,112 +222,319 @@ start_web() {
     npm install
   fi
 
-  echo "Starting Angular app on http://localhost:$WEB_PORT"
-  npm run start --workspace=@energy/web -- --port "$WEB_PORT" --host 0.0.0.0 >"$ANGULAR_LOG_FILE" 2>&1 &
-  local pid=$!
-  echo "$pid" > "$ANGULAR_PID_FILE"
-  echo "Angular app started in background with PID $pid."
-  sleep 2
-  tail -n 20 "$ANGULAR_LOG_FILE"
-}
-
-stop_web() {
-  if [[ -f "$ANGULAR_PID_FILE" ]]; then
-    local pid
-    pid="$(cat "$ANGULAR_PID_FILE" 2>/dev/null || true)"
-    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
-      kill "$pid" || true
-      sleep 2
-      kill -9 "$pid" 2>/dev/null || true
-      echo "Angular app stopped."
+  echo "Starting web on http://localhost:$WEB_PORT (log: $WEB_LOG_FILE)..."
+  nohup npm run start --workspace=@energy/web -- --port "$WEB_PORT" --host 0.0.0.0 >"$WEB_LOG_FILE" 2>&1 &
+  local launched=$! launcher listener="" waited=0
+  launcher="$(native_pid "$launched")"
+  while ((waited < WEB_START_TIMEOUT)); do
+    listener="$(port_pid "$WEB_PORT")"
+    [[ -n "$listener" ]] && break
+    # kill -0 takes the MSYS pid; tasklist only knows Windows pids.
+    if ! kill -0 "$launched" 2>/dev/null; then
+      echo "web exited while starting. Last log lines:" >&2
+      tail -n 20 "$WEB_LOG_FILE" >&2
+      return 1
     fi
-    rm -f "$ANGULAR_PID_FILE"
-  else
-    echo "Angular app is not running."
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if [[ -z "$listener" ]]; then
+    echo "web did not open port $WEB_PORT within ${WEB_START_TIMEOUT}s; stopping it." >&2
+    kill_tree "$launcher"
+    return 1
   fi
+  printf '%s\n%s\n' "$launcher" "$listener" >"$WEB_PID_FILE"
+  echo "web is up: http://localhost:$WEB_PORT"
 }
 
-restart_web() {
-  stop_web
-  start_web
-}
-
-show_status() {
-  echo "=== Docker status ==="
-  if docker info >/dev/null 2>&1; then
-    docker compose ps || true
-  else
-    echo "Docker is not running."
-  fi
-
-  echo ""
-  echo "=== Angular status ==="
-  if [[ -f "$ANGULAR_PID_FILE" ]]; then
-    local pid
-    pid="$(cat "$ANGULAR_PID_FILE" 2>/dev/null || true)"
-    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
-      echo "Angular app is running with PID $pid."
-      echo "URL: http://localhost:$WEB_PORT"
+web_stop() {
+  if [[ ! -f "$WEB_PID_FILE" ]]; then
+    local holder
+    holder="$(port_pid "$WEB_PORT")"
+    if [[ -n "$holder" ]]; then
+      echo "web is not running from this script; port $WEB_PORT is held by PID $holder (left alone)."
     else
-      echo "Angular app PID file exists but the process is not running."
-      rm -f "$ANGULAR_PID_FILE"
+      echo "web is not running."
     fi
-  else
-    echo "Angular app is not running."
+    return 0
+  fi
+  echo "Stopping web..."
+  local pid
+  while read -r pid; do
+    kill_tree "$pid"
+  done <"$WEB_PID_FILE"
+  rm -f "$WEB_PID_FILE"
+  local waited=0
+  while [[ -n "$(port_pid "$WEB_PORT")" ]] && ((waited < 10)); do
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if [[ -n "$(port_pid "$WEB_PORT")" ]]; then
+    echo "Port $WEB_PORT is still in use by PID $(port_pid "$WEB_PORT"); it was not started by this script." >&2
   fi
 }
 
-show_menu() {
-  while true; do
-    echo ""
-    echo "=== Local app runner ==="
-    echo "A) Start"
-    echo "B) Stop"
-    echo "C) Restart"
-    echo ""
-    echo "-- Service groups --"
-    echo "1) All"
-    echo "2) Mongo"
-    echo "3) Mosquitto"
-    echo "4) Node-RED"
-    echo "5) Angular web app"
-    echo "6) Show status"
-    echo "7) Exit"
-    printf "Select an option: "
-    read -r choice
+# ---------- per-service dispatch ----------
 
-    case "$choice" in
-      A|a) echo "Select target: 1=All 2=Mongo 3=Mosquitto 4=Node-RED 5=Angular"; printf "Target: "; read -r target; case "$target" in 1) start_all ;; 2) start_service mongo ;; 3) start_service mosquitto ;; 4) start_service "node-red" ;; 5) start_web ;; *) echo "Invalid target." ;; esac ;;
-      B|b) echo "Select target: 1=All 2=Mongo 3=Mosquitto 4=Node-RED 5=Angular"; printf "Target: "; read -r target; case "$target" in 1) stop_all ;; 2) stop_service mongo ;; 3) stop_service mosquitto ;; 4) stop_service "node-red" ;; 5) stop_web ;; *) echo "Invalid target." ;; esac ;;
-      C|c) echo "Select target: 1=All 2=Mongo 3=Mosquitto 4=Node-RED 5=Angular"; printf "Target: "; read -r target; case "$target" in 1) restart_all ;; 2) restart_service mongo ;; 3) restart_service mosquitto ;; 4) restart_service "node-red" ;; 5) restart_web ;; *) echo "Invalid target." ;; esac ;;
-      1) start_all ;;
-      2) start_service mongo ;;
-      3) start_service mosquitto ;;
-      4) start_service "node-red" ;;
-      5) start_web ;;
-      6) show_status ;;
-      7) exit 0 ;;
-      *) echo "Invalid option. Please choose A/B/C or 1-7." ;;
-    esac
+svc_start() {
+  if [[ "$1" == web ]]; then web_start; else compose_start "$1"; fi
+}
+
+svc_stop() {
+  if [[ "$1" == web ]]; then web_stop; else compose_stop "$1"; fi
+}
+
+svc_running() {
+  if [[ "$1" == web ]]; then web_running; else compose_running "$1"; fi
+}
+
+svc_logs() {
+  if [[ "$1" == web ]]; then
+    [[ -f "$WEB_LOG_FILE" ]] || die "No web log yet ($WEB_LOG_FILE)."
+    tail -n 100 -f "$WEB_LOG_FILE"
+  else
+    ensure_docker
+    dc logs -f --tail 100 "$(compose_name "$1")"
+  fi
+}
+
+# Resolve a target into the services it covers, in start order.
+targets_for() {
+  case "$1" in
+    all) echo "${SERVICES[@]}" ;;
+    docker) echo "${COMPOSE_SERVICES[@]}" ;;
+    *)
+      contains "$1" "${SERVICES[@]}" || die "Unknown service '$1'. Valid: ${SERVICES[*]} docker all"
+      echo "$1"
+      ;;
+  esac
+}
+
+reverse() {
+  local i
+  for ((i = $# ; i > 0; i--)); do
+    echo "${!i}"
   done
 }
 
-case "${1:-menu}" in
-  start) start_all ;;
-  stop) stop_all ;;
-  restart) restart_all ;;
-  mongo-start) start_service mongo ;;
-  mongo-stop) stop_service mongo ;;
-  mongo-restart) restart_service mongo ;;
-  mosquitto-start) start_service mosquitto ;;
-  mosquitto-stop) stop_service mosquitto ;;
-  mosquitto-restart) restart_service mosquitto ;;
-  nodered-start) start_service "node-red" ;;
-  nodered-stop) stop_service "node-red" ;;
-  nodered-restart) restart_service "node-red" ;;
-  web-start) start_web ;;
-  web-stop) stop_web ;;
-  web-restart) restart_web ;;
-  status) show_status ;;
-  menu|*) show_menu ;;
- esac
+# ---------- watchdog ----------
+
+watch_targets() {
+  [[ -f "$WATCH_TARGETS_FILE" ]] && cat "$WATCH_TARGETS_FILE" || true
+}
+
+watch_add_targets() {
+  local svc
+  for svc in "$@"; do
+    watch_targets | grep -qx "$svc" || echo "$svc" >>"$WATCH_TARGETS_FILE"
+  done
+}
+
+watch_remove_targets() {
+  [[ -f "$WATCH_TARGETS_FILE" ]] || return 0
+  local svc remaining
+  remaining="$(watch_targets)"
+  for svc in "$@"; do
+    remaining="$(printf '%s\n' "$remaining" | grep -vx "$svc" || true)"
+  done
+  printf '%s\n' "$remaining" | grep -v '^$' >"$WATCH_TARGETS_FILE" || : >"$WATCH_TARGETS_FILE"
+}
+
+watch_pid() {
+  [[ -f "$WATCH_PID_FILE" ]] && cat "$WATCH_PID_FILE" || true
+}
+
+watch_running() {
+  local pid
+  pid="$(watch_pid)"
+  [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
+}
+
+# One health pass: restart every watched service that is not running. Docker services are skipped
+# (and reported) while Docker itself is down.
+watch_once() {
+  local svc watched docker_ok=true
+  docker_available || docker_ok=false
+  watched="$(watch_targets)"
+  for svc in "${SERVICES[@]}"; do
+    printf '%s\n' "$watched" | grep -qx "$svc" || continue
+    svc_running "$svc" && continue
+    if [[ "$svc" != web ]] && ! $docker_ok; then
+      echo "$(date '+%F %T') $svc is down but Docker is not running; waiting for Docker."
+      continue
+    fi
+    echo "$(date '+%F %T') $svc is down; restarting."
+    svc_start "$svc" || echo "$(date '+%F %T') restart of $svc failed; will retry."
+  done
+}
+
+watch_loop() {
+  echo "$(date '+%F %T') watchdog started (every ${WATCH_INTERVAL}s)."
+  while true; do
+    sleep "$WATCH_INTERVAL"
+    if [[ -z "$(watch_targets)" ]]; then
+      echo "$(date '+%F %T') nothing left to watch; watchdog exiting."
+      rm -f "$WATCH_PID_FILE"
+      return 0
+    fi
+    # A failing restart (for example a Docker error) must not end the watchdog.
+    ( watch_once ) || echo "$(date '+%F %T') health pass failed; will retry."
+  done
+}
+
+watch_start() {
+  if watch_running; then
+    return 0
+  fi
+  [[ -n "$(watch_targets)" ]] || return 0
+  nohup bash "$ROOT_DIR/run-app.sh" watch-loop >>"$WATCH_LOG_FILE" 2>&1 &
+  echo "$!" >"$WATCH_PID_FILE"
+  echo "Watchdog started (restarts stopped services every ${WATCH_INTERVAL}s; log: $WATCH_LOG_FILE)."
+}
+
+watch_stop() {
+  local pid
+  pid="$(watch_pid)"
+  if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
+  rm -f "$WATCH_PID_FILE"
+}
+
+# ---------- actions ----------
+
+do_start() {
+  local svc
+  preflight_docker start "$1"
+  for svc in $(targets_for "$1"); do
+    svc_start "$svc"
+    watch_add_targets "$svc"
+  done
+  watch_start
+}
+
+do_stop() {
+  local svc
+  # Un-watch first so the watchdog does not bring the service straight back.
+  watch_remove_targets $(targets_for "$1")
+  for svc in $(reverse $(targets_for "$1")); do svc_stop "$svc"; done
+  [[ -n "$(watch_targets)" ]] || watch_stop
+}
+
+do_exit() {
+  if [[ -n "${RUN_APP_DRY_RUN:-}" ]]; then
+    echo "(dry run) would stop the watchdog and every service"
+    return 0
+  fi
+  watch_stop
+  rm -f "$WATCH_TARGETS_FILE"
+  do_stop all
+  echo "Everything stopped."
+}
+
+do_restart() {
+  preflight_docker restart "$1"
+  do_stop "$1"
+  do_start "$1"
+}
+
+do_status() {
+  local svc state url docker_ok=true
+  docker_available || docker_ok=false
+  if $docker_ok; then echo "Docker:   running"; else echo "Docker:   NOT running"; fi
+  if watch_running; then
+    echo "watchdog: running (pid $(watch_pid); watching: $(watch_targets | tr '\n' ' '))"
+  else
+    echo "watchdog: not running"
+  fi
+  echo ""
+  printf '%-10s %-9s %s\n' SERVICE STATE ADDRESS
+  for svc in $(targets_for "$1"); do
+    if [[ "$svc" != web ]] && ! $docker_ok; then
+      state="unknown"
+    elif svc_running "$svc"; then
+      state="running"
+    else
+      state="stopped"
+    fi
+    url="-"
+    case "$svc" in
+      web) url="http://localhost:$WEB_PORT" ;;
+      ingest) url="-" ;;
+      *) url="localhost:$(service_port "$svc")" ;;
+    esac
+    printf '%-10s %-9s %s\n' "$svc" "$state" "$url"
+  done
+  $docker_ok || echo "(Docker is not running, so Docker services show as unknown.)"
+}
+
+do_logs() {
+  [[ "$1" != all && "$1" != docker ]] || die "logs needs one service: ${SERVICES[*]}"
+  svc_logs "$(targets_for "$1")"
+}
+
+run_action() {
+  local action="$1" target="${2:-all}"
+  targets_for "$target" >/dev/null
+  case "$action" in
+    start) do_start "$target" ;;
+    stop) do_stop "$target" ;;
+    restart) do_restart "$target" ;;
+    status) do_status "$target" ;;
+    logs) do_logs "$target" ;;
+    watch)
+      preflight_docker watch "$target"
+      watch_add_targets $(targets_for "$target")
+      watch_start
+      ;;
+    watch-loop) watch_loop ;;
+    exit) do_exit ;;
+    *)
+      usage >&2
+      return 2
+      ;;
+  esac
+}
+
+# ---------- interactive menu ----------
+
+menu() {
+  local action target
+  while true; do
+    echo ""
+    echo "=== Unimation local runner ==="
+    PS3="Action: "
+    select action in start stop restart status logs exit quit; do
+      [[ -n "${action:-}" ]] && break
+    done || return 0
+    [[ "$action" == quit ]] && return 0 # leaves apps and the watchdog running
+    if [[ "$action" == exit ]]; then
+      ( run_action exit all ) || echo "(action failed)"
+      return 0
+    fi
+    PS3="Service: "
+    select target in all docker "${SERVICES[@]}" back; do
+      [[ -n "${target:-}" ]] && break
+    done || return 0
+    [[ "$target" == back ]] && continue
+    # A failed action should not close the menu.
+    ( run_action "$action" "$target" ) || echo "(action failed)"
+  done
+}
+
+# Tests source this file to reach the functions without running anything.
+if [[ -n "${RUN_APP_SOURCE_ONLY:-}" ]]; then
+  return 0 2>/dev/null || exit 0
+fi
+
+if [[ $# -eq 0 ]]; then
+  if [[ -t 0 ]]; then
+    menu
+    exit 0
+  fi
+  usage >&2
+  exit 2
+fi
+
+case "$1" in
+  -h | --help | help) usage ;;
+  *) run_action "$@" ;;
+esac
