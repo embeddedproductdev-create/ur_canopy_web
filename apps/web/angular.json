@@ -84,7 +84,8 @@
           "options": {
             "polyfills": ["zone.js", "zone.js/testing"],
             "tsConfig": "tsconfig.spec.json",
-            "browsers": "ChromeHeadless",
+            "karmaConfig": "karma.conf.cjs",
+            "browsers": "ChromeHeadlessDesktop",
             "assets": ["src/assets"],
             "styles": ["src/styles.css"],
             "scripts": []

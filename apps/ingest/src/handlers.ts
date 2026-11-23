@@ -1,15 +1,19 @@
 import {
   packetRoutes,
   type DevicePacket,
-  type EnergyMeterAckPacket,
+  type EnergyMeterCommandErrorPacket,
+  type MeterCommandAcknowledgement,
   type EnergyMeterReadingsPacket,
   type MeterIdentity,
+  type NodeHeartbeatPacket,
+  type PublishPeriodConfigAckPacket,
+  type NodeProvisionPacket,
   type PacketHandlerName,
   type ParameterCatalogEntry,
   type RegisterDefinition,
 } from "@energy/contracts";
 import { decodeRegisterValue } from "./decode.js";
-import type { IngestStore } from "./store.js";
+import type { AcStateUpdate, IngestStore } from "./store.js";
 
 export class RejectPacketError extends Error {
   constructor(message: string) {
@@ -28,6 +32,67 @@ export type PacketHandler = (
   context: PacketContext,
 ) => Promise<void>;
 
+async function handleNodeProvision(
+  packet: NodeProvisionPacket,
+  context: PacketContext,
+): Promise<void> {
+  const scope = await context.store.findGatewayScope(packet.GwySerNo);
+  if (!scope) {
+    throw new RejectPacketError("Provisioned node belongs to an unknown gateway");
+  }
+  await context.store.provisionNode({
+    ...scope,
+    GwySerNo: packet.GwySerNo,
+    NodeSerNo: packet.NodeSerNo,
+    ElementAddr: packet.ElementAddr,
+    NodeType: packet.NodeType,
+    receivedAt: context.receivedAt,
+    ErrorCode: packet.ErrorCode,
+    ErrorMsg: packet.ErrorMsg,
+  });
+}
+
+async function handleNodeHeartbeat(
+  packet: NodeHeartbeatPacket,
+  context: PacketContext,
+): Promise<void> {
+  const scope = await context.store.findGatewayScope(packet.GwySerNo);
+  if (!scope) {
+    throw new RejectPacketError("Heartbeat belongs to an unknown gateway");
+  }
+  await context.store.updateNodeHeartbeat({
+    ...scope,
+    heartbeat: packet,
+    receivedAt: context.receivedAt,
+  });
+}
+
+async function handlePublishPeriodAck(
+  packet: PublishPeriodConfigAckPacket,
+  context: PacketContext,
+): Promise<void> {
+  const scope = await context.store.findGatewayScope(packet.GwySerNo);
+  if (!scope) {
+    throw new RejectPacketError("Publish-period acknowledgement belongs to an unknown gateway");
+  }
+  await context.store.acknowledgeNodePublishPeriod({
+    ...scope,
+    packet,
+    receivedAt: context.receivedAt,
+  });
+}
+
+function isPublishPeriodAck(
+  packet: DevicePacket,
+): packet is PublishPeriodConfigAckPacket {
+  return (
+    packet.JsonPacketID === 107 &&
+    "ErrorCode" in packet &&
+    typeof packet.ErrorCode === "number" &&
+    typeof packet.ErrorMsg === "string"
+  );
+}
+
 function getIdentity(packet: DevicePacket): MeterIdentity {
   const { GwySerNo, NodeSerNo, SlaveAddr } = packet;
   if (
@@ -40,8 +105,19 @@ function getIdentity(packet: DevicePacket): MeterIdentity {
   return { GwySerNo, NodeSerNo, SlaveAddr };
 }
 
+function isMeterCommandErrorAck(
+  packet: DevicePacket,
+): packet is EnergyMeterCommandErrorPacket {
+  return (
+    packet.JsonPacketID === 151 &&
+    !("RegisterMap" in packet) &&
+    typeof packet.ErrorCode === "number" &&
+    typeof packet.ErrorMsg === "string"
+  );
+}
+
 async function handleEnergyMeterAck(
-  packet: EnergyMeterAckPacket,
+  packet: MeterCommandAcknowledgement,
   context: PacketContext,
 ): Promise<void> {
   if (packet.MsgSeqNo === undefined) {
@@ -99,6 +175,12 @@ async function handleEnergyMeterReadings(
   if (!meter) {
     throw new RejectPacketError("No meter matches the packet device identity");
   }
+  if (
+    meter.ElementAddr !== packet.ElementAddr ||
+    (meter.NodeType !== undefined && meter.NodeType !== packet.NodeType)
+  ) {
+    throw new RejectPacketError("Packet node address or type does not match the provisioned meter");
+  }
   if (typeof meter.meterId !== "string" || !Array.isArray(meter.registerTemplate)) {
     throw new Error("Meter document has no usable register template");
   }
@@ -107,6 +189,25 @@ async function handleEnergyMeterReadings(
     throw new Error("Meter register template contains an invalid mapping");
   }
   const template = meter.registerTemplate;
+  if (packet.ErrorCode !== 0) {
+    await context.store.updateMeterCommunication({
+      tenantId: meter.tenantId,
+      siteId: meter.siteId,
+      meterId: meter.meterId,
+      ...identity,
+      ElementAddr: packet.ElementAddr,
+      NodeType: packet.NodeType,
+      status: "communication_lost",
+      receivedAt: context.receivedAt,
+      ErrorCode: packet.ErrorCode,
+      ErrorMsg: packet.ErrorMsg,
+    });
+    return;
+  }
+  if (packet.Readings.length === 0) {
+    throw new RejectPacketError("A successful meter poll must include at least one reading");
+  }
+
   const parameters = await context.store.findParameterCatalog(meter);
   const parameterByIndex = new Map<number, ParameterCatalogEntry>();
   for (const parameter of parameters) {
@@ -119,22 +220,33 @@ async function handleEnergyMeterReadings(
     template.map((register) => [register.ParamIdx, register]),
   );
   const values: Record<string, number | null> = {};
+  const seenParamIdx = new Set<number>();
 
   for (const reading of packet.Readings) {
     if (
-      typeof reading.Idx !== "number" ||
-      (typeof reading.Available !== "number" &&
-        typeof reading.Available !== "boolean") ||
-      !Object.hasOwn(reading, "Raw")
+      typeof reading.ParamIdx !== "number" ||
+      (reading.Available !== 0 && reading.Available !== 1) ||
+      !Number.isInteger(reading.Raw) ||
+      reading.Raw < 0 ||
+      reading.Raw > 0xffff_ffff
     ) {
-      throw new RejectPacketError("Reading is missing Idx, Available, or Raw");
+      throw new RejectPacketError("Reading is missing valid ParamIdx, Available, or Raw");
     }
 
-    const register = registerByIndex.get(reading.Idx);
-    const parameter = parameterByIndex.get(reading.Idx);
+    if (seenParamIdx.has(reading.ParamIdx)) {
+      throw new RejectPacketError(`Duplicate reading ParamIdx ${reading.ParamIdx}`);
+    }
+    seenParamIdx.add(reading.ParamIdx);
+    const register = registerByIndex.get(reading.ParamIdx);
+    const parameter = parameterByIndex.get(reading.ParamIdx);
     if (!register || !parameter) {
       throw new RejectPacketError(
-        `No register and parameter catalog mapping exists for ParamIdx ${reading.Idx}`,
+        `No register and parameter catalog mapping exists for ParamIdx ${reading.ParamIdx}`,
+      );
+    }
+    if (reading.ModbusAddr !== register.ModbusAddr) {
+      throw new RejectPacketError(
+        `ModbusAddr does not match the register map for ParamIdx ${reading.ParamIdx}`,
       );
     }
 
@@ -149,7 +261,7 @@ async function handleEnergyMeterReadings(
       );
     } catch (error) {
       throw new RejectPacketError(
-        `Unable to decode ParamIdx ${reading.Idx}: ${
+        `Unable to decode ParamIdx ${reading.ParamIdx}: ${
           error instanceof Error ? error.message : "invalid register value"
         }`,
       );
@@ -161,21 +273,94 @@ async function handleEnergyMeterReadings(
       tenantId: meter.tenantId,
       siteId: meter.siteId,
       meterId: meter.meterId,
+      ElementAddr: packet.ElementAddr,
+      NodeType: packet.NodeType,
+      Label: packet.Label,
       ...identity,
       JsonPacketID: packet.JsonPacketID,
-      ...(packet.MsgSeqNo === undefined ? {} : { MsgSeqNo: packet.MsgSeqNo }),
+      MsgSeqNo: packet.MsgSeqNo,
       receivedAt: context.receivedAt,
       values,
     },
   ]);
+  await context.store.updateMeterCommunication({
+    tenantId: meter.tenantId,
+    siteId: meter.siteId,
+    meterId: meter.meterId,
+    ...identity,
+    ElementAddr: packet.ElementAddr,
+    NodeType: packet.NodeType,
+    status: "online",
+    receivedAt: context.receivedAt,
+    ErrorCode: packet.ErrorCode,
+    ErrorMsg: packet.ErrorMsg,
+  });
 }
 
-async function stubHandler(): Promise<void> {
-  return;
+/**
+ * AC state reports: 13/113 answer a command, 4/104 say the unit was changed by hand or remote.
+ * The unit is found by gateway, node and slave address; the state is appended to the AC history.
+ */
+async function handleAcState(
+  packet: DevicePacket,
+  context: PacketContext,
+  source: AcStateUpdate["source"],
+): Promise<void> {
+  const identity = getIdentity(packet);
+  const state = (packet as { currACState?: unknown }).currACState;
+  if (typeof state !== "object" || state === null || Array.isArray(state)) {
+    throw new RejectPacketError("AC packet is missing currACState");
+  }
+  const unit = await context.store.findAcUnit(identity);
+  if (!unit) {
+    throw new RejectPacketError(
+      `No AC unit matches gateway ${identity.GwySerNo}, node ${identity.NodeSerNo}, slave ${identity.SlaveAddr}`,
+    );
+  }
+  await context.store.recordAcState({
+    unit,
+    JsonPacketID: packet.JsonPacketID,
+    source,
+    currACState: state as Record<string, unknown>,
+    receivedAt: context.receivedAt,
+  });
+}
+
+async function unsupportedPacketHandler(
+  packet: DevicePacket,
+): Promise<void> {
+  throw new RejectPacketError(
+    `JsonPacketID ${packet.JsonPacketID} has no implemented packet handler`,
+  );
 }
 
 const handlers: Record<PacketHandlerName, PacketHandler> = {
-  energyMeterCommand: stubHandler,
+  nodeProvision: (packet, context) => {
+    if (packet.JsonPacketID !== 100) {
+      throw new Error("Node provisioning route received another packet type");
+    }
+    return handleNodeProvision(packet, context);
+  },
+  nodeHeartbeat: (packet, context) => {
+    if (packet.JsonPacketID !== 106) {
+      throw new Error("Node heartbeat route received another packet type");
+    }
+    return handleNodeHeartbeat(packet, context);
+  },
+  publishPeriodConfigAck: (packet, context) => {
+    if (!isPublishPeriodAck(packet)) {
+      throw new RejectPacketError("Publish-period route requires an acknowledgement");
+    }
+    return handlePublishPeriodAck(packet, context);
+  },
+  energyMeterCommand: (packet, context) => {
+    if (!isMeterCommandErrorAck(packet)) {
+      throw new RejectPacketError(
+        "Packet 151 from a device must be a gateway-side error acknowledgement",
+      );
+    }
+    return handleEnergyMeterAck(packet, context);
+  },
   energyMeterCommandAck: (packet, context) => {
     if (packet.JsonPacketID !== 160) {
       throw new Error("Energy meter acknowledgement route received another packet type");
@@ -188,10 +373,11 @@ const handlers: Record<PacketHandlerName, PacketHandler> = {
     }
     return handleEnergyMeterReadings(packet, context);
   },
-  acCommand: stubHandler,
-  acCommandAck: stubHandler,
-  acManualRemoteEvent: stubHandler,
-  groupCommandAck: stubHandler,
+  // 3/103 are cloud-to-device commands: a device never sends them, so they stay unsupported here.
+  acCommand: unsupportedPacketHandler,
+  acCommandAck: (packet, context) => handleAcState(packet, context, "command_ack"),
+  acManualRemoteEvent: (packet, context) => handleAcState(packet, context, "manual_remote"),
+  groupCommandAck: unsupportedPacketHandler,
 };
 
 export async function handlePacket(

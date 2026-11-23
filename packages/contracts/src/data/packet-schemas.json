@@ -3,10 +3,41 @@
   "type": "object",
   "oneOf": [
     {
+      "title": "Node provisioning 100",
+      "type": "object",
+      "required": [
+        "JsonPacketID",
+        "GwySerNo",
+        "NodeSerNo",
+        "ElementAddr",
+        "NodeType",
+        "MsgSeqNo",
+        "ErrorCode",
+        "ErrorMsg"
+      ],
+      "properties": {
+        "JsonPacketID": { "const": 100 },
+        "GwySerNo": { "type": "string", "minLength": 1 },
+        "NodeSerNo": { "type": "string", "minLength": 1 },
+        "ElementAddr": { "type": "integer", "minimum": 1 },
+        "NodeType": { "enum": [0, 1] },
+        "MsgSeqNo": { "type": "integer", "minimum": 0 },
+        "ErrorCode": { "type": "integer" },
+        "ErrorMsg": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    {
       "title": "Energy meter command 151",
       "type": "object",
       "required": [
         "JsonPacketID",
+        "GwySerNo",
+        "NodeSerNo",
+        "ElementAddr",
+        "NodeType",
+        "SlaveAddr",
+        "MsgSeqNo",
         "Action",
         "Label",
         "RegCount",
@@ -14,24 +45,151 @@
       ],
       "properties": {
         "JsonPacketID": { "const": 151 },
-        "Action": { "enum": ["ADD", "UPDATE", "REMOVE"] },
+        "GwySerNo": { "type": "string", "minLength": 1 },
+        "NodeSerNo": { "type": "string", "minLength": 1 },
+        "ElementAddr": { "type": "integer", "minimum": 1 },
+        "NodeType": { "const": 1 },
+        "SlaveAddr": { "type": "integer", "minimum": 1, "maximum": 247 },
+        "MsgSeqNo": { "type": "integer", "minimum": 0 },
+        "Action": { "enum": [0, 1, 2] },
         "Label": { "type": "string", "maxLength": 19 },
-        "RegCount": { "type": "integer", "minimum": 0, "maximum": 30 },
+        "RegCount": { "type": "integer", "minimum": 1, "maximum": 26 },
         "RegisterMap": {
           "type": "array",
-          "maxItems": 30,
+          "minItems": 1,
+          "maxItems": 26,
           "items": {
             "type": "object",
             "required": ["ParamIdx", "Available", "ModbusAddr", "DataType"],
             "properties": {
-              "ParamIdx": { "type": "integer" },
-              "Available": { "type": ["integer", "boolean"] },
+              "ParamIdx": { "type": "integer", "minimum": 0, "maximum": 25 },
+              "Available": { "enum": [0, 1] },
               "ModbusAddr": { "type": "integer" },
-              "DataType": { "type": "string" }
+              "DataType": { "enum": [0, 1, 2, 3] }
             },
             "additionalProperties": true
           }
         }
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "Energy meter command error acknowledgement 151 (gateway-side error or timeout)",
+      "type": "object",
+      "required": [
+        "JsonPacketID",
+        "GwySerNo",
+        "NodeSerNo",
+        "ElementAddr",
+        "NodeType",
+        "MsgSeqNo",
+        "ErrorCode",
+        "ErrorMsg"
+      ],
+      "properties": {
+        "JsonPacketID": { "const": 151 },
+        "GwySerNo": { "type": "string", "minLength": 1 },
+        "NodeSerNo": { "type": "string", "minLength": 1 },
+        "ElementAddr": { "type": "integer", "minimum": 1 },
+        "NodeType": { "const": 1 },
+        "MsgSeqNo": { "type": "integer", "minimum": 0 },
+        "ErrorSource": { "enum": ["GATEWAY", "NODE"] },
+        "ErrorCode": { "type": "integer" },
+        "ErrorMsg": { "type": "string" }
+      },
+      "not": { "required": ["RegisterMap"] },
+      "additionalProperties": true
+    },
+    {
+      "title": "Node heartbeat 106",
+      "type": "object",
+      "required": [
+        "JsonPacketID",
+        "GwySerNo",
+        "NodeSerNo",
+        "ElementAddr",
+        "NodeType",
+        "MsgSeqNo",
+        "MajVersion",
+        "MinVersion",
+        "PatchVersion",
+        "UptimeHrs",
+        "PublishPeriodSec",
+        "Provisioned",
+        "ErrorCode",
+        "ErrorMsg"
+      ],
+      "properties": {
+        "JsonPacketID": { "const": 106 },
+        "GwySerNo": { "type": "string", "minLength": 1 },
+        "NodeSerNo": { "type": "string", "minLength": 1 },
+        "ElementAddr": { "type": "integer", "minimum": 1 },
+        "NodeType": { "const": 1 },
+        "MsgSeqNo": { "type": "integer", "minimum": 0 },
+        "MajVersion": { "type": "integer", "minimum": 0 },
+        "MinVersion": { "type": "integer", "minimum": 0 },
+        "PatchVersion": { "type": "integer", "minimum": 0 },
+        "UptimeHrs": { "type": "number", "minimum": 0 },
+        "PublishPeriodSec": { "type": "integer", "minimum": 10 },
+        "Provisioned": { "enum": [0, 1] },
+        "ErrorCode": { "type": "integer" },
+        "ErrorMsg": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "Publish period configuration command 107",
+      "type": "object",
+      "required": [
+        "JsonPacketID",
+        "GwySerNo",
+        "NodeSerNo",
+        "ElementAddr",
+        "NodeType",
+        "MsgSeqNo",
+        "PublishPeriodSec"
+      ],
+      "properties": {
+        "JsonPacketID": { "const": 107 },
+        "GwySerNo": { "type": "string", "minLength": 1 },
+        "NodeSerNo": { "type": "string", "minLength": 1 },
+        "ElementAddr": { "type": "integer", "minimum": 1 },
+        "NodeType": { "const": 1 },
+        "MsgSeqNo": { "type": "integer", "minimum": 0 },
+        "PublishPeriodSec": { "type": "integer", "minimum": 10 }
+      },
+      "not": {
+        "anyOf": [
+          { "required": ["ErrorCode"] },
+          { "required": ["ErrorMsg"] }
+        ]
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "Publish period configuration acknowledgement 107",
+      "type": "object",
+      "required": [
+        "JsonPacketID",
+        "GwySerNo",
+        "NodeSerNo",
+        "ElementAddr",
+        "NodeType",
+        "MsgSeqNo",
+        "PublishPeriodSec",
+        "ErrorCode",
+        "ErrorMsg"
+      ],
+      "properties": {
+        "JsonPacketID": { "const": 107 },
+        "GwySerNo": { "type": "string", "minLength": 1 },
+        "NodeSerNo": { "type": "string", "minLength": 1 },
+        "ElementAddr": { "type": "integer", "minimum": 1 },
+        "NodeType": { "const": 1 },
+        "MsgSeqNo": { "type": "integer", "minimum": 0 },
+        "PublishPeriodSec": { "type": "integer", "minimum": 10 },
+        "ErrorCode": { "type": "integer" },
+        "ErrorMsg": { "type": "string" }
       },
       "additionalProperties": true
     },
@@ -42,23 +200,21 @@
         "JsonPacketID",
         "GwySerNo",
         "NodeSerNo",
-        "SlaveAddr",
+        "ElementAddr",
+        "NodeType",
         "MsgSeqNo",
-        "ErrorSource",
         "ErrorCode",
-        "ErrorMsg",
-        "Rssi"
+        "ErrorMsg"
       ],
       "properties": {
         "JsonPacketID": { "const": 160 },
-        "ErrorSource": { "enum": ["GATEWAY", "NODE"] },
-        "ErrorCode": { "type": ["integer", "string"] },
-        "ErrorMsg": { "type": "string" },
-        "Rssi": { "type": "number" },
-        "GwySerNo": { "type": "string" },
-        "NodeSerNo": { "type": "string" },
-        "SlaveAddr": { "type": ["integer", "string"] },
-        "MsgSeqNo": { "type": ["integer", "string"] }
+        "GwySerNo": { "type": "string", "minLength": 1 },
+        "NodeSerNo": { "type": "string", "minLength": 1 },
+        "ElementAddr": { "type": "integer", "minimum": 1 },
+        "NodeType": { "const": 1 },
+        "MsgSeqNo": { "type": "integer", "minimum": 0 },
+        "ErrorCode": { "type": "integer" },
+        "ErrorMsg": { "type": "string" }
       },
       "additionalProperties": true
     },
@@ -69,21 +225,29 @@
         "JsonPacketID",
         "GwySerNo",
         "NodeSerNo",
+        "ElementAddr",
+        "NodeType",
         "SlaveAddr",
         "MsgSeqNo",
+        "Label",
+        "ReadingCount",
         "Readings",
         "ErrorCode",
         "ErrorMsg"
       ],
       "properties": {
         "JsonPacketID": { "const": 152 },
+        "GwySerNo": { "type": "string", "minLength": 1 },
+        "NodeSerNo": { "type": "string", "minLength": 1 },
+        "ElementAddr": { "type": "integer", "minimum": 1 },
+        "NodeType": { "const": 1 },
+        "SlaveAddr": { "type": "integer", "minimum": 1, "maximum": 247 },
+        "MsgSeqNo": { "type": "integer", "minimum": 0 },
+        "Label": { "type": "string", "maxLength": 19 },
+        "ReadingCount": { "type": "integer", "minimum": 0, "maximum": 26 },
         "Readings": { "$ref": "#/definitions/readings" },
-        "ErrorCode": { "type": ["integer", "string"] },
-        "ErrorMsg": { "type": "string" },
-        "GwySerNo": { "type": "string" },
-        "NodeSerNo": { "type": "string" },
-        "SlaveAddr": { "type": ["integer", "string"] },
-        "MsgSeqNo": { "type": ["integer", "string"] }
+        "ErrorCode": { "type": "integer" },
+        "ErrorMsg": { "type": "string" }
       },
       "additionalProperties": true
     },
@@ -94,21 +258,29 @@
         "JsonPacketID",
         "GwySerNo",
         "NodeSerNo",
+        "ElementAddr",
+        "NodeType",
         "SlaveAddr",
         "MsgSeqNo",
+        "Label",
+        "ReadingCount",
         "Readings",
         "ErrorCode",
         "ErrorMsg"
       ],
       "properties": {
         "JsonPacketID": { "const": 153 },
+        "GwySerNo": { "type": "string", "minLength": 1 },
+        "NodeSerNo": { "type": "string", "minLength": 1 },
+        "ElementAddr": { "type": "integer", "minimum": 1 },
+        "NodeType": { "const": 1 },
+        "SlaveAddr": { "type": "integer", "minimum": 1, "maximum": 247 },
+        "MsgSeqNo": { "type": "integer", "minimum": 0 },
+        "Label": { "type": "string", "maxLength": 19 },
+        "ReadingCount": { "type": "integer", "minimum": 0, "maximum": 26 },
         "Readings": { "$ref": "#/definitions/readings" },
-        "ErrorCode": { "type": ["integer", "string"] },
-        "ErrorMsg": { "type": "string" },
-        "GwySerNo": { "type": "string" },
-        "NodeSerNo": { "type": "string" },
-        "SlaveAddr": { "type": ["integer", "string"] },
-        "MsgSeqNo": { "type": ["integer", "string"] }
+        "ErrorCode": { "type": "integer" },
+        "ErrorMsg": { "type": "string" }
       },
       "additionalProperties": true
     },
@@ -216,13 +388,15 @@
   "definitions": {
     "readings": {
       "type": "array",
+      "maxItems": 26,
       "items": {
         "type": "object",
-        "required": ["Idx", "Available", "Raw"],
+        "required": ["ParamIdx", "Available", "ModbusAddr", "Raw"],
         "properties": {
-          "Idx": { "type": "integer" },
-          "Available": { "type": ["integer", "boolean"] },
-          "Raw": {}
+          "ParamIdx": { "type": "integer", "minimum": 0, "maximum": 25 },
+          "Available": { "enum": [0, 1] },
+          "ModbusAddr": { "type": "integer" },
+          "Raw": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
         },
         "additionalProperties": true
       }

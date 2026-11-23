@@ -1,7 +1,10 @@
 import { fakeAsync, TestBed, tick } from "@angular/core/testing";
+import { of } from "rxjs";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
+import type { EnergyDataPort } from "../../core/data/energy-data.port";
 import { MockEnergyDataService } from "../../core/data/mock-energy-data.service";
+import type { AnalyticsData } from "../../core/models";
 import { ApexViewComponent } from "../../shared/components/apex-view.component";
 import { AnalyticsComponent } from "./analytics.component";
 
@@ -122,23 +125,71 @@ describe("AnalyticsComponent", () => {
     ]);
   }));
 
-  it("reloads the report with the chosen filters on Submit", fakeAsync(() => {
+  function choose(fixture: ReturnType<typeof render>, name: string, value: string): void {
+    const element = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement | HTMLSelectElement>(
+      `[name='${name}']`
+    )!;
+    element.value = value;
+    element.dispatchEvent(new Event("change"));
+    fixture.detectChanges();
+  }
+
+  function options(root: HTMLElement, name: string): (string | undefined)[] {
+    return text(root, `select[name='${name}'] option`);
+  }
+
+  it("offers only the cities and stores that belong to the chosen state", fakeAsync(() => {
+    const fixture = render();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(options(root, "state")).toEqual(["All", "Maharashtra", "Karnataka"]);
+    choose(fixture, "state", "Karnataka");
+    expect(options(root, "city")).toEqual(["All", "Bengaluru"]);
+    expect(options(root, "siteId")).toEqual(["All", "Bengaluru Innovation Campus"]);
+    choose(fixture, "state", "Maharashtra");
+    choose(fixture, "city", "Mumbai");
+    expect(options(root, "siteId")).toEqual(["All", "Mumbai Central Office"]);
+  }));
+
+  it("clears a city and store that do not belong to a newly chosen state", fakeAsync(() => {
+    const fixture = render();
+    choose(fixture, "city", "Pune");
+    choose(fixture, "siteId", "site-pune");
+    choose(fixture, "state", "Karnataka");
+    expect(fixture.componentInstance.filters()).toEqual(
+      jasmine.objectContaining({ state: "Karnataka", city: "", siteId: "" })
+    );
+  }));
+
+  it("reloads the report for the chosen dates and store on Submit", fakeAsync(() => {
     const fixture = render();
     spyOn(port, "getAnalytics").and.callThrough();
     const root: HTMLElement = fixture.nativeElement;
-    for (const [name, value] of [["state", "Karnataka"], ["city", "Pune"]] as const) {
-      const select = root.querySelector<HTMLSelectElement>(`select[name='${name}']`)!;
-      select.value = value;
-      select.dispatchEvent(new Event("change"));
-    }
+    choose(fixture, "startDate", "2026-10-01");
+    choose(fixture, "endDate", "2026-10-31");
+    choose(fixture, "siteId", "site-mumbai");
     root.querySelector<HTMLButtonElement>("button.submit-button")!.click();
     tick(600);
     fixture.detectChanges();
     expect(port.getAnalytics).toHaveBeenCalledWith(
       jasmine.objectContaining({ tenantId: "platform" }),
-      jasmine.objectContaining({ state: "Karnataka", city: "Pune" })
+      jasmine.objectContaining({ startDate: "2026-10-01", endDate: "2026-10-31", siteId: "site-mumbai" })
     );
-    expect(root.querySelector(".report-empty")?.textContent).toContain("No data for these filters");
+  }));
+
+  it("starts with a date range from the first day of last month to today", fakeAsync(() => {
+    const filters = render().componentInstance.filters();
+    expect(filters.startDate).toMatch(/^\d{4}-\d{2}-01$/);
+    expect(filters.endDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(filters.startDate <= filters.endDate).toBeTrue();
+  }));
+
+  it("blocks Submit and explains why when the end date is before the start date", fakeAsync(() => {
+    const fixture = render();
+    const root: HTMLElement = fixture.nativeElement;
+    choose(fixture, "startDate", "2026-11-21");
+    choose(fixture, "endDate", "2026-11-01");
+    expect(root.querySelector<HTMLButtonElement>("button.submit-button")!.disabled).toBeTrue();
+    expect(root.querySelector(".filter-error")?.textContent).toContain("End date must be on or after the start date");
   }));
 
   it("opens the site breakdown popup and closes it with the X or Escape", fakeAsync(() => {
@@ -158,4 +209,86 @@ describe("AnalyticsComponent", () => {
     fixture.detectChanges();
     expect(root.querySelector("[role='dialog']")).toBeNull();
   }));
+});
+
+describe("AnalyticsComponent with live API data", () => {
+  // Shape returned by GET /analytics: sections without a data source yet are null.
+  const LIVE: AnalyticsData = {
+    totals: { consumptionKwh: 27.5, energySavedKwh: null, moneySavedInr: null, co2KgMitigated: null },
+    months: ["Nov 2026"],
+    monthly: { storeLabel: "All sites : 2", totalKw: 27.5, changeKwh: 27.5, values: [27.5] },
+    today: { hours: ["00"], totalKw: 12.5, deltaKwh: 2.5, today: [12.5], yesterday: [10] },
+    energySaved: null,
+    co2: null,
+    temperature: null,
+    efficacyRatioPct: null,
+    siteBreakdown: [{ name: "Sample Office", value: 24.5 }],
+    assetHealth: {
+      highEnergySites: [{ name: "Sample Office", value: "24.5 kWh" }],
+      highUtilization: null,
+      filterCleaned: null,
+      filterStatus: null
+    },
+    roomVsOutside: null,
+    kwhWeather: null,
+    comparison: null,
+    consumptionSummary: [{ location: "Sample Office", consumptionKwh: 24.5, efficiencyPct: null }],
+    sustainability: null
+  };
+
+  function renderLive() {
+    const port = {
+      getSites: () => of([]),
+      getAnalytics: () => of(LIVE)
+    } as unknown as EnergyDataPort;
+    TestBed.configureTestingModule({
+      imports: [AnalyticsComponent],
+      providers: [{ provide: ENERGY_DATA, useValue: port }]
+    });
+    TestBed.overrideComponent(ApexViewComponent, { set: { template: "", imports: [] } });
+    TestBed.inject(AuthService).loginAs("platform_admin");
+    const fixture = TestBed.createComponent(AnalyticsComponent);
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  afterEach(() => {
+    sessionStorage.clear();
+    TestBed.resetTestingModule();
+  });
+
+  it("shows real consumption and marks totals without a data source as not available", () => {
+    const root = renderLive();
+    const tiles = Array.from(root.querySelectorAll(".kpi-tile")).map((tile) => ({
+      label: tile.querySelector(".kpi-label")?.textContent?.trim(),
+      value: tile.querySelector(".kpi-value")?.textContent?.trim()
+    }));
+    expect(tiles).toEqual([
+      { label: "Total Consumption", value: "27.50 kWh" },
+      { label: "Energy Saved", value: "Not available" },
+      { label: "Money Saved", value: "Not available" },
+      { label: "CO2 Mitigated", value: "Not available" }
+    ]);
+  });
+
+  it("keeps every section but explains the ones without a data source instead of showing sample numbers", () => {
+    const root = renderLive();
+    const unavailable = Array.from(root.querySelectorAll(".report-card"))
+      .filter((card) => card.querySelector(".not-available") !== null)
+      .map((card) => card.querySelector("h2")?.textContent?.trim());
+    expect(unavailable).toEqual([
+      "Energy Saved",
+      "CO2 Mitigated",
+      "Average Set Temperature & Room Temperature",
+      "Energy Efficacy Ratio",
+      "Asset Health Monitoring", // running hours and filter cleaning have no source; energy ranking does
+      "Room Temperature Versus Outside Temperature",
+      "KWH & weather outside",
+      "Comparison Graph / Trend",
+      "Sustainability Matrix"
+    ]);
+    expect(root.querySelector(".rank-list-energy .rank-name")?.textContent?.trim()).toBe("Sample Office");
+    expect(Array.from(root.querySelectorAll(".summary-table tbody tr:first-child td")).map((td) => td.textContent?.trim()))
+      .toEqual(["1", "Sample Office", "24.5", "—"]);
+  });
 });

@@ -1,22 +1,57 @@
-import type { EnergyMeterAckPacket } from "@energy/contracts";
+import type { MeterCommandAcknowledgement } from "@energy/contracts";
 import {
   matchesPendingMeterCommand,
   meterCommandAcknowledgementUpdate,
   type PendingMeterCommand,
 } from "../../ingest/src/command-ack.js";
+import { energyBucketKey } from "./insights.js";
 import { applyAcknowledgedToMeter } from "./meter-outcome.js";
-import type { CommandWatcher, GatewayRecord, MeterStore, NewCommand } from "./ports.js";
-import type { CommandRecord, CommandStatus, MeterRecord } from "./types.js";
+import type {
+  AcStore,
+  AcUnitPatch,
+  CommandWatcher,
+  EnergyBucket,
+  EnergyBucketQuery,
+  GatewayRecord,
+  InsightsStore,
+  MeterStatusInfo,
+  MeterStore,
+  NewCommand,
+  SiteInfo,
+} from "./ports.js";
+import type {
+  AcUnitRecord,
+  AlertListQuery,
+  AlertRecord,
+  Claims,
+  CommandRecord,
+  CommandStatus,
+  MeterRecord,
+} from "./types.js";
 import { nextMsgSeqNo } from "./validation.js";
 
 type Waiter = (command: CommandRecord) => void;
 
 /** In-memory MeterStore and CommandWatcher used by tests. */
-export class MemoryMeterStore implements MeterStore, CommandWatcher {
+interface MemoryReading {
+  tenantId: string;
+  siteId: string;
+  meterId: string;
+  receivedAt: Date;
+  values: Record<string, number | null>;
+}
+
+export class MemoryMeterStore implements MeterStore, CommandWatcher, InsightsStore, AcStore {
+  readonly acUnits = new Map<string, AcUnitRecord>();
+  private readonly sites: SiteInfo[] = [];
+  private readonly statuses: Array<MeterStatusInfo & { tenantId: string }> = [];
+  private readonly readings: MemoryReading[] = [];
   readonly meters = new Map<string, MeterRecord>();
   readonly commands = new Map<string, CommandRecord>();
+  readonly alerts: AlertRecord[] = [];
   private readonly gateways: GatewayRecord[] = [];
   private readonly sequences = new Map<string, number>();
+  private readonly nodeElementAddresses = new Map<string, number>();
   private readonly waiters = new Map<string, Waiter[]>();
   private counter = 0;
 
@@ -27,7 +62,144 @@ export class MemoryMeterStore implements MeterStore, CommandWatcher {
   seedMeter(meter: Omit<MeterRecord, "updatedAt"> & { updatedAt?: Date }): MeterRecord {
     const record: MeterRecord = { updatedAt: new Date(0), ...meter };
     this.meters.set(record.meterId, record);
+    if (record.ElementAddr !== undefined) {
+      this.seedNode(record.GwySerNo, record.NodeSerNo, record.ElementAddr);
+    }
     return record;
+  }
+
+  seedNode(GwySerNo: string, NodeSerNo: string, ElementAddr: number): void {
+    this.nodeElementAddresses.set(`${GwySerNo}|${NodeSerNo}`, ElementAddr);
+  }
+
+  seedAlert(alert: AlertRecord): void {
+    this.alerts.push(alert);
+  }
+
+  seedSite(site: SiteInfo): void {
+    this.sites.push(site);
+  }
+
+  seedMeterStatus(status: MeterStatusInfo & { tenantId: string }): void {
+    this.statuses.push(status);
+  }
+
+  seedReading(reading: MemoryReading): void {
+    this.readings.push(reading);
+  }
+
+  async listSites(claims: Claims): Promise<SiteInfo[]> {
+    return this.sites.filter((site) => this.canViewSite(claims, site.tenantId, site.id));
+  }
+
+  seedAcUnit(unit: AcUnitRecord): void {
+    this.acUnits.set(unit.acId, unit);
+  }
+
+  /** Stands in for ingest: the state an AC unit just reported. */
+  recordAcState(tenantId: string, acId: string, state: Record<string, unknown>, at: Date): void {
+    const unit = this.acUnits.get(acId);
+    if (unit?.tenantId === tenantId) this.acUnits.set(acId, { ...unit, state, lastSeenAt: at });
+  }
+
+  async listAcUnits(tenantId: string, siteIds: readonly string[] | null): Promise<AcUnitRecord[]> {
+    return [...this.acUnits.values()]
+      .filter((unit) => unit.tenantId === tenantId && unit.enabled)
+      .filter((unit) => siteIds === null || siteIds.includes(unit.siteId))
+      .sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime());
+  }
+
+  async getAcUnit(tenantId: string, acId: string): Promise<AcUnitRecord | null> {
+    const unit = this.acUnits.get(acId);
+    return unit && unit.tenantId === tenantId && unit.enabled ? unit : null;
+  }
+
+  async findAcUnitBySlot(
+    tenantId: string,
+    GwySerNo: string,
+    NodeSerNo: string,
+    SlaveAddr: number,
+  ): Promise<AcUnitRecord | null> {
+    return (
+      [...this.acUnits.values()].find(
+        (unit) =>
+          unit.tenantId === tenantId &&
+          unit.GwySerNo === GwySerNo &&
+          unit.NodeSerNo === NodeSerNo &&
+          unit.SlaveAddr === SlaveAddr,
+      ) ?? null
+    );
+  }
+
+  async insertAcUnit(unit: AcUnitRecord): Promise<boolean> {
+    if (this.acUnits.has(unit.acId)) return false;
+    this.acUnits.set(unit.acId, unit);
+    return true;
+  }
+
+  async updateAcUnit(tenantId: string, acId: string, patch: AcUnitPatch, at: Date): Promise<AcUnitRecord | null> {
+    const unit = this.acUnits.get(acId);
+    if (!unit || unit.tenantId !== tenantId) return null;
+    const updated = { ...unit, ...patch, updatedAt: at };
+    this.acUnits.set(acId, updated);
+    return updated;
+  }
+
+  async listMeterStatuses(tenantId: string, siteIds: readonly string[]): Promise<MeterStatusInfo[]> {
+    return this.statuses
+      .filter((status) => status.tenantId === tenantId && siteIds.includes(status.siteId))
+      .map(({ tenantId: _tenantId, ...status }) => status);
+  }
+
+  async energyBuckets(query: EnergyBucketQuery): Promise<EnergyBucket[]> {
+    const buckets = new Map<string, EnergyBucket>();
+    const inRange = this.readings
+      .filter(
+        (reading) =>
+          reading.tenantId === query.tenantId &&
+          query.siteIds.includes(reading.siteId) &&
+          reading.receivedAt >= query.from &&
+          reading.receivedAt < query.to &&
+          typeof reading.values.energy_kwh === "number",
+      )
+      .sort((left, right) => left.receivedAt.getTime() - right.receivedAt.getTime());
+    for (const reading of inRange) {
+      const bucket = energyBucketKey(reading.receivedAt, query.grain, query.timeZone);
+      const key = `${reading.meterId}|${bucket}`;
+      const value = reading.values.energy_kwh as number;
+      const existing = buckets.get(key);
+      if (existing) existing.last = value;
+      else buckets.set(key, { meterId: reading.meterId, siteId: reading.siteId, bucket, first: value, last: value });
+    }
+    return [...buckets.values()];
+  }
+
+  async listAlerts(claims: Claims, query: AlertListQuery): Promise<AlertRecord[]> {
+    const term = query.search.trim().toLocaleLowerCase();
+    const alerts = this.alerts
+      .filter((alert) => this.canViewSite(claims, alert.tenantId, alert.siteId))
+      .filter((alert) => query.status === "all" || alert.status === query.status)
+      .filter((alert) => {
+        if (term.length === 0) return true;
+        return [
+          alert.id,
+          alert.siteName,
+          alert.deviceName,
+          alert.deviceType,
+          alert.category,
+          alert.message,
+        ].some((value) => value.toLocaleLowerCase().includes(term));
+      })
+      .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime());
+    return query.limit === undefined ? alerts : alerts.slice(0, query.limit);
+  }
+
+  async countOpenAlerts(claims: Claims): Promise<number> {
+    return this.alerts.filter(
+      (alert) =>
+        alert.status === "open" &&
+        this.canViewSite(claims, alert.tenantId, alert.siteId),
+    ).length;
   }
 
   async findGateway(tenantId: string, GwySerNo: string): Promise<GatewayRecord | null> {
@@ -49,6 +221,12 @@ export class MemoryMeterStore implements MeterStore, CommandWatcher {
     return meter && meter.tenantId === tenantId ? meter : null;
   }
 
+  async countActiveMetersOnNode(GwySerNo: string, NodeSerNo: string): Promise<number> {
+    return [...this.meters.values()].filter(
+      (m) => m.GwySerNo === GwySerNo && m.NodeSerNo === NodeSerNo && m.enabled !== false,
+    ).length;
+  }
+
   async findMeterBySlot(
     tenantId: string,
     GwySerNo: string,
@@ -66,15 +244,24 @@ export class MemoryMeterStore implements MeterStore, CommandWatcher {
     );
   }
 
+  async findNodeElementAddr(
+    _tenantId: string,
+    GwySerNo: string,
+    NodeSerNo: string,
+  ): Promise<number | null> {
+    return this.nodeElementAddresses.get(`${GwySerNo}|${NodeSerNo}`) ?? null;
+  }
+
   async listCommands(tenantId: string, meterId: string): Promise<CommandRecord[]> {
     return [...this.commands.values()]
       .filter((c) => c.tenantId === tenantId && c.meterId === meterId)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.MsgSeqNo - a.MsgSeqNo);
   }
 
-  async nextMsgSeqNo(GwySerNo: string): Promise<number> {
-    const next = nextMsgSeqNo(this.sequences.get(GwySerNo));
-    this.sequences.set(GwySerNo, next);
+  async nextMsgSeqNo(GwySerNo: string, NodeSerNo: string): Promise<number> {
+    const key = `${GwySerNo}|${NodeSerNo}`;
+    const next = nextMsgSeqNo(this.sequences.get(key));
+    this.sequences.set(key, next);
     return next;
   }
 
@@ -115,8 +302,8 @@ export class MemoryMeterStore implements MeterStore, CommandWatcher {
     return record;
   }
 
-  /** Mimics the ingest worker: match a 160 ack to a pending command and update it. */
-  applyAck(ack: EnergyMeterAckPacket): boolean {
+  /** Mimics the ingest worker: match a 160 ack (or gateway-side 151 error) to a pending command. */
+  applyAck(ack: MeterCommandAcknowledgement): boolean {
     const command = [...this.commands.values()].find((c) =>
       matchesPendingMeterCommand(c as unknown as PendingMeterCommand, ack),
     );
@@ -152,6 +339,14 @@ export class MemoryMeterStore implements MeterStore, CommandWatcher {
     this.waiters.set(
       commandId,
       (this.waiters.get(commandId) ?? []).filter((w) => w !== waiter),
+    );
+  }
+
+  private canViewSite(claims: Claims, tenantId: string, siteId: string): boolean {
+    return (
+      tenantId === claims.tenantId &&
+      ((claims.role !== "site_manager" && claims.role !== "viewer") ||
+        claims.siteIds.includes(siteId))
     );
   }
 }

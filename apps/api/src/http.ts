@@ -1,6 +1,15 @@
+import type { AcService } from "./ac-service.js";
 import { DEV_USERS, signDevToken, verifyToken } from "./auth.js";
+import type { InsightsService } from "./insights.js";
 import { ApiError, type MeterService } from "./meter-service.js";
-import type { Claims, MeterAction } from "./types.js";
+import type { SiteInfo } from "./ports.js";
+import type {
+  AlertListQuery,
+  AlertRecord,
+  AlertStatus,
+  Claims,
+  MeterAction,
+} from "./types.js";
 import { toCommandView, toMeterView } from "./views.js";
 
 export interface HttpRequest {
@@ -8,6 +17,7 @@ export interface HttpRequest {
   path: string;
   headers: Record<string, string | undefined>;
   body: string | undefined;
+  query?: URLSearchParams;
 }
 
 export interface HttpResponse {
@@ -16,15 +26,35 @@ export interface HttpResponse {
   body?: unknown;
 }
 
+export interface HealthProbe {
+  mongo: boolean;
+  mqtt: boolean;
+}
+
 export interface HandlerDeps {
   service: MeterService;
-  listSites: (claims: Claims) => Promise<Array<{ id: string; tenantId: string; name: string }>>;
+  insights: InsightsService;
+  acUnits: AcService;
+  /** Public liveness check; never needs a token. */
+  health: () => Promise<HealthProbe>;
+  listSites: (claims: Claims) => Promise<SiteInfo[]>;
+  listAlerts: (claims: Claims, query: AlertListQuery) => Promise<AlertRecord[]>;
+  countOpenAlerts: (claims: Claims) => Promise<number>;
   jwtSecret: string;
   devLoginEnabled: boolean;
   corsOrigin: string;
 }
 
 const STATUS_FOR_OUTCOME = { success: 200, error: 422, timeout: 504 } as const;
+const ALERT_STATUSES: readonly AlertStatus[] = ["open", "acknowledged", "resolved"];
+const NOTIFICATION_LIMIT = 5;
+
+function alertView(alert: AlertRecord) {
+  return {
+    ...alert,
+    createdAt: alert.createdAt.toISOString(),
+  };
+}
 
 export function createHandler(deps: HandlerDeps) {
   const corsHeaders: Record<string, string> = {
@@ -80,6 +110,17 @@ export function createHandler(deps: HandlerDeps) {
     const { method, path } = request;
     if (method === "OPTIONS") return json(204);
 
+    if (method === "GET" && path === "/health") {
+      const probe = await deps.health();
+      const healthy = probe.mongo && probe.mqtt;
+      return json(healthy ? 200 : 503, {
+        status: healthy ? "ok" : "degraded",
+        mongo: probe.mongo ? "up" : "down",
+        mqtt: probe.mqtt ? "connected" : "disconnected",
+        time: new Date().toISOString(),
+      });
+    }
+
     if (method === "POST" && path === "/auth/dev-login") {
       if (!deps.devLoginEnabled) throw new ApiError(404, "Not found.");
       const body = parseBody(request.body) as { role?: unknown } | undefined;
@@ -90,8 +131,62 @@ export function createHandler(deps: HandlerDeps) {
 
     const claims = await authenticate(request);
     if (method === "GET" && path === "/sites") return json(200, await deps.listSites(claims));
+    if (method === "GET" && path === "/dashboard/overview") {
+      return json(200, await deps.insights.overview(claims));
+    }
+    if (method === "GET" && path === "/analytics") {
+      const query = request.query ?? new URLSearchParams();
+      const text = (name: string) => query.get(name) ?? "";
+      return json(
+        200,
+        await deps.insights.analytics(claims, {
+          startDate: text("startDate"),
+          endDate: text("endDate"),
+          state: text("state"),
+          city: text("city"),
+          siteId: text("siteId"),
+        }),
+      );
+    }
+    if (method === "GET" && path === "/alerts") {
+      const status = request.query?.get("status") ?? "all";
+      if (status !== "all" && !ALERT_STATUSES.includes(status as AlertStatus)) {
+        throw new ApiError(400, "Alert status must be all, open, acknowledged, or resolved.");
+      }
+      const search = request.query?.get("search") ?? "";
+      if (search.length > 120) throw new ApiError(400, "Alert search must be 120 characters or fewer.");
+      const alerts = await deps.listAlerts(claims, {
+        status: status as AlertListQuery["status"],
+        search,
+      });
+      return json(200, alerts.map(alertView));
+    }
+    if (method === "GET" && path === "/notifications") {
+      const [count, alerts] = await Promise.all([
+        deps.countOpenAlerts(claims),
+        deps.listAlerts(claims, { status: "open", search: "", limit: NOTIFICATION_LIMIT }),
+      ]);
+      return json(200, { count, items: alerts.map(alertView) });
+    }
+    if (method === "GET" && path === "/ac-units") return json(200, await deps.acUnits.list(claims));
+    if (method === "POST" && path === "/ac-units") {
+      return json(201, await deps.acUnits.create(claims, parseBody(request.body)));
+    }
+    const acMatch = /^\/ac-units\/([^/]+)$/.exec(path);
+    if (acMatch?.[1]) {
+      const acId = decodeURIComponent(acMatch[1]);
+      if (method === "GET") return json(200, await deps.acUnits.get(claims, acId));
+      if (method === "PUT") return json(200, await deps.acUnits.update(claims, acId, parseBody(request.body)));
+      if (method === "DELETE") {
+        await deps.acUnits.remove(claims, acId);
+        return json(200, { id: acId, removed: true });
+      }
+    }
     if (method === "GET" && path === "/meters") {
       return json(200, (await deps.service.listMeters(claims)).map(toMeterView));
+    }
+    if (method === "POST" && path === "/nodes/publish-period") {
+      return json(202, await deps.service.setPublishPeriod(claims, parseBody(request.body)));
     }
     if (method === "POST" && path === "/meters") {
       return write(claims, "ADD", undefined, parseBody(request.body));

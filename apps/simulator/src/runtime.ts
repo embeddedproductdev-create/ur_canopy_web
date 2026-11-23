@@ -2,6 +2,7 @@ import mqtt, { type IClientOptions, type MqttClient } from "mqtt";
 import { config } from "./config.js";
 import { CommandResponder } from "./commands.js";
 import { ensurePublishTopicAllowed, resolveMqttUrl } from "./broker.js";
+import { createAcEvents } from "./ac-units.js";
 import { createFleet, seedFleet, type SimulatorMeter } from "./fleet.js";
 import { generateSimulation, type PublishEvent } from "./readings.js";
 import { selectScenarioAssignments } from "./scenarios.js";
@@ -85,9 +86,12 @@ function shouldAddSimClock(env: NodeJS.ProcessEnv): boolean {
   return env.NODE_ENV === "development" && env.SIM_CLOCK === "true";
 }
 
+/** Whatever the schedule needs of an event: where, what, and when. */
+type ScheduledPublish = Pick<PublishEvent, "topic" | "payloadText" | "deliverAt">;
+
 async function publishEvents(
   client: MqttClient,
-  events: readonly PublishEvent[],
+  events: readonly ScheduledPublish[],
   startAt: number,
   speed: number,
   isLocal: boolean,
@@ -184,15 +188,25 @@ export async function runSimulation(
       timeoutMeterIds,
       shouldAddSimClock(env),
     );
+    // AC units report on the same clock as the meters, so they stream alongside the readings.
+    const acEvents = createAcEvents(
+      fleet.acUnits,
+      startAt.getTime(),
+      startAt.getTime() + options.days * 86_400_000,
+      shouldAddSimClock(env),
+    );
+    const schedule: ScheduledPublish[] = [...output.events, ...acEvents].sort(
+      (left, right) => left.deliverAt - right.deliverAt,
+    );
     const published = await publishEvents(
       client,
-      output.events,
+      schedule,
       startAt.getTime(),
       options.speed,
       isLocal,
     );
     console.log(
-      `Published ${published} MQTT events for ${fleet.meters.length} sample meters.`,
+      `Published ${published} MQTT events for ${fleet.meters.length} sample meters and ${fleet.acUnits.length} AC units.`,
     );
     console.log(
       JSON.stringify(

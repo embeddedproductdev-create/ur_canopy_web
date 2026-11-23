@@ -15,3 +15,10 @@ export function describeDeviceError(
   const key = String(code);
   return tables[source][key] ?? key;
 }
+
+/** IR AC control family (packets 3/103/13/113/4/104 and group/multi-unicast ACKs); AC spec section 5. */
+export function describeAcDeviceError(code: number | string): string {
+  const key = String(code);
+  const table: Readonly<Record<string, string>> = messages.AC;
+  return table[key] ?? key;
+}

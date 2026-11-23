@@ -1,6 +1,8 @@
 .env
 .app-web.pid
 .app-web.log
+.app-sim.pid
+.app-sim.log
 .logs/
 node_modules/
 **/node_modules/

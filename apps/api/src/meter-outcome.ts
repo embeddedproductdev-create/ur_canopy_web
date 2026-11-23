@@ -13,6 +13,8 @@ export function applyAcknowledgedToMeter(
     siteId: command.siteId,
     GwySerNo: command.GwySerNo,
     NodeSerNo: command.NodeSerNo,
+    ElementAddr: command.ElementAddr,
+    NodeType: command.NodeType,
     SlaveAddr: command.SlaveAddr,
     registerTemplate: [],
     enabled: true,

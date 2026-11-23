@@ -74,6 +74,33 @@ function scenarioFor(
   return scenarios?.get(meterId)?.has(name) ?? false;
 }
 
+function encodeRawValue(value: number, dataType: string): number {
+  switch (dataType.trim().toUpperCase()) {
+    case "FLOAT": {
+      const buffer = new ArrayBuffer(4);
+      const view = new DataView(buffer);
+      view.setFloat32(0, value, false);
+      return view.getUint32(0, false);
+    }
+    case "LONG_INVERSE": {
+      if (!Number.isInteger(value) || value < 0 || value > 0xffff_ffff) {
+        throw new Error("LONG_INVERSE sample must be an unsigned 32-bit integer");
+      }
+      return (((value & 0xffff) << 16) | (value >>> 16)) >>> 0;
+    }
+    case "UINT16":
+      if (!Number.isFinite(value)) throw new Error("UINT16 sample must be finite");
+      return Math.trunc(value) & 0xffff;
+    case "UINT32":
+      if (!Number.isFinite(value) || value < 0 || value > 0xffff_ffff) {
+        throw new Error("UINT32 sample must be an unsigned 32-bit value");
+      }
+      return Math.trunc(value);
+    default:
+      throw new Error(`Unsupported simulator DataType: ${dataType}`);
+  }
+}
+
 function addSimulatedTimestamp(
   packet: EnergyMeterReadingsPacket,
   at: number,
@@ -174,33 +201,39 @@ function createMeterEvents(
           `No parameter mapping exists for ParamIdx ${register.ParamIdx}`,
         );
       }
-      const available = register.Available;
+      const available: 0 | 1 = register.Available === 0 ? 0 : 1;
       const sampleValue = sampleValues[parameter.semantic];
-      if (available !== 0 && available !== false && sampleValue === undefined) {
+      if (available !== 0 && sampleValue === undefined) {
         throw new Error(
           `No sample value generator is configured for semantic "${parameter.semantic}"`,
         );
       }
       return {
-        Idx: register.ParamIdx,
+        ParamIdx: register.ParamIdx,
         Available: available,
-        Raw:
-          available === 0 || available === false
-            ? 0
-            : sampleValue,
+        ModbusAddr: register.ModbusAddr,
+        Raw: available === 0 || sampleValue === undefined
+          ? 0
+          : encodeRawValue(sampleValue, register.DataType),
       };
     });
 
     const packet = addSimulatedTimestamp(
       buildEnergyReadingPacket({
-        JsonPacketID: 152,
+        JsonPacketID: meter.readingPacketId,
         GwySerNo: meter.GwySerNo,
         NodeSerNo: meter.NodeSerNo,
+        ElementAddr: meter.ElementAddr,
+        NodeType: meter.NodeType,
         SlaveAddr: meter.SlaveAddr,
         MsgSeqNo: tick + 1,
+        Label:
+          meter.label ??
+          `${config.meterDefaults.labelPrefix} ${meter.meterId.slice(-5)}`.slice(0, 19),
+        ReadingCount: readings.length,
         Readings: readings,
         ErrorCode: 0,
-        ErrorMsg: "",
+        ErrorMsg: "SUCCESS",
       }),
       timestamp,
       simClock,
@@ -295,7 +328,7 @@ function applyScenario(
       (reading) =>
         typeof reading === "object" &&
         reading !== null &&
-        (reading as Record<string, unknown>).Idx === voltageParameter.ParamIdx,
+        (reading as Record<string, unknown>).ParamIdx === voltageParameter.ParamIdx,
     );
     if (!voltage || typeof voltage !== "object") {
       throw new Error("Configured voltage parameter is missing from sample readings");

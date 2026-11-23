@@ -3,6 +3,10 @@
 .filter-row label { display: grid; gap: 6px; color: var(--u-muted); font-size: 12px; font-weight: 600; }
 .filter-row input, .filter-row select { height: 38px; min-width: 150px; padding: 0 12px; border: 1px solid #d5dadd; border-radius: 10px; background: #fff; color: var(--u-ink); font-size: 12px; }
 .submit-button { height: 38px; padding: 0 26px; border: 0; border-radius: 10px; background: var(--u-black); color: #fff; font-size: 13px; font-weight: 600; }
+.submit-button:disabled { opacity: .45; cursor: not-allowed; }
+.filter-error { flex-basis: 100%; margin: 0; color: #b4232f; font-size: 12px; font-weight: 600; }
+.not-available { display: grid; min-height: 140px; place-content: center; gap: 4px; margin: 12px 0 0; padding: 16px; border: 1px dashed #d5dadd; border-radius: 12px; color: var(--u-muted); font-size: 12px; text-align: center; }
+.not-available strong { color: var(--u-ink); font-size: 14px; }
 .kpi-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .kpi-tile { display: grid; gap: 6px; padding: 14px 20px; border-radius: 14px; }
 .kpi-label { font-size: 13px; font-weight: 600; }

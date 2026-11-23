@@ -4,9 +4,9 @@
     { "tenantId": "tenant-002", "siteId": null, "slug": "sample-tenant-two", "name": "Sample Tenant Two" }
   ],
   "sites": [
-    { "tenantId": "tenant-001", "siteId": "site-001", "name": "Sample Office", "siteType": "office" },
-    { "tenantId": "tenant-001", "siteId": "site-002", "name": "Sample Mall", "siteType": "mall" },
-    { "tenantId": "tenant-002", "siteId": "site-003", "name": "Sample Factory", "siteType": "factory" }
+    { "tenantId": "tenant-001", "siteId": "site-001", "name": "Sample Office", "siteType": "office", "state": "Maharashtra", "city": "Pune", "zone": "West" },
+    { "tenantId": "tenant-001", "siteId": "site-002", "name": "Sample Mall", "siteType": "mall", "state": "Maharashtra", "city": "Mumbai", "zone": "West" },
+    { "tenantId": "tenant-002", "siteId": "site-003", "name": "Sample Factory", "siteType": "factory", "state": "Karnataka", "city": "Bengaluru", "zone": "South" }
   ],
   "gateways": [
     { "tenantId": "tenant-001", "siteId": "site-001", "GwySerNo": "GWY00013" },
@@ -14,16 +14,23 @@
     { "tenantId": "tenant-002", "siteId": "site-003", "GwySerNo": "GWY00015" }
   ],
   "nodes": [
-    { "meterId": "meter-00001", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00001", "SlaveAddr": 1 },
-    { "meterId": "meter-00002", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00002", "SlaveAddr": 2 },
-    { "meterId": "meter-00003", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00003", "SlaveAddr": 3 },
-    { "meterId": "meter-00004", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00004", "SlaveAddr": 4 },
-    { "meterId": "meter-00005", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00005", "SlaveAddr": 1 },
-    { "meterId": "meter-00006", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00006", "SlaveAddr": 2 },
-    { "meterId": "meter-00007", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00007", "SlaveAddr": 3 },
-    { "meterId": "meter-00008", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00008", "SlaveAddr": 4 },
-    { "meterId": "meter-00009", "GwySerNo": "GWY00015", "NodeSerNo": "NODE00009", "SlaveAddr": 1 },
-    { "meterId": "meter-00010", "GwySerNo": "GWY00015", "NodeSerNo": "NODE00010", "SlaveAddr": 2 }
+    { "meterId": "meter-00001", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00001", "ElementAddr": 5, "SlaveAddr": 1 },
+    { "meterId": "meter-00002", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00002", "ElementAddr": 6, "SlaveAddr": 2, "readingPacketId": 153 },
+    { "meterId": "meter-00003", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00003", "ElementAddr": 7, "SlaveAddr": 3 },
+    { "meterId": "meter-00004", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00004", "ElementAddr": 8, "SlaveAddr": 4 },
+    { "meterId": "meter-00005", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00005", "ElementAddr": 9, "SlaveAddr": 1 },
+    { "meterId": "meter-00006", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00006", "ElementAddr": 10, "SlaveAddr": 2 },
+    { "meterId": "meter-00007", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00007", "ElementAddr": 11, "SlaveAddr": 3 },
+    { "meterId": "meter-00008", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00008", "ElementAddr": 12, "SlaveAddr": 4 },
+    { "meterId": "meter-00009", "GwySerNo": "GWY00015", "NodeSerNo": "NODE00009", "ElementAddr": 13, "SlaveAddr": 1 },
+    { "meterId": "meter-00010", "GwySerNo": "GWY00015", "NodeSerNo": "NODE00010", "ElementAddr": 14, "SlaveAddr": 2 }
+  ],
+  "acUnits": [
+    { "name": "Reception AC", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00021", "SlaveAddr": 1, "setTemperature": 23, "location": { "label": "Pune Office, ground floor", "lat": 18.5204, "lng": 73.8567 } },
+    { "name": "Meeting room AC", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00021", "SlaveAddr": 2, "setTemperature": 24, "location": { "label": "Pune Office, 2nd floor", "lat": 18.5314, "lng": 73.8446 } },
+    { "name": "Food court AC", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00022", "SlaveAddr": 1, "setTemperature": 22, "location": { "label": "Mumbai Mall, level 3", "lat": 19.076, "lng": 72.8777 } },
+    { "name": "Atrium AC", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00022", "SlaveAddr": 2, "setTemperature": 24, "location": { "label": "Mumbai Mall, atrium", "lat": 19.0896, "lng": 72.8656 } },
+    { "name": "Assembly line AC", "GwySerNo": "GWY00015", "NodeSerNo": "NODE00023", "SlaveAddr": 1, "setTemperature": 21, "location": { "label": "Bengaluru Factory, bay 2", "lat": 12.9716, "lng": 77.5946 } }
   ],
   "nodeDefaults": {
     "meterIdPrefix": "meter-",
@@ -36,29 +43,29 @@
     "brandKey": "sample-brand",
     "labelPrefix": "Sample meter",
     "registerTemplate": [
-      { "ParamIdx": 1, "Available": 1, "ModbusAddr": 0, "DataType": "float32" },
-      { "ParamIdx": 2, "Available": 1, "ModbusAddr": 2, "DataType": "float32" },
-      { "ParamIdx": 3, "Available": 1, "ModbusAddr": 4, "DataType": "float32" },
-      { "ParamIdx": 4, "Available": 1, "ModbusAddr": 6, "DataType": "float32" },
-      { "ParamIdx": 5, "Available": 1, "ModbusAddr": 8, "DataType": "float32" },
-      { "ParamIdx": 6, "Available": 1, "ModbusAddr": 10, "DataType": "float32" },
-      { "ParamIdx": 7, "Available": 0, "ModbusAddr": 12, "DataType": "float32" },
-      { "ParamIdx": 8, "Available": 1, "ModbusAddr": 14, "DataType": "float32" }
+      { "ParamIdx": 0, "Available": 1, "ModbusAddr": 0, "DataType": "FLOAT" },
+      { "ParamIdx": 1, "Available": 1, "ModbusAddr": 2, "DataType": "FLOAT" },
+      { "ParamIdx": 2, "Available": 1, "ModbusAddr": 4, "DataType": "FLOAT" },
+      { "ParamIdx": 3, "Available": 1, "ModbusAddr": 6, "DataType": "FLOAT" },
+      { "ParamIdx": 4, "Available": 1, "ModbusAddr": 8, "DataType": "FLOAT" },
+      { "ParamIdx": 5, "Available": 1, "ModbusAddr": 10, "DataType": "FLOAT" },
+      { "ParamIdx": 6, "Available": 0, "ModbusAddr": 12, "DataType": "FLOAT" },
+      { "ParamIdx": 7, "Available": 1, "ModbusAddr": 14, "DataType": "FLOAT" }
     ]
   },
   "parameters": [
-    { "ParamIdx": 1, "key": "energy_kwh", "unit": "kWh", "group": "energy", "rollupType": "delta", "semantic": "energyKwh" },
-    { "ParamIdx": 2, "key": "active_power_kw", "unit": "kW", "group": "power", "rollupType": "average", "semantic": "activePowerKw" },
-    { "ParamIdx": 3, "key": "voltage_v", "unit": "V", "group": "electrical", "rollupType": "average", "semantic": "voltageV" },
-    { "ParamIdx": 4, "key": "frequency_hz", "unit": "Hz", "group": "electrical", "rollupType": "average", "semantic": "frequencyHz" },
-    { "ParamIdx": 5, "key": "power_factor", "unit": "ratio", "group": "electrical", "rollupType": "average", "semantic": "powerFactor" },
-    { "ParamIdx": 6, "key": "thd_percent", "unit": "%", "group": "quality", "rollupType": "average", "semantic": "thdPercent" },
-    { "ParamIdx": 7, "key": "placeholder_parameter_7", "unit": "", "group": "placeholder", "rollupType": "last", "semantic": "unused" },
-    { "ParamIdx": 8, "key": "current_a", "unit": "A", "group": "electrical", "rollupType": "average", "semantic": "currentA" }
+    { "ParamIdx": 0, "key": "energy_kwh", "unit": "kWh", "group": "energy", "rollupType": "delta", "semantic": "energyKwh" },
+    { "ParamIdx": 1, "key": "active_power_kw", "unit": "kW", "group": "power", "rollupType": "average", "semantic": "activePowerKw" },
+    { "ParamIdx": 2, "key": "voltage_v", "unit": "V", "group": "electrical", "rollupType": "average", "semantic": "voltageV" },
+    { "ParamIdx": 3, "key": "frequency_hz", "unit": "Hz", "group": "electrical", "rollupType": "average", "semantic": "frequencyHz" },
+    { "ParamIdx": 4, "key": "power_factor", "unit": "ratio", "group": "electrical", "rollupType": "average", "semantic": "powerFactor" },
+    { "ParamIdx": 5, "key": "thd_percent", "unit": "%", "group": "quality", "rollupType": "average", "semantic": "thdPercent" },
+    { "ParamIdx": 6, "key": "placeholder_parameter_7", "unit": "", "group": "placeholder", "rollupType": "last", "semantic": "unused" },
+    { "ParamIdx": 7, "key": "current_a", "unit": "A", "group": "electrical", "rollupType": "average", "semantic": "currentA" }
   ],
   "simulation": {
-    "intervalSeconds": 300,
-    "metersPerDay": 288,
+    "intervalSeconds": 60,
+    "metersPerDay": 1440,
     "randomSeed": 20261027,
     "siteTypes": {
       "office": {
@@ -117,12 +124,12 @@
     "maxDevicesPerGateway": 256,
     "newMeterIdPrefix": "command-",
     "errorCodes": {
-      "success": 0,
-      "MODBUS_DEVICE_ALREADY_EXISTS": "MODBUS_DEVICE_ALREADY_EXISTS",
-      "MODBUS_DEVICE_NOT_FOUND": "MODBUS_DEVICE_NOT_FOUND",
-      "REGISTRY_FULL": "REGISTRY_FULL",
-      "MISSING_LABEL": "MISSING_LABEL",
-      "NODE_TIMEOUT": "NODE_TIMEOUT"
+    "success": 0,
+    "MODBUS_DEVICE_ALREADY_EXISTS": 36,
+    "MODBUS_DEVICE_NOT_FOUND": 34,
+    "REGISTRY_FULL": -1,
+    "MISSING_LABEL": -1,
+    "NODE_TIMEOUT": 28
     }
   },
   "faults": {

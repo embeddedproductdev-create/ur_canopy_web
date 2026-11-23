@@ -1,14 +1,19 @@
 :host { display: block; min-height: 100vh; background: var(--u-page); font-family: var(--u-font); color: var(--u-ink); }
 .app-shell { min-height: 100vh; }
 .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 30; display: flex; width: 220px; flex-direction: column; padding: 24px 16px 20px; border-radius: 0 28px 28px 0; background: var(--u-card); }
-.brand { display: flex; align-items: center; gap: 8px; padding: 0 6px 34px; text-decoration: none; }
+.brand { display: flex; align-items: center; gap: 8px; padding: 0 6px 14px; text-decoration: none; }
 .brand-logo { display: block; width: 100%; max-width: 172px; height: auto; }
+.brand-mark { display: none; color: var(--u-brand); font-size: 24px; }
+.sidebar-toggle { display: grid; width: 32px; height: 32px; place-items: center; margin: 0 6px 16px auto; border: 1px solid var(--u-line); border-radius: 10px; background: var(--u-card); color: var(--u-muted); font-size: 12px; cursor: pointer; }
+.sidebar-toggle:hover { border-color: var(--u-brand); color: var(--u-brand); }
 .sidebar nav { display: grid; gap: 6px; }
 .nav-link { display: flex; min-height: 44px; align-items: center; gap: 12px; padding: 0 14px; border-radius: 12px; color: #2a2f35; font-size: 14px; font-weight: 500; text-decoration: none; }
 .nav-link i { width: 18px; font-size: 15px; text-align: center; }
 a.nav-link:hover { background: #f4f6f7; }
-.nav-link-active, a.nav-link-active:hover { background: var(--u-brand); color: #fff; }
-.nav-link-disabled { color: #9aa1a8; cursor: not-allowed; }
+.nav-link-active, a.nav-link-active:hover, .nav-group-active, a.nav-group-active:hover { background: var(--u-brand); color: #fff; }
+.nav-sublink { display: block; padding: 8px 14px 8px 44px; border-radius: 10px; color: var(--u-muted); font-size: 13px; text-decoration: none; }
+.nav-sublink:hover { background: #f4f6f7; }
+.nav-sublink-active, a.nav-sublink-active:hover { color: var(--u-brand); font-weight: 600; }
 .nav-count { display: grid; min-width: 20px; height: 20px; place-items: center; margin-left: auto; padding: 0 5px; border-radius: 10px; background: #ee3f55; color: #fff; font-size: 10px; font-weight: 700; }
 .sidebar-bottom { display: grid; justify-items: center; gap: 16px; margin-top: auto; }
 .sidebar-user { display: grid; justify-items: center; gap: 3px; text-align: center; }
@@ -22,12 +27,21 @@ a.nav-link:hover { background: #f4f6f7; }
 .topbar-title p { margin: 4px 0 0; color: var(--u-muted); font-size: 13px; }
 .topbar-actions { display: flex; align-items: center; gap: 14px; }
 .icon-button { position: relative; display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid var(--u-ink); border-radius: 12px; background: transparent; color: var(--u-ink); font-size: 16px; }
-.notification-dot { position: absolute; top: 6px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: #ee3f55; }
-.notification-panel { width: 285px; padding: 15px; border: 1px solid var(--u-line); border-radius: 12px; box-shadow: 0 12px 30px #24364b1c; }
-.notification-panel > strong { display: block; margin-bottom: 12px; font-size: 13px; }
-.notification-panel p { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 9px 0; border-top: 1px solid #f0f2f4; color: #607080; font-size: 11px; line-height: 1.5; }
+.notification-menu { position: relative; }
+/* Only Bootstrap utilities are loaded globally, so the dropdown's hidden/shown state lives here. */
+.notification-panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 40; display: none; width: 285px; padding: 15px; border: 1px solid var(--u-line); border-radius: 12px; background: var(--u-card, #fff); box-shadow: 0 12px 30px #24364b1c; }
+.notification-panel.show { display: block; }
+.notification-count { position: absolute; top: -6px; right: -7px; display: grid; min-width: 18px; height: 18px; place-items: center; padding: 0 4px; border: 2px solid var(--u-page); border-radius: 10px; background: #ee3f55; color: #fff; font-size: 9px; font-weight: 700; }
+.notification-panel > strong { display: flex; justify-content: space-between; margin-bottom: 12px; font-size: 13px; }
+.notification-panel > strong span { color: var(--u-muted); font-weight: 500; }
+.notification-item { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 9px 0; border-top: 1px solid #f0f2f4; color: #607080; font-size: 11px; line-height: 1.5; text-decoration: none; }
+.notification-item:hover { color: var(--u-brand); }
+.notification-item > span:last-child { display: grid; gap: 2px; }
+.notification-item strong { color: var(--u-ink); font-size: 11px; }
+.notification-state { margin: 0; padding: 12px 0; border-top: 1px solid #f0f2f4; color: var(--u-muted); font-size: 11px; }
 .notification-pip { width: 7px; height: 7px; flex: none; margin-top: 4px; border-radius: 50%; background: #ee3f55; }
 .notification-pip.warning { background: var(--u-amber); }
+.notification-pip.info { background: var(--u-brand); }
 .notification-panel a { display: block; margin-top: 8px; color: var(--u-brand); font-size: 11px; font-weight: 700; text-decoration: none; }
 .profile-chip { display: flex; align-items: center; gap: 10px; }
 .profile-avatar { display: grid; width: 40px; height: 40px; place-items: center; border-radius: 50%; background: #f3cfc4; color: #8a3b24; font-size: 13px; font-weight: 700; }
@@ -37,6 +51,20 @@ a.nav-link:hover { background: #f4f6f7; }
 .page-content { max-width: 1600px; margin: 0 auto; padding: 16px 40px 44px; }
 .mobile-menu { display: none; border: 0; background: transparent; color: var(--u-ink); font-size: 18px; }
 .sidebar-scrim { display: none; }
+/* Icons-only sidebar. Desktop only: the mobile slide-over always shows labels. */
+@media (min-width: 761px) {
+  .sidebar-collapsed .sidebar { width: 72px; padding: 24px 12px 20px; }
+  .sidebar-collapsed .main-shell { margin-left: 72px; }
+  .sidebar-collapsed .brand { justify-content: center; padding: 0 0 14px; }
+  .sidebar-collapsed .brand-logo { display: none; }
+  .sidebar-collapsed .brand-mark { display: block; }
+  .sidebar-collapsed .sidebar-toggle { margin: 0 auto 16px; }
+  .sidebar-collapsed .nav-label { display: none; }
+  .sidebar-collapsed .nav-link { position: relative; justify-content: center; padding: 0; }
+  .sidebar-collapsed .nav-count { position: absolute; top: 3px; right: 3px; min-width: 16px; height: 16px; margin-left: 0; font-size: 9px; }
+  .sidebar-collapsed .sidebar-avatar { width: 40px; height: 40px; margin-bottom: 0; font-size: 13px; }
+  .sidebar-collapsed .logout-button { padding: 10px; }
+}
 @media (max-width: 1100px) { .topbar { padding: 20px 24px 8px; } .page-content { padding-right: 24px; padding-left: 24px; } }
 @media (max-width: 760px) {
   .sidebar { transform: translateX(-100%); transition: transform .2s ease; }

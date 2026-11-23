@@ -1,20 +1,60 @@
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from "@angular/core";
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  HostListener,
+  inject,
+  OnInit,
+  signal,
+  ViewChild
+} from "@angular/core";
 import { CommonModule } from "@angular/common";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { Router, RouterLink, RouterLinkActive, RouterOutlet, NavigationEnd } from "@angular/router";
-import { BsDropdownModule } from "ngx-bootstrap/dropdown";
+import { BsDropdownDirective, BsDropdownModule } from "ngx-bootstrap/dropdown";
 import { filter } from "rxjs";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
-import { ROLE_LABELS, toDataScope, type UserRole } from "../../core/models";
+import {
+  ROLE_LABELS,
+  toDataScope,
+  type EnergyAlert,
+  type UserRole
+} from "../../core/models";
+
+interface NavigationChild {
+  readonly label: string;
+  readonly path: string;
+  readonly roles: readonly UserRole[];
+}
 
 interface NavigationItem {
   readonly label: string;
   readonly path: string;
   readonly icon: string;
   readonly roles: readonly UserRole[];
-  /** Screens that are not built yet stay visible but cannot be opened. */
-  readonly disabled?: boolean;
+  /** Sub-links shown under the item while the sidebar is expanded. */
+  readonly children?: readonly NavigationChild[];
+  /** The item stays highlighted for every URL that starts with this prefix. */
+  readonly activePrefix?: string;
+}
+
+const SIDEBAR_STORAGE_KEY = "unimation.sidebar.collapsed";
+
+function readCollapsedPreference(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function saveCollapsedPreference(collapsed: boolean): void {
+  try {
+    localStorage.setItem(SIDEBAR_STORAGE_KEY, String(collapsed));
+  } catch {
+    // Storage can be blocked (private mode); the choice then only lasts for this visit.
+  }
 }
 
 interface PageHeading {
@@ -28,12 +68,22 @@ const admins: readonly UserRole[] = ["platform_admin", "company_admin"];
 
 const NAVIGATION: readonly NavigationItem[] = [
   { label: "Dashboard", path: "/dashboard", icon: "fa-table-cells-large", roles: allRoles },
-  { label: "Location", path: "/location", icon: "fa-location-dot", roles: adminsAndManagers, disabled: true },
+  { label: "Location", path: "/location", icon: "fa-location-dot", roles: adminsAndManagers },
   { label: "Analytics", path: "/analytics", icon: "fa-chart-column", roles: allRoles },
   { label: "Alerts", path: "/alerts", icon: "fa-triangle-exclamation", roles: allRoles },
-  { label: "Users", path: "/users", icon: "fa-user", roles: admins, disabled: true },
-  { label: "Settings", path: "/settings/meters", icon: "fa-gear", roles: adminsAndManagers, disabled: true },
-  { label: "Testing", path: "/testing", icon: "fa-flask", roles: ["platform_admin"], disabled: true }
+  { label: "Users", path: "/users", icon: "fa-user", roles: admins },
+  {
+    label: "Settings",
+    path: "/settings/meters",
+    icon: "fa-gear",
+    roles: adminsAndManagers,
+    activePrefix: "/settings",
+    children: [
+      { label: "Meters", path: "/settings/meters", roles: adminsAndManagers },
+      { label: "AC list", path: "/settings/ac", roles: admins }
+    ]
+  },
+  { label: "Testing", path: "/testing", icon: "fa-flask", roles: ["platform_admin"] }
 ];
 
 const PAGE_HEADINGS: Readonly<Record<string, PageHeading>> = {
@@ -43,6 +93,7 @@ const PAGE_HEADINGS: Readonly<Record<string, PageHeading>> = {
   "/location": { title: "Location", subtitle: "Dashboard > LOCATION" },
   "/settings/ac": { title: "AC list", subtitle: "Settings > AC LIST" },
   "/settings/meters": { title: "Meters", subtitle: "Settings > METERS" },
+  "/users": { title: "Users", subtitle: "Dashboard > USERS" },
   "/testing": { title: "Testing", subtitle: "Dashboard > TESTING" }
 };
 
@@ -69,9 +120,18 @@ export class ShellComponent implements OnInit {
   private readonly dataPort = inject(ENERGY_DATA);
   readonly claims = this.auth.claims;
   readonly sidebarOpen = signal(false);
+  /** Desktop only: icons-only sidebar. Remembered between visits. */
+  readonly collapsed = signal(readCollapsedPreference());
+  readonly currentPath = signal(this.router.url.split("?")[0] ?? "");
   readonly heading = signal<PageHeading>({ title: "Dashboard", subtitle: formatHeaderDate(new Date()) });
   readonly openAlertCount = signal(0);
   readonly openAlertLabel = computed(() => String(this.openAlertCount()).padStart(2, "0"));
+  readonly notifications = signal<readonly EnergyAlert[]>([]);
+  readonly notificationsLoading = signal(true);
+  readonly notificationsError = signal("");
+  readonly notificationCountLabel = computed(() =>
+    this.openAlertCount() > 99 ? "99+" : String(this.openAlertCount())
+  );
   readonly roleLabel = computed(() => {
     const role = this.claims()?.role;
     return role === undefined ? "" : ROLE_LABELS[role];
@@ -93,25 +153,65 @@ export class ShellComponent implements OnInit {
       )
       .subscribe((event) => {
         const path = event.urlAfterRedirects.split("?")[0] ?? "";
+        this.currentPath.set(path);
         this.heading.set(
           PAGE_HEADINGS[path] ?? { title: "Dashboard", subtitle: formatHeaderDate(new Date()) }
         );
         this.sidebarOpen.set(false);
+        this.closeNotifications();
       });
+  }
+
+  @ViewChild("notificationMenu") private notificationMenu?: BsDropdownDirective;
+
+  /** The library only closes on Escape while the bell has focus; close from anywhere. */
+  @HostListener("document:keydown.escape")
+  closeNotifications(): void {
+    this.notificationMenu?.hide();
   }
 
   ngOnInit(): void {
     const claims = this.claims();
     if (claims === null) {
+      this.notificationsLoading.set(false);
+      this.notificationsError.set("Sign in again to view notifications.");
       return;
     }
-    this.dataPort
-      .getAlerts(toDataScope(claims), { search: "", status: "open" })
-      .subscribe({ next: (alerts) => this.openAlertCount.set(alerts.length) });
+    this.dataPort.getNotifications(toDataScope(claims)).subscribe({
+      next: (feed) => {
+        this.openAlertCount.set(feed.count);
+        this.notifications.set(feed.items);
+        this.notificationsLoading.set(false);
+        this.notificationsError.set("");
+      },
+      error: () => {
+        this.openAlertCount.set(0);
+        this.notifications.set([]);
+        this.notificationsLoading.set(false);
+        this.notificationsError.set("Notifications could not be loaded.");
+      }
+    });
   }
 
   toggleSidebar(): void {
     this.sidebarOpen.update((open) => !open);
+  }
+
+  toggleCollapsed(): void {
+    const next = !this.collapsed();
+    this.collapsed.set(next);
+    saveCollapsedPreference(next);
+  }
+
+  /** Sub-links the signed-in role may open. */
+  childrenOf(item: NavigationItem): readonly NavigationChild[] {
+    const role = this.claims()?.role;
+    if (role === undefined) return [];
+    return (item.children ?? []).filter((child) => child.roles.includes(role));
+  }
+
+  isGroupActive(item: NavigationItem): boolean {
+    return item.activePrefix !== undefined && this.currentPath().startsWith(item.activePrefix);
   }
 
   logout(): void {

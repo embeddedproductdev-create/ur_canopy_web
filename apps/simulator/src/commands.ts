@@ -1,6 +1,8 @@
 import {
   buildAcPacket,
   buildEnergyMeterAckPacket,
+  describeDeviceError,
+  fromWireDataType,
   validatePacket,
   type AcCommandPacket,
   type EnergyMeterCommandPacket,
@@ -119,6 +121,7 @@ export class CommandResponder {
       packet.SlaveAddr,
     );
     const existing = this.registry.get(key);
+    if (existing && existing.ElementAddr !== packet.ElementAddr) return;
     if (
       existing &&
       this.options.timeoutMeterIds?.has(existing.meterId)
@@ -128,23 +131,27 @@ export class CommandResponder {
     const countForGateway = [...this.registry.values()].filter(
       (meter) => meter.GwySerNo === topicGateway,
     ).length;
-    let errorCode: number | string = config.commandResponder.errorCodes.success;
-    let errorSource: "GATEWAY" | "NODE" = "NODE";
+    let errorCode = config.commandResponder.errorCodes.success;
 
-    if (packet.Label.trim().length === 0) {
+    if (packet.Action !== 2 && packet.Label.trim().length === 0) {
       errorCode = config.commandResponder.errorCodes.MISSING_LABEL;
-    } else if (packet.Action === "ADD" && existing) {
+    } else if (packet.Action === 0 && existing) {
       errorCode =
         config.commandResponder.errorCodes.MODBUS_DEVICE_ALREADY_EXISTS;
-    } else if (packet.Action === "ADD" && countForGateway >= config.commandResponder.maxDevicesPerGateway) {
+    } else if (packet.Action === 0 && countForGateway >= config.commandResponder.maxDevicesPerGateway) {
       errorCode = config.commandResponder.errorCodes.REGISTRY_FULL;
-      errorSource = "GATEWAY";
     } else if (
-      (packet.Action === "UPDATE" || packet.Action === "REMOVE") &&
+      packet.Action !== 0 &&
+      packet.Action !== 1 &&
+      packet.Action !== 2
+    ) {
+      errorCode = -1;
+    } else if (
+      (packet.Action === 1 || packet.Action === 2) &&
       !existing
     ) {
       errorCode = config.commandResponder.errorCodes.MODBUS_DEVICE_NOT_FOUND;
-    } else if (packet.Action === "ADD" || packet.Action === "UPDATE") {
+    } else if (packet.Action === 0 || packet.Action === 1) {
       const gatewayMeter = this.options.meters.find(
         (meter) => meter.GwySerNo === topicGateway,
       );
@@ -163,11 +170,18 @@ export class CommandResponder {
         siteType: existing?.siteType ?? site.siteType,
         GwySerNo: topicGateway,
         NodeSerNo: packet.NodeSerNo,
+        ElementAddr: packet.ElementAddr,
+        NodeType: 1,
+        readingPacketId: existing?.readingPacketId ?? 152,
+        label: packet.Label,
         SlaveAddr: packet.SlaveAddr,
-        registerTemplate: packet.RegisterMap,
+        registerTemplate: packet.RegisterMap.map((register) => ({
+          ...register,
+          DataType: fromWireDataType(register.DataType),
+        })),
       };
       this.registry.set(key, meter);
-    } else if (packet.Action === "REMOVE" && existing) {
+    } else if (packet.Action === 2 && existing) {
       this.registry.delete(key);
     }
 
@@ -184,12 +198,11 @@ export class CommandResponder {
       JsonPacketID: 160,
       GwySerNo: topicGateway,
       NodeSerNo: packet.NodeSerNo,
-      SlaveAddr: packet.SlaveAddr,
+      ElementAddr: packet.ElementAddr,
+      NodeType: 1,
       MsgSeqNo: packet.MsgSeqNo,
-      ErrorSource: errorSource,
       ErrorCode: errorCode,
-      ErrorMsg: String(errorCode),
-      Rssi: config.commandResponder.rssiDbm,
+      ErrorMsg: describeDeviceError("NODE", errorCode),
       ...(this.options.simClockEnabled
         ? { _simTs: (this.options.now ?? (() => new Date()))().toISOString() }
         : {}),

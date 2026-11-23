@@ -5,7 +5,7 @@ const register = (ParamIdx: number) => ({
   ParamIdx,
   Available: 1,
   ModbusAddr: ParamIdx * 2,
-  DataType: "float32",
+  DataType: "FLOAT",
 });
 
 function input(overrides: Record<string, unknown> = {}) {
@@ -34,13 +34,13 @@ describe("validateMeterInput", () => {
     if (!tooLong.ok) expect(tooLong.errors.join(" ")).toMatch(/Label/);
   });
 
-  it("requires RegCount between 1 and 30 and equal to the RegisterMap length", () => {
+  it("requires RegCount between 1 and 26 and equal to the RegisterMap length", () => {
     expect(validateMeterInput(input({ RegCount: 3 })).ok).toBe(false);
     expect(validateMeterInput(input({ RegCount: 0, RegisterMap: [] })).ok).toBe(false);
-    const thirtyOne = Array.from({ length: 31 }, (_, i) => register(i + 1));
-    expect(validateMeterInput(input({ RegCount: 31, RegisterMap: thirtyOne })).ok).toBe(false);
-    const thirty = Array.from({ length: 30 }, (_, i) => register(i + 1));
-    expect(validateMeterInput(input({ RegCount: 30, RegisterMap: thirty })).ok).toBe(true);
+    const twentySeven = Array.from({ length: 27 }, (_, i) => register(i));
+    expect(validateMeterInput(input({ RegCount: 27, RegisterMap: twentySeven })).ok).toBe(false);
+    const twentySix = Array.from({ length: 26 }, (_, i) => register(i));
+    expect(validateMeterInput(input({ RegCount: 26, RegisterMap: twentySix })).ok).toBe(true);
   });
 
   it("requires unique ParamIdx values", () => {
@@ -61,10 +61,21 @@ describe("validateMeterInput", () => {
 describe("register data types", () => {
   it("stores DataType in lower case as the ingest decoder expects", () => {
     const result = validateMeterInput(
-      input({ RegisterMap: [{ ParamIdx: 1, Available: 1, ModbusAddr: 0, DataType: "FLOAT32" }], RegCount: 1 }),
+      input({ RegisterMap: [{ ParamIdx: 0, Available: 1, ModbusAddr: 0, DataType: "FLOAT32" }], RegCount: 1 }),
     );
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.value.RegisterMap[0]?.DataType).toBe("float32");
+    if (result.ok) expect(result.value.RegisterMap[0]?.DataType).toBe("FLOAT");
+    expect(
+      validateMeterInput(
+        input({ RegisterMap: [{ ParamIdx: 0, Available: 1, ModbusAddr: 0, DataType: "INT16" }], RegCount: 1 }),
+      ).ok,
+    ).toBe(false);
+  });
+
+  it("requires ParamIdx values from 0 through 25", () => {
+    expect(validateMeterInput(input({ RegisterMap: [register(0), register(25)], RegCount: 2 })).ok).toBe(true);
+    expect(validateMeterInput(input({ RegisterMap: [register(26), register(1)], RegCount: 2 })).ok).toBe(false);
+    expect(validateMeterInput(input({ RegisterMap: [register(-1)], RegCount: 1 })).ok).toBe(false);
   });
 });
 

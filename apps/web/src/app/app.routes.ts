@@ -62,15 +62,21 @@ export const routes: Routes = [
       },
       {
         path: "location",
-        data: { roles: adminsAndManagers, title: "Location", frame: "Location" },
+        data: { roles: adminsAndManagers },
         loadComponent: () =>
-          import("./features/placeholder/placeholder.component").then((module) => module.PlaceholderComponent)
+          import("./features/location/location.component").then((module) => module.LocationComponent)
+      },
+      {
+        path: "users",
+        data: { roles: admins },
+        loadComponent: () =>
+          import("./features/users/users.component").then((module) => module.UsersComponent)
       },
       {
         path: "settings/ac",
-        data: { roles: admins, title: "AC List", frame: "Settings / AC list" },
+        data: { roles: admins },
         loadComponent: () =>
-          import("./features/placeholder/placeholder.component").then((module) => module.PlaceholderComponent)
+          import("./features/ac-list/ac-list.component").then((module) => module.AcListComponent)
       },
       {
         path: "settings/meters",
@@ -82,9 +88,9 @@ export const routes: Routes = [
       },
       {
         path: "testing",
-        data: { roles: ["platform_admin"] satisfies readonly UserRole[], title: "Testing", frame: "Testing" },
+        data: { roles: ["platform_admin"] satisfies readonly UserRole[] },
         loadComponent: () =>
-          import("./features/placeholder/placeholder.component").then((module) => module.PlaceholderComponent)
+          import("./features/testing/testing.component").then((module) => module.TestingComponent)
       },
       { path: "**", redirectTo: "dashboard" }
     ]

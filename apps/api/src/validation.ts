@@ -1,8 +1,12 @@
-import type { RegisterDefinition } from "@energy/contracts";
+import {
+  normalizeRegisterDataType,
+  type RegisterDefinition,
+} from "@energy/contracts";
 import type { MeterInput } from "./types.js";
 
 export const MAX_LABEL_LENGTH = 19;
-export const MAX_REGISTERS = 30;
+export const MAX_REGISTERS = 26;
+export const MAX_PARAM_IDX = 25;
 const MSG_SEQ_MODULUS = 65536;
 
 export type ValidationResult =
@@ -43,11 +47,14 @@ export function validateMeterInput(input: unknown): ValidationResult {
         !isRecord(entry) ||
         typeof entry.ParamIdx !== "number" ||
         !Number.isInteger(entry.ParamIdx) ||
+        entry.ParamIdx < 0 ||
+        entry.ParamIdx > MAX_PARAM_IDX ||
         typeof entry.ModbusAddr !== "number" ||
         !Number.isInteger(entry.ModbusAddr) ||
         entry.ModbusAddr < 0 ||
         entry.ModbusAddr > 65535 ||
-        !nonEmptyString(entry.DataType) ||
+        typeof entry.DataType !== "string" ||
+        normalizeRegisterDataType(entry.DataType) === null ||
         (entry.Available !== 0 && entry.Available !== 1 && typeof entry.Available !== "boolean")
       ) {
         errors.push("Each register needs ParamIdx, Available, ModbusAddr and DataType.");
@@ -60,9 +67,9 @@ export function validateMeterInput(input: unknown): ValidationResult {
       seen.add(entry.ParamIdx);
       registers.push({
         ParamIdx: entry.ParamIdx,
-        Available: entry.Available,
+        Available: entry.Available === true ? 1 : entry.Available === false ? 0 : entry.Available,
         ModbusAddr: entry.ModbusAddr,
-        DataType: entry.DataType.trim().toLowerCase(),
+        DataType: normalizeRegisterDataType(entry.DataType)!,
       });
     }
     if (map.length < 1 || map.length > MAX_REGISTERS) {

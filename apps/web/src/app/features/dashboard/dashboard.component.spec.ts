@@ -6,16 +6,33 @@ import type { EnergyDataPort } from "../../core/data/energy-data.port";
 import type { DashboardOverview } from "../../core/models";
 import { DashboardComponent } from "./dashboard.component";
 
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+const location = (
+  id: string,
+  name: string,
+  city: string,
+  state: string,
+  online: number,
+  total: number,
+  todayKwh: number,
+  openAlerts: number,
+  lastSeenAt: string | null = null,
+  acs = { total: 0, online: 0 }
+) => ({ id, name, city, state, meters: { total, online, offline: total - online }, todayKwh, openAlerts, lastSeenAt, acs });
+
 const OVERVIEW: DashboardOverview = {
-  sites: 2,
-  acs: 14,
+  sites: 3,
+  meters: 14,
+  acs: { total: 5, on: 3, online: 4, offline: 1 },
   severe: 2,
   moderate: 1,
   low: 3,
+  lastSeenAt: minutesAgo(0.2),
   locations: [
-    { id: "site-chennai", name: "Chennai", team: "Team Tweaks", totalAcs: 2 },
-    { id: "site-bangalore", name: "Bangalore", team: "Team Tweaks", totalAcs: 2 },
-    { id: "site-delhi", name: "Delhi", team: "Team Tweaks", totalAcs: 2 }
+    location("site-pune", "Sample Office", "Pune", "Maharashtra", 1, 2, 14.5, 2, minutesAgo(5), { total: 2, online: 1 }),
+    location("site-mumbai", "Sample Mall", "Mumbai", "Maharashtra", 0, 1, 3, 0, null, { total: 0, online: 0 }),
+    location("site-bengaluru", "Sample Factory", "Bengaluru", "Karnataka", 11, 11, 1234.25, 1, minutesAgo(0.2), { total: 3, online: 3 })
   ]
 };
 
@@ -37,43 +54,92 @@ describe("DashboardComponent", () => {
     TestBed.resetTestingModule();
   });
 
-  it("shows the sites, AC and severity counts as two-digit tiles", () => {
+  it("shows the sites, AC units and severity counts as two-digit tiles", () => {
     const root: HTMLElement = render().nativeElement;
     const tiles = Array.from(root.querySelectorAll(".stat-tile")).map((tile) => ({
       label: tile.querySelector(".stat-label")?.textContent?.trim(),
       value: tile.querySelector(".stat-value")?.textContent?.trim()
     }));
     expect(tiles).toEqual([
-      { label: "Sites", value: "02" },
-      { label: "AC's", value: "14" },
+      { label: "Sites", value: "03" },
+      { label: "AC's", value: "05" },
       { label: "Severe", value: "02" },
       { label: "Moderate", value: "01" },
       { label: "Low", value: "03" }
     ]);
+    expect(root.querySelector(".stat-row")?.textContent).not.toContain("Meters");
   });
 
-  it("lists each location with its total AC count", () => {
+  it("shows how many of the AC units are on and online under the AC tile", () => {
     const root: HTMLElement = render().nativeElement;
+    const acTile = Array.from(root.querySelectorAll(".stat-tile")).find((tile) => tile.textContent?.includes("AC's"));
+    expect(acTile?.querySelector(".stat-detail")?.textContent?.replace(/\s+/g, " ").trim()).toBe("3 on · 4 online");
+  });
+
+  it("shows the AC units online at each location, or that it has none", () => {
+    const root: HTMLElement = render().nativeElement;
+    const acs = Array.from(root.querySelectorAll(".location-acs")).map((item) => item.textContent?.replace(/\s+/g, " ").trim());
+    expect(acs).toEqual(["1/2 AC online", "No AC units", "3/3 AC online"]);
+  });
+
+  it("shows only site, city/state, meters online, today's kWh and open alerts on each location card", () => {
+    const root: HTMLElement = render().nativeElement;
+    const read = (card: Element, selector: string) => card.querySelector(selector)?.textContent?.replace(/\s+/g, " ").trim();
     const cards = Array.from(root.querySelectorAll(".location-card")).map((card) => ({
-      name: card.querySelector(".location-name")?.textContent?.trim(),
-      acs: card.querySelector(".location-acs")?.textContent?.trim()
+      name: read(card, ".location-name"),
+      place: read(card, ".location-place"),
+      meters: read(card, ".location-meters"),
+      kwh: read(card, ".location-kwh"),
+      alerts: read(card, ".location-alerts")
     }));
     expect(cards).toEqual([
-      { name: "Chennai", acs: "02" },
-      { name: "Bangalore", acs: "02" },
-      { name: "Delhi", acs: "02" }
+      { name: "Sample Office", place: "Pune, Maharashtra", meters: "1/2 online", kwh: "14.5 kWh today", alerts: "2 open alerts" },
+      { name: "Sample Mall", place: "Mumbai, Maharashtra", meters: "0/1 online", kwh: "3 kWh today", alerts: "0 open alerts" },
+      { name: "Sample Factory", place: "Bengaluru, Karnataka", meters: "11/11 online", kwh: "1,234.25 kWh today", alerts: "1 open alert" }
     ]);
+    expect(root.textContent).not.toContain("Total ACs");
   });
 
-  it("filters the location list as the user types in the search box", () => {
+  it("shows when each location was last heard from, or that it has never reported", () => {
+    const root: HTMLElement = render().nativeElement;
+    const seen = Array.from(root.querySelectorAll(".location-seen")).map((item) =>
+      item.textContent?.replace(/\s+/g, " ").trim()
+    );
+    expect(seen).toEqual(["Last packet 5 min ago", "No packets yet", "Last packet just now"]);
+  });
+
+  it("does not show the no-data notice while packets are arriving", () => {
+    const root: HTMLElement = render().nativeElement;
+    expect(root.querySelector(".stale-note")).toBeNull();
+  });
+
+  it("explains an empty dashboard when no packet has ever arrived", () => {
+    const root: HTMLElement = render({ ...OVERVIEW, lastSeenAt: null }).nativeElement;
+    const note = root.querySelector(".stale-note");
+    expect(note?.getAttribute("role")).toBe("status");
+    expect(note?.textContent).toContain("No packets have been received yet");
+  });
+
+  it("warns when the newest packet is more than ten minutes old", () => {
+    const root: HTMLElement = render({ ...OVERVIEW, lastSeenAt: minutesAgo(125) }).nativeElement;
+    const note = root.querySelector(".stale-note")?.textContent ?? "";
+    expect(note).toContain("2 h ago");
+    expect(note).toContain("simulator");
+  });
+
+  it("filters the location list by site name, city or state as the user types", () => {
     const fixture = render();
     const root: HTMLElement = fixture.nativeElement;
     const input = root.querySelector<HTMLInputElement>("input[type='search']")!;
-    input.value = "ban";
-    input.dispatchEvent(new Event("input"));
-    fixture.detectChanges();
-    const names = Array.from(root.querySelectorAll(".location-name")).map((name) => name.textContent?.trim());
-    expect(names).toEqual(["Bangalore"]);
+    const namesFor = (term: string) => {
+      input.value = term;
+      input.dispatchEvent(new Event("input"));
+      fixture.detectChanges();
+      return Array.from(root.querySelectorAll(".location-name")).map((name) => name.textContent?.trim());
+    };
+    expect(namesFor("ben")).toEqual(["Sample Factory"]);
+    expect(namesFor("mall")).toEqual(["Sample Mall"]);
+    expect(namesFor("maharashtra")).toEqual(["Sample Office", "Sample Mall"]);
   });
 
   it("tells the user when no location matches the search", () => {

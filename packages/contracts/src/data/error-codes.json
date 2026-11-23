@@ -1,4 +1,34 @@
 {
-  "GATEWAY": {},
-  "NODE": {}
+  "GATEWAY": {
+    "-1": "Generic failure",
+    "0": "Operation successful",
+    "1": "Malformed JSON payload",
+    "2": "JsonPacketID field missing",
+    "3": "Unknown or out-of-range packet ID for this node type",
+    "28": "No response from RS485 device within timeout",
+    "29": "CRC mismatch in Modbus response",
+    "30": "Meter returned a Modbus exception response",
+    "31": "Response length does not match expected",
+    "32": "Slave address must be from 1 to 247",
+    "33": "Meter model is not supported",
+    "34": "Slave address is not in the node registry",
+    "35": "Maximum 16 devices are already configured",
+    "36": "Slave address already exists; use UPDATE"
+  },
+  "NODE": {
+    "-1": "Generic failure",
+    "0": "Operation successful",
+    "1": "Malformed JSON payload",
+    "2": "JsonPacketID field missing",
+    "3": "Unknown or out-of-range packet ID for this node type",
+    "28": "No response from RS485 device within timeout",
+    "29": "CRC mismatch in Modbus response",
+    "30": "Meter returned a Modbus exception response",
+    "31": "Response length does not match expected",
+    "32": "Slave address must be from 1 to 247",
+    "33": "Meter model is not supported",
+    "34": "Slave address is not in the node registry",
+    "35": "Maximum 16 devices are already configured",
+    "36": "Slave address already exists; use UPDATE"
+  }
 }

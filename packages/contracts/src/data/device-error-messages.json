@@ -1,11 +1,47 @@
 {
   "GATEWAY": {
-    "REGISTRY_FULL": "The gateway's meter registry is full. Remove a meter before adding another."
+    "-1": "Generic failure",
+    "0": "Operation successful",
+    "1": "Malformed JSON payload",
+    "2": "JsonPacketID field missing",
+    "3": "Unknown or out-of-range packet ID for this node type",
+    "28": "No response from RS485 device within timeout",
+    "29": "CRC mismatch in Modbus response",
+    "30": "Meter returned a Modbus exception response",
+    "31": "Response length does not match expected",
+    "32": "Slave address must be from 1 to 247",
+    "33": "Meter model is not supported",
+    "34": "Slave address is not in the node registry",
+    "35": "Maximum 16 devices are already configured",
+    "36": "Slave address already exists; use UPDATE"
   },
   "NODE": {
-    "MODBUS_DEVICE_ALREADY_EXISTS": "A meter already exists at this node and slave address.",
-    "MODBUS_DEVICE_NOT_FOUND": "The meter was not found at this node and slave address.",
-    "MISSING_LABEL": "The device requires a meter label.",
-    "NODE_TIMEOUT": "The node did not respond to the command."
+    "-1": "Generic failure",
+    "0": "Operation successful",
+    "1": "Malformed JSON payload",
+    "2": "JsonPacketID field missing",
+    "3": "Unknown or out-of-range packet ID for this node type",
+    "28": "No response from RS485 device within timeout",
+    "29": "CRC mismatch in Modbus response",
+    "30": "Meter returned a Modbus exception response",
+    "31": "Response length does not match expected",
+    "32": "Slave address must be from 1 to 247",
+    "33": "Meter model is not supported",
+    "34": "Slave address is not in the node registry",
+    "35": "Maximum 16 devices are already configured",
+    "36": "Slave address already exists; use UPDATE"
+  },
+  "AC": {
+    "0": "Command accepted and IR transmitted successfully",
+    "1": "Generic failure",
+    "9": "Node did not respond within BLE Mesh timeout",
+    "13": "Gateway not registered",
+    "14": "Gateway already registered",
+    "15": "Device not yet configured with AC remote",
+    "16": "Power field missing from command",
+    "17": "Temperature field missing from command",
+    "18": "Temperature out of 18-32°C range",
+    "23": "Mode field missing from command",
+    "40": "Publish period below 300s minimum"
   }
 }

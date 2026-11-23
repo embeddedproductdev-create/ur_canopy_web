@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest";
 import { CommandResponder } from "../../simulator/src/commands.js";
 import { config } from "../../simulator/src/config.js";
 import { createFleet } from "../../simulator/src/fleet.js";
+import { createAcService } from "./ac-service.js";
 import { createHandler, type HttpResponse } from "./http.js";
+import { createInsightsService } from "./insights.js";
 import { MemoryMeterStore } from "./memory-store.js";
 import { createMeterService } from "./meter-service.js";
+import type { AlertRecord } from "./types.js";
 
 const SECRET = "test-dev-secret-test-dev-secret-1234";
 const fleet = createFleet(10);
@@ -24,8 +27,35 @@ async function token(claims: Record<string, unknown>, secret = SECRET, expiresIn
 
 const adminClaims = { tenantId: "tenant-001", role: "company_admin", siteIds: ["site-001", "site-002"] };
 
-function setup(options: { devLogin?: boolean; timeoutMeterIds?: ReadonlySet<string>; timeoutMs?: number } = {}) {
+function buildAlert(id: string, overrides: Partial<AlertRecord> = {}): AlertRecord {
+  return {
+    id,
+    tenantId: "tenant-001",
+    siteId: "site-001",
+    siteName: "Sample site",
+    deviceName: `Device ${id}`,
+    deviceType: "Energy meter",
+    category: "Connectivity",
+    message: `Alert ${id}`,
+    severity: "warning",
+    status: "open",
+    createdAt: new Date("2026-11-20T12:00:00.000Z"),
+    ...overrides,
+  };
+}
+
+function setup(
+  options: {
+    devLogin?: boolean;
+    timeoutMeterIds?: ReadonlySet<string>;
+    timeoutMs?: number;
+    health?: { mongo: boolean; mqtt: boolean };
+  } = {},
+) {
   const store = new MemoryMeterStore();
+  store.seedSite({ id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West" });
+  store.seedSite({ id: "site-002", tenantId: "tenant-001", name: "Sample Mall", state: "Maharashtra", city: "Mumbai", zone: "West" });
+  store.seedSite({ id: "site-003", tenantId: "tenant-002", name: "Sample Factory", state: "Karnataka", city: "Bengaluru", zone: "South" });
   store.seedGateway({ tenantId: "tenant-001", siteId: "site-001", GwySerNo: "GWY00013" });
   store.seedGateway({ tenantId: "tenant-002", siteId: "site-003", GwySerNo: "GWY00015" });
   for (const meter of fleet.meters) {
@@ -36,12 +66,15 @@ function setup(options: { devLogin?: boolean; timeoutMeterIds?: ReadonlySet<stri
       siteName: "Sample site",
       GwySerNo: meter.GwySerNo,
       NodeSerNo: meter.NodeSerNo,
+      ElementAddr: meter.ElementAddr,
+      NodeType: meter.NodeType,
       SlaveAddr: Number(meter.SlaveAddr),
       label: "Sample",
       registerTemplate: meter.registerTemplate,
       enabled: true,
     });
   }
+  store.seedNode("GWY00013", "NODE-NEW", 25);
   config.commandResponder.minimumLatencyMs = 0;
   config.commandResponder.maximumLatencyMs = 0;
   const responder = new CommandResponder({
@@ -62,7 +95,12 @@ function setup(options: { devLogin?: boolean; timeoutMeterIds?: ReadonlySet<stri
   });
   const handle = createHandler({
     service,
-    listSites: async (claims) => [{ id: "site-001", tenantId: claims.tenantId, name: "Sample site" }],
+    listSites: (claims) => store.listSites(claims),
+    insights: createInsightsService({ store, now: () => new Date("2026-11-21T06:30:00.000Z") }),
+    acUnits: createAcService({ store, now: () => new Date("2026-11-21T06:30:00.000Z") }),
+    health: async () => options.health ?? { mongo: true, mqtt: true },
+    listAlerts: (claims, query) => store.listAlerts(claims, query),
+    countOpenAlerts: (claims) => store.countOpenAlerts(claims),
     jwtSecret: SECRET,
     devLoginEnabled: options.devLogin ?? false,
     corsOrigin: "http://localhost:4200",
@@ -76,11 +114,13 @@ async function call(
   path: string,
   options: { token?: string; body?: unknown } = {},
 ): Promise<HttpResponse> {
+  const url = new URL(path, "http://localhost");
   return handle({
     method,
-    path,
+    path: url.pathname,
     headers: options.token ? { authorization: `Bearer ${options.token}` } : {},
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    query: url.searchParams,
   });
 }
 
@@ -136,6 +176,60 @@ describe("dev login", () => {
 });
 
 describe("meter endpoints", () => {
+  it("lists only tenant- and role-scoped alerts with validated filters", async () => {
+    const { handle, store } = setup();
+    store.seedAlert(buildAlert("alert-1"));
+    store.seedAlert(buildAlert("alert-2", {
+      siteId: "site-002",
+      siteName: "Other site",
+      message: "AHU temperature high",
+      createdAt: new Date("2026-11-20T13:00:00.000Z"),
+    }));
+    store.seedAlert(buildAlert("alert-3", {
+      status: "resolved",
+      message: "AHU restored",
+    }));
+    store.seedAlert(buildAlert("secret", { tenantId: "tenant-002", siteId: "site-003" }));
+
+    const tokenValue = await token(adminClaims);
+    const response = await call(handle, "GET", "/alerts?status=open&search=AHU", { token: tokenValue });
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject([
+      { id: "alert-2", tenantId: "tenant-001", siteId: "site-002", message: "AHU temperature high" },
+    ]);
+
+    const siteViewer = await token({
+      tenantId: "tenant-001",
+      role: "site_manager",
+      siteIds: ["site-001"],
+    });
+    const scoped = await call(handle, "GET", "/alerts?status=all", { token: siteViewer });
+    expect((scoped.body as AlertRecord[]).map((alert) => alert.id).sort()).toEqual([
+      "alert-1",
+      "alert-3",
+    ]);
+    expect((await call(handle, "GET", "/alerts?status=invalid", { token: tokenValue })).status).toBe(400);
+  });
+
+  it("returns an open-alert notification count and a bounded list", async () => {
+    const { handle, store } = setup();
+    for (let index = 0; index < 7; index += 1) {
+      store.seedAlert(buildAlert(`alert-${index}`));
+    }
+    store.seedAlert(buildAlert("closed", { status: "resolved" }));
+    store.seedAlert(buildAlert("outside", { tenantId: "tenant-002", siteId: "site-003" }));
+
+    const response = await call(handle, "GET", "/notifications", {
+      token: await token(adminClaims),
+    });
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      count: 7,
+      items: expect.arrayContaining([expect.objectContaining({ id: "alert-0" })]),
+    });
+    expect((response.body as { items: unknown[] }).items).toHaveLength(5);
+  });
+
   it("lists tenant meters in the shape the web app expects", async () => {
     const { handle } = setup();
     const response = await call(handle, "GET", "/meters", { token: await token(adminClaims) });
@@ -243,10 +337,139 @@ describe("meter endpoints", () => {
     expect((await call(handle, "GET", "/nope", { token: await token(adminClaims) })).status).toBe(404);
   });
 
-  it("lists sites for the caller", async () => {
+  it("accepts a publish-period command with 202 and rejects an invalid period with 400", async () => {
+    const { handle } = setup();
+    const accepted = await call(handle, "POST", "/nodes/publish-period", {
+      token: await token(adminClaims),
+      body: { GwySerNo: "GWY00013", NodeSerNo: "NODE-NEW", PublishPeriodSec: 60 },
+    });
+    expect(accepted.status).toBe(202);
+    expect(accepted.body).toMatchObject({ MsgSeqNo: 0, PublishPeriodSec: 60 });
+    const invalid = await call(handle, "POST", "/nodes/publish-period", {
+      token: await token(adminClaims),
+      body: { GwySerNo: "GWY00013", NodeSerNo: "NODE-NEW", PublishPeriodSec: 5 },
+    });
+    expect(invalid.status).toBe(400);
+  });
+
+  it("lists sites for the caller with their location", async () => {
     const { handle } = setup();
     const response = await call(handle, "GET", "/sites", { token: await token(adminClaims) });
     expect(response.status).toBe(200);
-    expect(response.body).toEqual([{ id: "site-001", tenantId: "tenant-001", name: "Sample site" }]);
+    expect(response.body).toEqual([
+      { id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West" },
+      { id: "site-002", tenantId: "tenant-001", name: "Sample Mall", state: "Maharashtra", city: "Mumbai", zone: "West" },
+    ]);
+    const viewer = await token({ tenantId: "tenant-001", role: "viewer", siteIds: ["site-001"] });
+    const scoped = await call(handle, "GET", "/sites", { token: viewer });
+    expect((scoped.body as Array<{ id: string }>).map((site) => site.id)).toEqual(["site-001"]);
+  });
+});
+
+describe("dashboard and analytics endpoints", () => {
+  it("returns the dashboard overview scoped to the caller", async () => {
+    const { handle } = setup();
+    const response = await call(handle, "GET", "/dashboard/overview", { token: await token(adminClaims) });
+    expect(response.status).toBe(200);
+    const body = response.body as { sites: number; locations: Array<{ id: string; city: string; meters: { total: number } }> };
+    expect(body.sites).toBe(2);
+    expect(body.locations.map((location) => [location.id, location.city])).toEqual([
+      ["site-002", "Mumbai"],
+      ["site-001", "Pune"],
+    ]);
+    expect(body.locations.find((location) => location.id === "site-001")?.meters.total).toBe(4);
+  });
+
+  it("returns analytics for a valid date range and 400 for an invalid one", async () => {
+    const { handle } = setup();
+    const auth = { token: await token(adminClaims) };
+    const ok = await call(handle, "GET", "/analytics?startDate=2026-11-01&endDate=2026-11-21&city=Pune", auth);
+    expect(ok.status).toBe(200);
+    expect((ok.body as { totals: { consumptionKwh: number } }).totals.consumptionKwh).toBe(0);
+    const bad = await call(handle, "GET", "/analytics?startDate=2026-11-21&endDate=2026-11-01", auth);
+    expect(bad.status).toBe(400);
+  });
+
+  it("requires a token for dashboard data", async () => {
+    const { handle } = setup();
+    expect((await call(handle, "GET", "/dashboard/overview")).status).toBe(401);
+  });
+});
+
+describe("AC unit endpoints", () => {
+  const newAc = (overrides: Record<string, unknown> = {}) => ({
+    name: "Meeting room AC",
+    siteId: "site-001",
+    GwySerNo: "GWY00013",
+    NodeSerNo: "NODE-AC1",
+    SlaveAddr: 3,
+    location: { label: "Pune HQ", lat: 18.52, lng: 73.85 },
+    ...overrides,
+  });
+  const AC_ID = "ac-GWY00013-NODE-AC1-3";
+
+  it("registers a unit with 201 and lists it back", async () => {
+    const { handle } = setup();
+    const auth = { token: await token(adminClaims) };
+    const created = await call(handle, "POST", "/ac-units", { ...auth, body: newAc() });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ id: AC_ID, name: "Meeting room AC", siteName: "Sample Office", online: false });
+    const list = await call(handle, "GET", "/ac-units", auth);
+    expect(list.status).toBe(200);
+    expect((list.body as Array<{ id: string }>).map((unit) => unit.id)).toEqual([AC_ID]);
+  });
+
+  it("answers 400 for invalid input, 409 for a duplicate and 403 for a viewer", async () => {
+    const { handle } = setup();
+    const auth = { token: await token(adminClaims) };
+    expect((await call(handle, "POST", "/ac-units", { ...auth, body: newAc({ SlaveAddr: 0 }) })).status).toBe(400);
+    await call(handle, "POST", "/ac-units", { ...auth, body: newAc() });
+    expect((await call(handle, "POST", "/ac-units", { ...auth, body: newAc() })).status).toBe(409);
+    const viewer = { token: await token({ tenantId: "tenant-001", role: "viewer", siteIds: ["site-001"] }) };
+    expect((await call(handle, "POST", "/ac-units", { ...viewer, body: newAc({ SlaveAddr: 4 }) })).status).toBe(403);
+  });
+
+  it("lets a viewer read units of their own site but not change them", async () => {
+    const { handle } = setup();
+    await call(handle, "POST", "/ac-units", { token: await token(adminClaims), body: newAc() });
+    const viewer = { token: await token({ tenantId: "tenant-001", role: "viewer", siteIds: ["site-001"] }) };
+    expect((await call(handle, "GET", `/ac-units/${AC_ID}`, viewer)).status).toBe(200);
+    expect((await call(handle, "PUT", `/ac-units/${AC_ID}`, { ...viewer, body: { name: "X", location: { label: "Y" } } })).status).toBe(403);
+    expect((await call(handle, "DELETE", `/ac-units/${AC_ID}`, viewer)).status).toBe(403);
+  });
+
+  it("updates, reads and removes a unit", async () => {
+    const { handle } = setup();
+    const auth = { token: await token(adminClaims) };
+    await call(handle, "POST", "/ac-units", { ...auth, body: newAc() });
+    const updated = await call(handle, "PUT", `/ac-units/${AC_ID}`, { ...auth, body: { name: "Boardroom AC", location: { label: "3rd floor" } } });
+    expect(updated.status).toBe(200);
+    expect(updated.body).toMatchObject({ id: AC_ID, name: "Boardroom AC", location: { label: "3rd floor", lat: null, lng: null } });
+    const removed = await call(handle, "DELETE", `/ac-units/${AC_ID}`, auth);
+    expect(removed.status).toBe(200);
+    expect(removed.body).toEqual({ id: AC_ID, removed: true });
+    expect((await call(handle, "GET", "/ac-units", auth)).body).toEqual([]);
+    expect((await call(handle, "GET", `/ac-units/${AC_ID}`, auth)).status).toBe(404);
+  });
+
+  it("requires a token", async () => {
+    const { handle } = setup();
+    expect((await call(handle, "GET", "/ac-units")).status).toBe(401);
+  });
+});
+
+describe("health endpoint", () => {
+  it("is public and reports 200 when MongoDB and MQTT are up", async () => {
+    const { handle } = setup();
+    const response = await call(handle, "GET", "/health");
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ status: "ok", mongo: "up", mqtt: "connected" });
+  });
+
+  it("reports 503 when MongoDB is down", async () => {
+    const { handle } = setup({ health: { mongo: false, mqtt: true } });
+    const response = await call(handle, "GET", "/health");
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({ status: "degraded", mongo: "down", mqtt: "connected" });
   });
 });

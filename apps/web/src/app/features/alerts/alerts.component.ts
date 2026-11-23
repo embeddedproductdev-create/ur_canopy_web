@@ -1,11 +1,21 @@
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from "@angular/core";
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  OnInit,
+  signal
+} from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { ActivatedRoute } from "@angular/router";
 import * as ExcelJS from "exceljs";
 import { ToastrService } from "ngx-toastr";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
 import { toDataScope, type EnergyAlert } from "../../core/models";
 
-const PAGE_SIZE = 4;
+const PAGE_SIZE = 5;
 
 export type PagerItem = { readonly page: number } | { readonly gap: true };
 
@@ -18,6 +28,8 @@ export type PagerItem = { readonly page: number } | { readonly gap: true };
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class AlertsComponent implements OnInit {
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly route = inject(ActivatedRoute);
   private readonly dataPort = inject(ENERGY_DATA);
   private readonly claims = inject(AuthService).claims;
   private readonly toastr = inject(ToastrService);
@@ -25,6 +37,7 @@ export class AlertsComponent implements OnInit {
   readonly loading = signal(true);
   readonly error = signal("");
   readonly pageIndex = signal(0);
+  readonly highlightedAlertId = signal<string | null>(null);
   readonly totalPages = computed(() => Math.max(1, Math.ceil(this.alerts().length / PAGE_SIZE)));
   readonly visibleAlerts = computed(() => {
     const start = this.pageIndex() * PAGE_SIZE;
@@ -48,6 +61,11 @@ export class AlertsComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const alertId = params.get("alertId");
+      this.highlightedAlertId.set(alertId);
+      this.focusAlert(alertId);
+    });
     this.load();
   }
 
@@ -139,6 +157,7 @@ export class AlertsComponent implements OnInit {
       next: (alerts) => {
         this.alerts.set(alerts);
         this.pageIndex.set(0);
+        this.focusAlert(this.highlightedAlertId());
         this.loading.set(false);
       },
       error: () => {
@@ -147,5 +166,11 @@ export class AlertsComponent implements OnInit {
         this.loading.set(false);
       }
     });
+  }
+
+  private focusAlert(alertId: string | null): void {
+    if (alertId === null) return;
+    const alertIndex = this.alerts().findIndex((alert) => alert.id === alertId);
+    if (alertIndex >= 0) this.pageIndex.set(Math.floor(alertIndex / PAGE_SIZE));
   }
 }

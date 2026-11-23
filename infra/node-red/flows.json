@@ -1,0 +1,472 @@
+[
+  {
+    "id": "tab-monitor",
+    "type": "tab",
+    "label": "Monitor",
+    "disabled": false,
+    "info": "Live view of every packet on the local broker.\n\n- **+/message**: device/gateway -> cloud (readings 152/153, heartbeat 106, ACKs 160/151/107)\n- **+/command**: cloud -> device (151 meter commands, 107 publish period)\n\nOpen the Debug sidebar (bug icon, top right) to see them."
+  },
+  {
+    "id": "tab-samples",
+    "type": "tab",
+    "label": "Doc sample tests",
+    "disabled": false,
+    "info": "Click an inject button to publish a sample packet from the RS485 v2 document to the LOCAL broker. A fresh MsgSeqNo is stamped on each click so ingest does not drop it as a duplicate."
+  },
+  {
+    "id": "tab-responder",
+    "type": "tab",
+    "label": "Gateway responder",
+    "disabled": false,
+    "info": "Plays the gateway for cloud commands on +/command, so commands from the UI/API get an answer.\n\nPick the reply mode with the buttons (default: success).\n\n- success: 160, ErrorCode 0\n- node-error: 160, ErrorCode 36 MODBUS_DEVICE_ALREADY_EXISTS\n- gateway-error: 151, ErrorSource GATEWAY, ErrorCode 3\n- timeout: 151, ErrorSource GATEWAY, ErrorCode -1 NODE_COMM_TIMEOUT\n- off: no reply (the API times out after 30 s)\n\nTurn it off while the simulator's own responder (sim run) is running."
+  },
+  {
+    "id": "broker-local",
+    "type": "mqtt-broker",
+    "name": "Local Mosquitto (docker)",
+    "broker": "mosquitto",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  },
+  {
+    "id": "dbg-message",
+    "type": "debug",
+    "z": "tab-monitor",
+    "name": "device -> cloud",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "payload.JsonPacketID",
+    "statusType": "msg",
+    "x": 520,
+    "y": 80,
+    "wires": []
+  },
+  {
+    "id": "dbg-command",
+    "type": "debug",
+    "z": "tab-monitor",
+    "name": "cloud -> device",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "payload.JsonPacketID",
+    "statusType": "msg",
+    "x": 520,
+    "y": 160,
+    "wires": []
+  },
+  {
+    "id": "in-message",
+    "type": "mqtt in",
+    "z": "tab-monitor",
+    "name": "all gateway messages",
+    "topic": "+/message",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "broker-local",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 180,
+    "y": 80,
+    "wires": [
+      [
+        "dbg-message"
+      ]
+    ]
+  },
+  {
+    "id": "in-command",
+    "type": "mqtt in",
+    "z": "tab-monitor",
+    "name": "all cloud commands",
+    "topic": "+/command",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "broker-local",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 180,
+    "y": 160,
+    "wires": [
+      [
+        "dbg-command"
+      ]
+    ]
+  },
+  {
+    "id": "out-samples",
+    "type": "mqtt out",
+    "z": "tab-samples",
+    "name": "publish to local broker",
+    "topic": "",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "broker-local",
+    "x": 760,
+    "y": 200,
+    "wires": []
+  },
+  {
+    "id": "fn-fresh-seq",
+    "type": "function",
+    "z": "tab-samples",
+    "name": "fresh MsgSeqNo",
+    "func": "// A new MsgSeqNo per click so ingest's 24 h duplicate check keeps the packet.\nmsg.payload = Object.assign({}, msg.payload, { MsgSeqNo: Math.floor(Math.random() * 65535) + 1 });\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 520,
+    "y": 200,
+    "wires": [
+      [
+        "out-samples"
+      ]
+    ]
+  },
+  {
+    "id": "inject-sample-1",
+    "type": "inject",
+    "z": "tab-samples",
+    "name": "152 readings (doc Raw values)",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "GWY00013/message",
+    "payload": "{\"JsonPacketID\":152,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00001\",\"ElementAddr\":5,\"NodeType\":1,\"SlaveAddr\":1,\"MsgSeqNo\":1,\"Label\":\"Sample meter 00001\",\"ReadingCount\":3,\"ErrorCode\":0,\"ErrorMsg\":\"SUCCESS\",\"Readings\":[{\"ParamIdx\":0,\"Available\":1,\"ModbusAddr\":0,\"Raw\":1150631936},{\"ParamIdx\":1,\"Available\":1,\"ModbusAddr\":2,\"Raw\":1095037018},{\"ParamIdx\":4,\"Available\":1,\"ModbusAddr\":8,\"Raw\":1060320051}]}",
+    "payloadType": "json",
+    "x": 220,
+    "y": 120,
+    "wires": [
+      [
+        "fn-fresh-seq"
+      ]
+    ]
+  },
+  {
+    "id": "inject-sample-2",
+    "type": "inject",
+    "z": "tab-samples",
+    "name": "152 meter not answering (ErrorCode 28)",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "GWY00013/message",
+    "payload": "{\"JsonPacketID\":152,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00001\",\"ElementAddr\":5,\"NodeType\":1,\"SlaveAddr\":1,\"MsgSeqNo\":1,\"Label\":\"Sample meter 00001\",\"ReadingCount\":0,\"ErrorCode\":28,\"ErrorMsg\":\"MODBUS TIMEOUT\",\"Readings\":[]}",
+    "payloadType": "json",
+    "x": 220,
+    "y": 180,
+    "wires": [
+      [
+        "fn-fresh-seq"
+      ]
+    ]
+  },
+  {
+    "id": "inject-sample-3",
+    "type": "inject",
+    "z": "tab-samples",
+    "name": "106 heartbeat",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "GWY00013/message",
+    "payload": "{\"JsonPacketID\":106,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00001\",\"ElementAddr\":5,\"NodeType\":1,\"MsgSeqNo\":1,\"MajVersion\":2,\"MinVersion\":0,\"PatchVersion\":0,\"UptimeHrs\":12.5,\"PublishPeriodSec\":60,\"Provisioned\":1,\"ErrorCode\":0,\"ErrorMsg\":\"SUCCESS\"}",
+    "payloadType": "json",
+    "x": 220,
+    "y": 240,
+    "wires": [
+      [
+        "fn-fresh-seq"
+      ]
+    ]
+  },
+  {
+    "id": "out-responder",
+    "type": "mqtt out",
+    "z": "tab-responder",
+    "name": "publish to local broker",
+    "topic": "",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "broker-local",
+    "x": 760,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "in-responder",
+    "type": "mqtt in",
+    "z": "tab-responder",
+    "name": "cloud commands",
+    "topic": "+/command",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "broker-local",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 100,
+    "wires": [
+      [
+        "fn-respond"
+      ]
+    ]
+  },
+  {
+    "id": "fn-respond",
+    "type": "function",
+    "z": "tab-responder",
+    "name": "respond as gateway",
+    "func": "const mode = flow.get(\"ackMode\") || \"success\";\nconst command = msg.payload;\nif (mode === \"off\" || typeof command !== \"object\" || command === null) return null;\nconst base = {\n  GwySerNo: command.GwySerNo,\n  NodeSerNo: command.NodeSerNo,\n  ElementAddr: command.ElementAddr,\n  NodeType: command.NodeType,\n  MsgSeqNo: command.MsgSeqNo\n};\nlet reply = null;\nif (command.JsonPacketID === 151) {\n  if (mode === \"success\") reply = Object.assign({ JsonPacketID: 160 }, base, { ErrorCode: 0, ErrorMsg: \"SUCCESS\" });\n  else if (mode === \"node-error\") reply = Object.assign({ JsonPacketID: 160 }, base, { ErrorCode: 36, ErrorMsg: \"MODBUS_DEVICE_ALREADY_EXISTS\" });\n  else if (mode === \"gateway-error\") reply = Object.assign({ JsonPacketID: 151 }, base, { ErrorSource: \"GATEWAY\", ErrorCode: 3, ErrorMsg: \"PACKET_ID_EXCEEDING_RANGE\" });\n  else if (mode === \"timeout\") reply = Object.assign({ JsonPacketID: 151 }, base, { ErrorSource: \"GATEWAY\", ErrorCode: -1, ErrorMsg: \"NODE_COMM_TIMEOUT\" });\n} else if (command.JsonPacketID === 107) {\n  reply = Object.assign({ JsonPacketID: 107 }, base, { PublishPeriodSec: command.PublishPeriodSec, ErrorCode: 0, ErrorMsg: \"SUCCESS\" });\n}\nif (reply === null) return null;\nnode.status({ text: mode + \": \" + reply.JsonPacketID + \" for MsgSeqNo \" + reply.MsgSeqNo });\nreturn { topic: command.GwySerNo + \"/message\", payload: reply };",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 440,
+    "y": 100,
+    "wires": [
+      [
+        "out-responder",
+        "dbg-responder"
+      ]
+    ]
+  },
+  {
+    "id": "dbg-responder",
+    "type": "debug",
+    "z": "tab-responder",
+    "name": "reply sent",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "payload.JsonPacketID",
+    "statusType": "msg",
+    "x": 760,
+    "y": 160,
+    "wires": []
+  },
+  {
+    "id": "fn-set-mode",
+    "type": "function",
+    "z": "tab-responder",
+    "name": "set reply mode",
+    "func": "flow.set(\"ackMode\", msg.payload);\nnode.status({ fill: msg.payload === \"off\" ? \"grey\" : \"green\", shape: \"dot\", text: \"reply mode: \" + msg.payload });\nreturn null;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 440,
+    "y": 300,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "inject-mode-success",
+    "type": "inject",
+    "z": "tab-responder",
+    "name": "Reply: success",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "success",
+    "payloadType": "str",
+    "x": 180,
+    "y": 240,
+    "wires": [
+      [
+        "fn-set-mode"
+      ]
+    ]
+  },
+  {
+    "id": "inject-mode-node-error",
+    "type": "inject",
+    "z": "tab-responder",
+    "name": "Reply: node-error",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "node-error",
+    "payloadType": "str",
+    "x": 180,
+    "y": 280,
+    "wires": [
+      [
+        "fn-set-mode"
+      ]
+    ]
+  },
+  {
+    "id": "inject-mode-gateway-error",
+    "type": "inject",
+    "z": "tab-responder",
+    "name": "Reply: gateway-error",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "gateway-error",
+    "payloadType": "str",
+    "x": 180,
+    "y": 320,
+    "wires": [
+      [
+        "fn-set-mode"
+      ]
+    ]
+  },
+  {
+    "id": "inject-mode-timeout",
+    "type": "inject",
+    "z": "tab-responder",
+    "name": "Reply: timeout",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "timeout",
+    "payloadType": "str",
+    "x": 180,
+    "y": 360,
+    "wires": [
+      [
+        "fn-set-mode"
+      ]
+    ]
+  },
+  {
+    "id": "inject-mode-off",
+    "type": "inject",
+    "z": "tab-responder",
+    "name": "Reply: off",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "off",
+    "payloadType": "str",
+    "x": 180,
+    "y": 400,
+    "wires": [
+      [
+        "fn-set-mode"
+      ]
+    ]
+  }
+]

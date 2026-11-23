@@ -30,9 +30,9 @@ type RegisterForm = FormGroup<RegisterControls>;
 
 function createRegisterForm(values?: MeterRegister): RegisterForm {
   return new FormGroup<RegisterControls>({
-    ParamIdx: new FormControl(values?.ParamIdx ?? 1, {
+    ParamIdx: new FormControl(values?.ParamIdx ?? 0, {
       nonNullable: true,
-      validators: [Validators.required, Validators.min(0), Validators.max(65535)]
+      validators: [Validators.required, Validators.min(0), Validators.max(25)]
     }),
     Available: new FormControl(values?.Available ?? 1, {
       nonNullable: true,
@@ -42,7 +42,7 @@ function createRegisterForm(values?: MeterRegister): RegisterForm {
       nonNullable: true,
       validators: [Validators.required, Validators.min(0), Validators.max(65535)]
     }),
-    DataType: new FormControl(values?.DataType ?? "FLOAT32", {
+    DataType: new FormControl(values?.DataType ?? "FLOAT", {
       nonNullable: true,
       validators: [Validators.required]
     })
@@ -81,7 +81,7 @@ export class MetersComponent implements OnInit {
   readonly offlineCount = computed(() => this.meters().filter((meter) => meter.status === "offline").length);
   readonly maintenanceCount = computed(() => this.meters().filter((meter) => meter.status === "maintenance").length);
   readonly submitting = computed(() => this.commandStatus() === "pending");
-  readonly dataTypes: readonly RegisterDataType[] = ["UINT16", "INT16", "UINT32", "INT32", "FLOAT32"];
+  readonly dataTypes: readonly RegisterDataType[] = ["FLOAT", "LONG_INVERSE", "UINT16", "UINT32"];
   readonly meterForm = new FormGroup({
     siteId: new FormControl("", { nonNullable: true, validators: [Validators.required] }),
     label: new FormControl("", {
@@ -153,11 +153,11 @@ export class MetersComponent implements OnInit {
   }
 
   addRegister(): void {
-    if (this.registers.length >= 30) {
-      this.toastr.warning("A meter can have up to 30 registers.", "Register limit reached");
+    if (this.registers.length >= 26) {
+      this.toastr.warning("A meter can have up to 26 registers.", "Register limit reached");
       return;
     }
-    this.registers.push(createRegisterForm({ ParamIdx: this.registers.length + 1, Available: 1, ModbusAddr: 4000 + (this.registers.length * 2), DataType: "FLOAT32" }));
+    this.registers.push(createRegisterForm({ ParamIdx: this.registers.length, Available: 1, ModbusAddr: 4000 + (this.registers.length * 2), DataType: "FLOAT" }));
   }
 
   removeRegister(index: number): void {

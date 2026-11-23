@@ -45,6 +45,68 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Dashboard"
+  /dashboard/overview:
+    get:
+      operationId: getDashboardOverview
+      summary: Site tiles and per-location summary (meters online, today's kWh, open alerts)
+      description: >
+        Scope comes from the JWT only. A meter is online when its last packet reported
+        status online within 3 publish periods (180 s). Today's kWh is the rise of each meter's
+        cumulative energy_kwh since local midnight (REPORT_TIME_ZONE, default Asia/Kolkata).
+      responses:
+        "200":
+          description: Overview for the caller's sites
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DashboardOverview" }
+        "401": { $ref: "#/components/responses/Error" }
+  /analytics:
+    get:
+      operationId: getAnalytics
+      summary: Energy consumption report for a date range and location filter
+      description: >
+        Only energy-backed sections are computed. Sections without a data source yet
+        (savings, CO2, temperatures, weather, running hours, filter cleaning, comparison,
+        sustainability) are returned as null.
+      parameters:
+        - $ref: "#/components/parameters/StartDate"
+        - $ref: "#/components/parameters/EndDate"
+        - in: query
+          name: state
+          schema: { type: string }
+        - in: query
+          name: city
+          schema: { type: string }
+        - in: query
+          name: siteId
+          schema: { type: string }
+      responses:
+        "200":
+          description: Report data
+          content:
+            application/json:
+              schema: { type: object }
+        "400":
+          description: Missing or invalid dates, start after end, or a range over 366 days
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /health:
+    get:
+      operationId: getHealth
+      summary: Public liveness check (no token)
+      security: []
+      responses:
+        "200":
+          description: MongoDB and MQTT are reachable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "503":
+          description: MongoDB or MQTT is down
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
   /alerts:
     get:
       operationId: listAlerts
@@ -67,6 +129,17 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Alert"
+  /notifications:
+    get:
+      operationId: getNotifications
+      summary: Get the authenticated user's open-alert notification count and recent items
+      responses:
+        "200":
+          description: The total visible open-alert count and at most five recent alerts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationFeed"
   /meters:
     get:
       operationId: listMeters
@@ -101,7 +174,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409":
-          description: Another command for the same gateway, node and slave is still pending
+          description: Another command for the same gateway, node and slave is still pending, or the RS485 node already has 16 meters (MODBUS_REGISTRY_FULL)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -112,11 +185,91 @@ paths:
               schema:
                 $ref: "#/components/schemas/MeterCommandResult"
         "504":
-          description: No acknowledgement within the configured timeout
+          description: No acknowledgement within the configured timeout, or the gateway's 20 s NODE_COMM_TIMEOUT ACK (151, ErrorSource GATEWAY, ErrorCode -1)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/MeterCommandResult"
+  /ac-units:
+    get:
+      operationId: listAcUnits
+      summary: List the AC units of the authenticated company, limited to the caller's sites
+      responses:
+        "200":
+          description: AC units with their latest reported state
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AcUnit" }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createAcUnit
+      summary: Register an AC unit (platform and company admins only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcUnitInput" }
+      responses:
+        "201":
+          description: Registered. Registering the slot of a removed unit re-activates it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AcUnit" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /ac-units/{acId}:
+    parameters:
+      - in: path
+        name: acId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getAcUnit
+      summary: Get one AC unit (404 outside the caller's sites)
+      responses:
+        "200":
+          description: The AC unit
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AcUnit" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateAcUnit
+      summary: Rename an AC unit or move its location (platform and company admins only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcUnitChange" }
+      responses:
+        "200":
+          description: The updated AC unit
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AcUnit" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeAcUnit
+      summary: Remove an AC unit from the list. Its state history is kept.
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, removed]
+                properties:
+                  id: { type: string }
+                  removed: { type: boolean, const: true }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /meters/{meterId}:
     parameters:
       - in: path
@@ -221,6 +374,36 @@ paths:
                 items:
                   $ref: "#/components/schemas/MeterCommand"
         "404": { $ref: "#/components/responses/Error" }
+  /nodes/publish-period:
+    post:
+      operationId: setNodePublishPeriod
+      summary: Publish packet 107 to a provisioned RS485 node (heartbeat, reading and Suman status period; min 10 s)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [GwySerNo, NodeSerNo, PublishPeriodSec]
+              properties:
+                GwySerNo: { type: string }
+                NodeSerNo: { type: string }
+                PublishPeriodSec: { type: integer, minimum: 10 }
+      responses:
+        "202":
+          description: Command published; the node's 107 ACK is recorded by ingest
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  MsgSeqNo: { type: integer }
+                  GwySerNo: { type: string }
+                  NodeSerNo: { type: string }
+                  PublishPeriodSec: { type: integer }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
   /auth/dev-login:
     post:
       operationId: devLogin
@@ -269,6 +452,123 @@ components:
       name: endDate
       schema: { type: string, format: date }
   schemas:
+    Health:
+      type: object
+      required: [status, mongo, mqtt, time]
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        mongo: { type: string, enum: [up, down] }
+        mqtt: { type: string, enum: [connected, disconnected] }
+        time: { type: string, format: date-time }
+    AcLocation:
+      type: object
+      required: [label, lat, lng]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 120 }
+        lat: { type: [number, "null"], minimum: -90, maximum: 90 }
+        lng: { type: [number, "null"], minimum: -180, maximum: 180 }
+    AcState:
+      description: Last reported state. A value of an unexpected type is null.
+      type: object
+      required: [power, mode, setTemperature, roomTemperature, fanSpeed, ambientTemperature]
+      properties:
+        power: { type: [string, "null"], examples: [ON] }
+        mode: { type: [string, "null"], examples: [COOL] }
+        setTemperature: { type: [number, "null"] }
+        roomTemperature: { type: [number, "null"] }
+        fanSpeed: { type: [string, "null"], examples: [AUTO] }
+        ambientTemperature: { type: [number, "null"] }
+    AcUnit:
+      type: object
+      required: [id, name, siteId, siteName, gatewaySerial, nodeSerial, slaveAddress, location, online, lastSeenAt, state]
+      properties:
+        id: { type: string, examples: [ac-GWY00013-NODE00001-3] }
+        name: { type: string }
+        siteId: { type: string }
+        siteName: { type: string }
+        gatewaySerial: { type: string }
+        nodeSerial: { type: string }
+        slaveAddress: { type: integer, minimum: 1, maximum: 247 }
+        location: { $ref: "#/components/schemas/AcLocation" }
+        online: { type: boolean, description: Heard from within the last 3 minutes }
+        lastSeenAt: { type: [string, "null"], format: date-time }
+        state:
+          oneOf:
+            - { $ref: "#/components/schemas/AcState" }
+            - { type: "null" }
+    AcUnitInput:
+      type: object
+      required: [name, siteId, GwySerNo, NodeSerNo, SlaveAddr, location]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        siteId: { type: string }
+        GwySerNo: { type: string, description: A gateway registered to the caller's company at that site }
+        NodeSerNo: { type: string }
+        SlaveAddr: { type: integer, minimum: 1, maximum: 247 }
+        location:
+          type: object
+          required: [label]
+          properties:
+            label: { type: string, minLength: 1, maxLength: 120 }
+            lat: { type: number, minimum: -90, maximum: 90, description: Give lat and lng together }
+            lng: { type: number, minimum: -180, maximum: 180 }
+    AcUnitChange:
+      type: object
+      required: [name, location]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        location: { $ref: "#/components/schemas/AcUnitInput/properties/location" }
+    DashboardOverview:
+      type: object
+      required: [sites, meters, acs, severe, moderate, low, lastSeenAt, locations]
+      properties:
+        sites: { type: integer }
+        meters: { type: integer }
+        acs:
+          type: object
+          required: [total, on, online, offline]
+          description: AC units in scope. online = heard from recently; on = online and switched on.
+          properties:
+            total: { type: integer }
+            on: { type: integer }
+            online: { type: integer }
+            offline: { type: integer }
+        severe: { type: integer, description: Open critical alerts }
+        moderate: { type: integer, description: Open warning alerts }
+        low: { type: integer, description: Open info alerts }
+        lastSeenAt:
+          type: [string, "null"]
+          format: date-time
+          description: Newest packet from any active meter in scope; null when none has reported
+        locations:
+          type: array
+          items:
+            type: object
+            required: [id, name, city, state, meters, todayKwh, openAlerts, lastSeenAt, acs]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              city: { type: string }
+              state: { type: string }
+              meters:
+                type: object
+                required: [total, online, offline]
+                properties:
+                  total: { type: integer }
+                  online: { type: integer }
+                  offline: { type: integer }
+              todayKwh: { type: number }
+              openAlerts: { type: integer }
+              lastSeenAt:
+                type: [string, "null"]
+                format: date-time
+                description: Newest packet from any active meter at the site; null when none has reported
+              acs:
+                type: object
+                required: [total, online]
+                properties:
+                  total: { type: integer }
+                  online: { type: integer }
     Site:
       type: object
       required: [id, tenantId, name]
@@ -311,18 +611,28 @@ components:
         temperature: { type: array, items: { $ref: "#/components/schemas/TemperaturePoint" } }
     Alert:
       type: object
-      required: [id, tenantId, siteId, siteName, deviceName, category, message, severity, status, createdAt]
+      required: [id, tenantId, siteId, siteName, deviceName, deviceType, category, message, severity, status, createdAt]
       properties:
         id: { type: string }
         tenantId: { type: string }
         siteId: { type: string }
         siteName: { type: string }
         deviceName: { type: string }
+        deviceType: { type: string }
         category: { type: string }
         message: { type: string }
         severity: { type: string, enum: [critical, warning, info] }
         status: { type: string, enum: [open, acknowledged, resolved] }
         createdAt: { type: string, format: date-time }
+    NotificationFeed:
+      type: object
+      required: [count, items]
+      properties:
+        count: { type: integer, minimum: 0, description: Total visible open alerts, not limited by items }
+        items:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/Alert" }
     MeterRegister:
       type: object
       required: [ParamIdx, Available, ModbusAddr, DataType]

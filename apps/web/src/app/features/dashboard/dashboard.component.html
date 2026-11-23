@@ -8,6 +8,12 @@
       <button type="button" (click)="retry()">Try again</button>
     </div>
   } @else {
+    @if (staleNote()) {
+      <div class="stale-note" role="status">
+        <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+        <span>{{ staleNote() }}</span>
+      </div>
+    }
     <div class="stat-row">
       @for (tile of tiles(); track tile.label) {
         <div [class]="'stat-tile tone-' + tile.tone">
@@ -17,6 +23,7 @@
             <span class="stat-value">{{ tile.value }}</span>
             @if (tile.marker) { <i [class]="'fa-solid stat-marker ' + tile.marker" aria-hidden="true"></i> }
           </span>
+          @if (tile.detail) { <span class="stat-detail">{{ tile.detail }}</span> }
         </div>
       }
     </div>
@@ -33,11 +40,29 @@
               <i class="fa-solid fa-location-dot location-icon" aria-hidden="true"></i>
               <div class="location-copy">
                 <h2 class="location-name">{{ location.name }}</h2>
-                <p>{{ location.team }}</p>
-              </div>
-              <div class="location-total">
-                <span>Total ACs:</span>
-                <strong [class]="'location-acs chip-' + location.tone">{{ location.acs }}</strong>
+                <p class="location-place">{{ location.place }}</p>
+                <ul class="location-stats">
+                  <li class="location-meters" [class.has-offline]="location.meters.offline > 0">
+                    <i class="fa-solid fa-gauge-high" aria-hidden="true"></i>
+                    {{ location.meters.online }}/{{ location.meters.total }} online
+                  </li>
+                  <li class="location-acs" [class.has-offline]="location.acs.online < location.acs.total">
+                    <i class="fa-solid fa-snowflake" aria-hidden="true"></i>
+                    {{ location.acsLabel }}
+                  </li>
+                  <li class="location-kwh">
+                    <i class="fa-solid fa-bolt" aria-hidden="true"></i>
+                    {{ location.kwh }} kWh today
+                  </li>
+                  <li [class]="'location-alerts chip-' + location.tone" [class.has-alerts]="location.openAlerts > 0">
+                    <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                    {{ location.alertsLabel }}
+                  </li>
+                  <li class="location-seen">
+                    <i class="fa-regular fa-clock" aria-hidden="true"></i>
+                    {{ location.seen }}
+                  </li>
+                </ul>
               </div>
             </article>
           } @empty {

@@ -2,8 +2,11 @@ import { Injectable } from "@angular/core";
 import { BehaviorSubject, delay, map, Observable, of, tap, throwError } from "rxjs";
 import {
   SAMPLE_SITES,
+  type AcUnit,
+  type AcUnitInput,
   type AnalyticsData,
   type AnalyticsFilters,
+  type AlertNotificationFeed,
   type DashboardData,
   type DashboardFilters,
   type DashboardOverview,
@@ -13,7 +16,8 @@ import {
   type MeterCommandRecord,
   type MeterCommandResult,
   type MeterInput,
-  type Site
+  type Site,
+  type SystemHealth
 } from "../models";
 import { ANALYTICS_EMPTY, ANALYTICS_SAMPLE } from "./analytics-sample";
 import type { AlertQuery, EnergyDataPort } from "./energy-data.port";
@@ -31,8 +35,8 @@ const INITIAL_METERS: readonly Meter[] = [
     status: "online",
     lastSeen: "2026-10-27T06:20:00.000Z",
     registers: [
-      { ParamIdx: 1, Available: 1, ModbusAddr: 4100, DataType: "FLOAT32" },
-      { ParamIdx: 2, Available: 1, ModbusAddr: 4102, DataType: "UINT32" }
+      { ParamIdx: 0, Available: 1, ModbusAddr: 4100, DataType: "FLOAT" },
+      { ParamIdx: 1, Available: 1, ModbusAddr: 4102, DataType: "UINT32" }
     ]
   },
   {
@@ -47,7 +51,7 @@ const INITIAL_METERS: readonly Meter[] = [
     status: "online",
     lastSeen: "2026-10-27T06:18:00.000Z",
     registers: [
-      { ParamIdx: 1, Available: 1, ModbusAddr: 4200, DataType: "FLOAT32" }
+      { ParamIdx: 0, Available: 1, ModbusAddr: 4200, DataType: "FLOAT" }
     ]
   },
   {
@@ -62,7 +66,7 @@ const INITIAL_METERS: readonly Meter[] = [
     status: "offline",
     lastSeen: "2026-10-26T22:45:00.000Z",
     registers: [
-      { ParamIdx: 1, Available: 1, ModbusAddr: 4400, DataType: "FLOAT32" }
+      { ParamIdx: 0, Available: 1, ModbusAddr: 4400, DataType: "FLOAT" }
     ]
   },
   {
@@ -77,7 +81,7 @@ const INITIAL_METERS: readonly Meter[] = [
     status: "maintenance",
     lastSeen: "2026-10-27T05:50:00.000Z",
     registers: [
-      { ParamIdx: 1, Available: 1, ModbusAddr: 4500, DataType: "FLOAT32" }
+      { ParamIdx: 0, Available: 1, ModbusAddr: 4500, DataType: "FLOAT" }
     ]
   }
 ];
@@ -176,11 +180,49 @@ const INITIAL_ALERTS: readonly EnergyAlert[] = [
   }
 ];
 
-const SAMPLE_AC_COUNTS: Readonly<Record<string, number>> = {
-  "site-pune": 4,
-  "site-mumbai": 6,
-  "site-bengaluru": 4
+/** Demo-only meter health and today's energy per sample site. */
+const SAMPLE_SITE_METERS: Readonly<Record<string, { total: number; online: number; todayKwh: number }>> = {
+  "site-pune": { total: 4, online: 3, todayKwh: 182.4 },
+  "site-mumbai": { total: 6, online: 6, todayKwh: 264.75 },
+  "site-bengaluru": { total: 4, online: 2, todayKwh: 96.2 }
 };
+
+/** Demo AC units: several locations, one switched off and one that stopped reporting. */
+function sampleAcUnits(): AcUnit[] {
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const unit = (
+    siteId: string,
+    name: string,
+    gatewaySerial: string,
+    nodeSerial: string,
+    slaveAddress: number,
+    location: AcUnit["location"],
+    state: { power: string; setTemperature: number; roomTemperature: number },
+    lastSeenMinutesAgo: number,
+    online: boolean
+  ): AcUnit => ({
+    id: `ac-${gatewaySerial}-${nodeSerial}-${slaveAddress}`,
+    name,
+    siteId,
+    siteName: SAMPLE_SITES.find((site) => site.id === siteId)?.name ?? siteId,
+    gatewaySerial,
+    nodeSerial,
+    slaveAddress,
+    location,
+    online,
+    lastSeenAt: minutesAgo(lastSeenMinutesAgo),
+    state: { ...state, mode: "COOL", fanSpeed: "AUTO", ambientTemperature: 29.5 }
+  });
+  return [
+    unit("site-pune", "Reception AC", "GWY00013", "NODE00021", 1, { label: "Pune Technology Park, ground floor", lat: 18.5204, lng: 73.8567 }, { power: "ON", setTemperature: 23, roomTemperature: 23.4 }, 1, true),
+    unit("site-pune", "Meeting room AC", "GWY00013", "NODE00021", 2, { label: "Pune Technology Park, 2nd floor", lat: 18.5314, lng: 73.8446 }, { power: "OFF", setTemperature: 24, roomTemperature: 27.1 }, 1, true),
+    unit("site-mumbai", "Food court AC", "GWY00014", "NODE00022", 1, { label: "Mumbai Central Office, level 3", lat: 19.076, lng: 72.8777 }, { power: "ON", setTemperature: 22, roomTemperature: 22.6 }, 1, true),
+    unit("site-mumbai", "Atrium AC", "GWY00014", "NODE00022", 2, { label: "Mumbai Central Office, atrium", lat: 19.0896, lng: 72.8656 }, { power: "ON", setTemperature: 24, roomTemperature: 25.3 }, 30, false),
+    unit("site-bengaluru", "Assembly line AC", "GWY00015", "NODE00023", 1, { label: "Bengaluru Innovation Campus, bay 2", lat: 12.9716, lng: 77.5946 }, { power: "ON", setTemperature: 21, roomTemperature: 21.4 }, 1, true)
+  ];
+}
+
+const AC_WRITER_ROLES: readonly string[] = ["platform_admin", "company_admin"];
 
 const DASHBOARD_SAMPLE: DashboardData = {
   kpis: [
@@ -217,9 +259,64 @@ export class MockEnergyDataService implements EnergyDataPort {
   private readonly metersState = new BehaviorSubject<readonly Meter[]>(INITIAL_METERS);
   private nextMeterId = 1;
   private readonly commandHistory: MeterCommandRecord[] = [];
+  private acUnits: AcUnit[] = sampleAcUnits();
 
   getSites(scope: DataScope): Observable<readonly Site[]> {
     return of(this.scopeSites(scope)).pipe(delay(180));
+  }
+
+  getAcUnits(scope: DataScope): Observable<readonly AcUnit[]> {
+    return of(this.visibleAcUnits(scope)).pipe(delay(150));
+  }
+
+  saveAcUnit(scope: DataScope, input: AcUnitInput, acId?: string): Observable<AcUnit> {
+    if (!AC_WRITER_ROLES.includes(scope.role)) {
+      return throwError(() => new Error("Your role cannot change AC units."));
+    }
+    if (acId !== undefined) {
+      const existing = this.visibleAcUnits(scope).find((unit) => unit.id === acId);
+      if (existing === undefined) return throwError(() => new Error("AC unit not found."));
+      const updated: AcUnit = { ...existing, name: input.name.trim(), location: input.location };
+      this.acUnits = this.acUnits.map((unit) => (unit.id === acId ? updated : unit));
+      return of(updated).pipe(delay(150));
+    }
+    const site = this.scopeSites(scope).find((candidate) => candidate.id === input.siteId);
+    if (site === undefined) return throwError(() => new Error("That site was not found among your sites."));
+    const id = `ac-${input.gatewaySerial}-${input.nodeSerial}-${input.slaveAddress}`;
+    if (this.acUnits.some((unit) => unit.id === id)) {
+      return throwError(() => new Error("An AC unit with this gateway, node and slave address is already registered."));
+    }
+    const created: AcUnit = {
+      id,
+      name: input.name.trim(),
+      siteId: site.id,
+      siteName: site.name,
+      gatewaySerial: input.gatewaySerial,
+      nodeSerial: input.nodeSerial,
+      slaveAddress: input.slaveAddress,
+      location: input.location,
+      online: false,
+      lastSeenAt: null,
+      state: null
+    };
+    this.acUnits = [...this.acUnits, created];
+    return of(created).pipe(delay(150));
+  }
+
+  removeAcUnit(scope: DataScope, acId: string): Observable<void> {
+    if (!AC_WRITER_ROLES.includes(scope.role)) {
+      return throwError(() => new Error("Your role cannot change AC units."));
+    }
+    if (!this.visibleAcUnits(scope).some((unit) => unit.id === acId)) {
+      return throwError(() => new Error("AC unit not found."));
+    }
+    this.acUnits = this.acUnits.filter((unit) => unit.id !== acId);
+    return of(undefined).pipe(delay(150));
+  }
+
+  private visibleAcUnits(scope: DataScope): AcUnit[] {
+    const siteIds = new Set(this.scopeSites(scope).map((site) => site.id));
+    return this.acUnits.filter((unit) => siteIds.has(unit.siteId));
   }
 
   getDashboard(scope: DataScope, filters: DashboardFilters): Observable<DashboardData> {
@@ -234,20 +331,51 @@ export class MockEnergyDataService implements EnergyDataPort {
     const open = INITIAL_ALERTS.filter(
       (alert) => alert.status === "open" && this.isInScope(scope, alert.tenantId, alert.siteId)
     );
-    const locations = sites.map((site) => ({
-      id: site.id,
-      name: site.city,
-      team: site.name,
-      totalAcs: SAMPLE_AC_COUNTS[site.id] ?? 0
-    }));
+    // Demo data: pretend every site reported about a minute ago so the sample dashboard looks live.
+    const lastSeenAt = new Date(Date.now() - 60_000).toISOString();
+    const acUnits = this.visibleAcUnits(scope);
+    const locations = sites.map((site) => {
+      const meters = SAMPLE_SITE_METERS[site.id] ?? { total: 0, online: 0, todayKwh: 0 };
+      return {
+        id: site.id,
+        name: site.name,
+        city: site.city,
+        state: site.state,
+        meters: { total: meters.total, online: meters.online, offline: meters.total - meters.online },
+        todayKwh: meters.todayKwh,
+        openAlerts: open.filter((alert) => alert.siteId === site.id).length,
+        lastSeenAt,
+        acs: {
+          total: acUnits.filter((unit) => unit.siteId === site.id).length,
+          online: acUnits.filter((unit) => unit.siteId === site.id && unit.online).length
+        }
+      };
+    });
+    const onlineAcs = acUnits.filter((unit) => unit.online);
     return of({
       sites: sites.length,
-      acs: locations.reduce((total, location) => total + location.totalAcs, 0),
+      meters: locations.reduce((total, location) => total + location.meters.total, 0),
+      acs: {
+        total: acUnits.length,
+        on: onlineAcs.filter((unit) => unit.state?.power === "ON").length,
+        online: onlineAcs.length,
+        offline: acUnits.length - onlineAcs.length
+      },
       severe: open.filter((alert) => alert.severity === "critical").length,
       moderate: open.filter((alert) => alert.severity === "warning").length,
       low: open.filter((alert) => alert.severity === "info").length,
+      lastSeenAt,
       locations
     }).pipe(delay(180));
+  }
+
+  getHealth(): Observable<SystemHealth> {
+    return of({
+      status: "ok" as const,
+      mongo: "up" as const,
+      mqtt: "connected" as const,
+      time: new Date().toISOString()
+    });
   }
 
   getAnalytics(scope: DataScope, filters: AnalyticsFilters): Observable<AnalyticsData> {
@@ -255,7 +383,7 @@ export class MockEnergyDataService implements EnergyDataPort {
       (site) =>
         (filters.state.length === 0 || site.state === filters.state) &&
         (filters.city.length === 0 || site.city === filters.city) &&
-        (filters.store.length === 0 || site.name === filters.store)
+        (filters.siteId.length === 0 || site.id === filters.siteId)
     );
     return of(matches.length === 0 ? ANALYTICS_EMPTY : ANALYTICS_SAMPLE).pipe(delay(260));
   }
@@ -273,6 +401,16 @@ export class MockEnergyDataService implements EnergyDataPort {
                 .includes(term)
         )
     ).pipe(delay(260));
+  }
+
+  getNotifications(scope: DataScope): Observable<AlertNotificationFeed> {
+    const openAlerts = INITIAL_ALERTS
+      .filter(
+        (alert) =>
+          alert.status === "open" &&
+          this.isInScope(scope, alert.tenantId, alert.siteId)
+      );
+    return of({ count: openAlerts.length, items: openAlerts.slice(0, 5) }).pipe(delay(180));
   }
 
   getMeters(scope: DataScope): Observable<readonly Meter[]> {

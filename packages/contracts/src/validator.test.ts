@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { errorCodeTables, packetRoutes, validatePacket } from "./index.js";
 
-const identity = {
+const nodeIdentity = {
   GwySerNo: "GWY00013",
   NodeSerNo: "NODE00001",
+  ElementAddr: 5,
+  NodeType: 1,
+};
+const identity = {
+  ...nodeIdentity,
   SlaveAddr: 1,
   MsgSeqNo: 7,
 };
@@ -11,34 +16,38 @@ const identity = {
 const samples: unknown[] = [
   {
     JsonPacketID: 151,
-    Action: "ADD",
+    ...identity,
+    Action: 0,
     Label: "Sample meter",
     RegCount: 1,
     RegisterMap: [
-      { ParamIdx: 1, Available: 1, ModbusAddr: 0, DataType: "float32" },
+      { ParamIdx: 0, Available: 1, ModbusAddr: 0, DataType: 0 },
     ],
   },
   {
     JsonPacketID: 160,
-    ...identity,
-    ErrorSource: "GATEWAY",
+    ...nodeIdentity,
+    MsgSeqNo: 7,
     ErrorCode: 0,
-    ErrorMsg: "",
-    Rssi: -72,
+    ErrorMsg: "SUCCESS",
   },
   {
     JsonPacketID: 152,
     ...identity,
+    Label: "Sample meter",
+    ReadingCount: 1,
     ErrorCode: 0,
-    ErrorMsg: "",
-    Readings: [{ Idx: 1, Available: 1, Raw: [16_256, 0] }],
+    ErrorMsg: "SUCCESS",
+    Readings: [{ ParamIdx: 0, Available: 1, ModbusAddr: 0, Raw: 1_065_353_216 }],
   },
   {
     JsonPacketID: 153,
     ...identity,
+    Label: "Sample meter",
+    ReadingCount: 1,
     ErrorCode: 0,
-    ErrorMsg: "",
-    Readings: [{ Idx: 2, Available: 0, Raw: 0 }],
+    ErrorMsg: "SUCCESS",
+    Readings: [{ ParamIdx: 1, Available: 0, ModbusAddr: 2, Raw: 0 }],
   },
   { JsonPacketID: 3, currACState: { AmbientTemperature: 24.5 } },
   { JsonPacketID: 103, currACState: { AmbientTemperature: 25 } },
@@ -50,6 +59,40 @@ const samples: unknown[] = [
   { JsonPacketID: 120, Seq: "11" },
   { JsonPacketID: 20, Seq: 12 },
   { JsonPacketID: 21, Seq: "13" },
+  {
+    JsonPacketID: 100,
+    ...nodeIdentity,
+    MsgSeqNo: 8,
+    ErrorCode: 0,
+    ErrorMsg: "SUCCESS",
+  },
+  {
+    JsonPacketID: 106,
+    ...nodeIdentity,
+    MsgSeqNo: 9,
+    MajVersion: 1,
+    MinVersion: 2,
+    PatchVersion: 3,
+    UptimeHrs: 72.5,
+    PublishPeriodSec: 60,
+    Provisioned: 1,
+    ErrorCode: 0,
+    ErrorMsg: "SUCCESS",
+  },
+  {
+    JsonPacketID: 107,
+    ...nodeIdentity,
+    MsgSeqNo: 10,
+    PublishPeriodSec: 60,
+  },
+  {
+    JsonPacketID: 107,
+    ...nodeIdentity,
+    MsgSeqNo: 10,
+    PublishPeriodSec: 60,
+    ErrorCode: 0,
+    ErrorMsg: "SUCCESS",
+  },
 ];
 
 describe("packet contracts", () => {
@@ -71,13 +114,36 @@ describe("packet contracts", () => {
     null,
     {},
     { JsonPacketID: 999 },
-    { JsonPacketID: 151, Label: "A label that exceeds nineteen" },
-    { JsonPacketID: 151, RegCount: 31 },
-    { JsonPacketID: 160, ...identity, ErrorSource: "OTHER", ErrorCode: 0 },
+    { ...samples[0] as object, Label: "A label that exceeds nineteen" },
+    { ...samples[0] as object, RegCount: 31 },
+    { JsonPacketID: 160, ...nodeIdentity, MsgSeqNo: 7, NodeType: 0, ErrorCode: 0, ErrorMsg: "" },
+    {
+      JsonPacketID: 106,
+      ...nodeIdentity,
+      MsgSeqNo: 12,
+      MajVersion: 1,
+      MinVersion: 0,
+      PatchVersion: 0,
+      UptimeHrs: 72.5,
+      PublishPeriodSec: 60,
+      Provisioned: true,
+      ErrorCode: 0,
+      ErrorMsg: "SUCCESS",
+    },
+    {
+      JsonPacketID: 107,
+      ...nodeIdentity,
+      MsgSeqNo: 3,
+      PublishPeriodSec: 9,
+    },
     {
       JsonPacketID: 152,
       ...identity,
-      Readings: [{ Idx: 1, Available: 1 }],
+      Label: "Sample",
+      ReadingCount: 1,
+      ErrorCode: 0,
+      ErrorMsg: "SUCCESS",
+      Readings: [{ ParamIdx: 0, Available: 1, ModbusAddr: 0 }],
     },
     { JsonPacketID: 3, currACState: null },
     { JsonPacketID: 119 },
@@ -86,9 +152,28 @@ describe("packet contracts", () => {
   });
 
   it("routes each configured packet ID and keeps error tables per source", () => {
+    expect(packetRoutes[100]).toBe("nodeProvision");
+    expect(packetRoutes[106]).toBe("nodeHeartbeat");
+    expect(packetRoutes[107]).toBe("publishPeriodConfigAck");
     expect(packetRoutes[160]).toBe("energyMeterCommandAck");
     expect(packetRoutes[152]).toBe("energyMeterReadings");
     expect(packetRoutes[119]).toBe("groupCommandAck");
-    expect(errorCodeTables).toEqual({ GATEWAY: {}, NODE: {} });
+    expect(errorCodeTables.NODE["28"]).toBe("No response from RS485 device within timeout");
+    expect(errorCodeTables.GATEWAY["35"]).toContain("16 devices");
+  });
+
+  it("enforces register counts and reading counts from the wire examples", () => {
+    expect(
+      validatePacket({
+        ...samples[0] as object,
+        RegCount: 2,
+      }).valid,
+    ).toBe(false);
+    expect(
+      validatePacket({
+        ...samples[2] as object,
+        ReadingCount: 0,
+      }).valid,
+    ).toBe(false);
   });
 });

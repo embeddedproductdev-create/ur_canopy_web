@@ -9,6 +9,29 @@ export interface Claims {
   siteIds: readonly string[];
 }
 
+export type AlertSeverity = "critical" | "warning" | "info";
+export type AlertStatus = "open" | "acknowledged" | "resolved";
+
+export interface AlertRecord {
+  id: string;
+  tenantId: string;
+  siteId: string;
+  siteName: string;
+  deviceName: string;
+  deviceType: string;
+  category: string;
+  message: string;
+  severity: AlertSeverity;
+  status: AlertStatus;
+  createdAt: Date;
+}
+
+export interface AlertListQuery {
+  search: string;
+  status: AlertStatus | "all";
+  limit?: number;
+}
+
 export interface MeterInput {
   GwySerNo: string;
   NodeSerNo: string;
@@ -28,6 +51,8 @@ export interface CommandRecord {
   Action: MeterAction;
   GwySerNo: string;
   NodeSerNo: string;
+  ElementAddr: number;
+  NodeType: 1;
   SlaveAddr: number;
   MsgSeqNo: number;
   Label: string;
@@ -41,6 +66,30 @@ export interface CommandRecord {
   errorMsg?: string;
 }
 
+/** Where an AC unit is installed. Coordinates are optional but come as a pair. */
+export interface AcLocation {
+  label: string;
+  lat: number | null;
+  lng: number | null;
+}
+
+/** An AC unit an administrator registered (collection `ac_units`). `state` is the last `currACState` it reported. */
+export interface AcUnitRecord {
+  acId: string;
+  tenantId: string;
+  siteId: string;
+  name: string;
+  GwySerNo: string;
+  NodeSerNo: string;
+  SlaveAddr: number;
+  location: AcLocation;
+  enabled: boolean;
+  state: Record<string, unknown> | null;
+  lastSeenAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface MeterRecord {
   meterId: string;
   tenantId: string;
@@ -48,6 +97,8 @@ export interface MeterRecord {
   siteName?: string;
   GwySerNo: string;
   NodeSerNo: string;
+  ElementAddr?: number;
+  NodeType?: 1;
   SlaveAddr: number;
   label?: string;
   registerTemplate: RegisterDefinition[];

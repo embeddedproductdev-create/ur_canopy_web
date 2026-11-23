@@ -120,7 +120,7 @@
 
           <div class="register-heading">
             <div><h3>Register mapping</h3><p>Map Modbus registers to the parameter catalog.</p></div>
-            <button type="button" class="add-register" [disabled]="registers.length >= 30" (click)="addRegister()"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add row <span>{{ registers.length }}/30</span></button>
+            <button type="button" class="add-register" [disabled]="registers.length >= 26" (click)="addRegister()"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add row <span>{{ registers.length }}/26</span></button>
           </div>
           <div class="register-table-wrap">
             <table class="register-table">
@@ -128,7 +128,7 @@
               <tbody formArrayName="registers">
                 @for (register of registers.controls; track $index) {
                   <tr [formGroupName]="$index">
-                    <td><input aria-label="Parameter index" type="number" min="0" max="65535" formControlName="ParamIdx" /></td>
+                    <td><input aria-label="Parameter index" type="number" min="0" max="25" formControlName="ParamIdx" /></td>
                     <td><select aria-label="Register available" formControlName="Available"><option [ngValue]="1">Yes</option><option [ngValue]="0">No</option></select></td>
                     <td><input aria-label="Modbus address" type="number" min="0" max="65535" formControlName="ModbusAddr" /></td>
                     <td><select aria-label="Data type" formControlName="DataType">@for (type of dataTypes; track type) { <option [value]="type">{{ type }}</option> }</select></td>

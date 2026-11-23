@@ -1,0 +1,20 @@
+:host { display: block; }
+.testing-page { display: grid; max-width: 640px; gap: 16px; }
+.summary-card, .live-card, .table-card { border: 1px solid var(--u-line); border-radius: 16px; background: var(--u-card); }
+.summary-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; }
+.health-summary { margin: 0; font-size: 18px; font-weight: 600; }
+.refresh { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--u-ink); border-radius: 10px; background: transparent; padding: 8px 14px; font-size: 13px; cursor: pointer; }
+.refresh:disabled { opacity: .5; cursor: progress; }
+.health-list { margin: 0; padding: 0; list-style: none; }
+.health-row { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; font-size: 14px; }
+.health-row + .health-row { border-top: 1px solid #f0f2f4; }
+.health-name { font-weight: 600; }
+.health-state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #9aa1a8; }
+.health-row.good .health-state::before { background: #2d8c73; }
+.health-row.bad .health-state::before { background: #ee3f55; }
+.health-row.bad .health-state { color: #b3263a; }
+.live-card { padding: 16px 20px; }
+.live-card p { margin: 0; font-size: 14px; }
+.live-card p + p { margin-top: 4px; color: var(--u-muted); }
+.testing-hint { margin: 0; color: var(--u-muted); font-size: 13px; line-height: 1.6; }
+.testing-hint a { color: var(--u-brand); }

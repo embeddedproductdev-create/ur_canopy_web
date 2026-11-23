@@ -1,0 +1,29 @@
+<section class="testing-page">
+  <div class="summary-card">
+    <p class="health-summary" role="status">{{ summary() }}</p>
+    <button class="refresh" type="button" [disabled]="checking()" (click)="refresh()">
+      <i class="fa-solid fa-rotate" aria-hidden="true"></i> Refresh
+    </button>
+  </div>
+
+  <div class="table-card">
+    <ul class="health-list">
+      @for (row of rows(); track row.name) {
+        <li class="health-row" [class.good]="row.good" [class.bad]="!row.good">
+          <span class="health-name">{{ row.name }}</span>
+          <span class="health-state">{{ row.state }}</span>
+        </li>
+      }
+    </ul>
+  </div>
+
+  <div class="live-card">
+    <p class="testing-meters">{{ meters() }}</p>
+    <p class="testing-seen">{{ newestPacket() }}</p>
+  </div>
+
+  <p class="testing-hint">
+    To send test packets, use Node-RED at <a href="http://localhost:1880" target="_blank" rel="noopener">localhost:1880</a>
+    (tabs "Doc sample tests" and "Gateway responder"). Step-by-step checks are in docs/testing-guide.md.
+  </p>
+</section>

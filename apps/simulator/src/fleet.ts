@@ -3,15 +3,38 @@ import {
   type Db,
   type Document,
 } from "mongodb";
-import type { MeterIdentity, RegisterDefinition } from "@energy/contracts";
+import {
+  normalizeRegisterDataType,
+  type MeterIdentity,
+  type RegisterDefinition,
+} from "@energy/contracts";
 import { config, isSiteType, type SiteType } from "./config.js";
 
 export interface SimulatorMeter extends MeterIdentity {
+  SlaveAddr: number;
   meterId: string;
   tenantId: string;
   siteId: string;
   siteType: SiteType;
+  ElementAddr: number;
+  NodeType: 1;
+  readingPacketId: 152 | 153;
+  label?: string;
   registerTemplate: RegisterDefinition[];
+}
+
+/** An AC unit streaming state. `acId` follows the API's rule: ac-<gateway>-<node>-<slave>. */
+export interface SimulatorAcUnit {
+  acId: string;
+  tenantId: string;
+  siteId: string;
+  siteType: SiteType;
+  name: string;
+  GwySerNo: string;
+  NodeSerNo: string;
+  SlaveAddr: number;
+  setTemperature: number;
+  location: { label: string; lat: number; lng: number };
 }
 
 export interface SimulatorFleet {
@@ -19,6 +42,35 @@ export interface SimulatorFleet {
   sites: Document[];
   gateways: Document[];
   meters: SimulatorMeter[];
+  acUnits: SimulatorAcUnit[];
+}
+
+function createAcUnits(): SimulatorAcUnit[] {
+  const siteById = new Map(config.sites.map((site) => [site.siteId, site]));
+  return config.acUnits.map((entry) => {
+    const gateway = config.gateways.find((candidate) => candidate.GwySerNo === entry.GwySerNo);
+    if (!gateway) throw new Error(`Fleet seed has no gateway ${entry.GwySerNo} for AC unit "${entry.name}"`);
+    const site = siteById.get(gateway.siteId);
+    if (!site || !isSiteType(site.siteType)) {
+      throw new Error(`Fleet seed has no usable site for AC unit "${entry.name}"`);
+    }
+    return {
+      acId: `ac-${entry.GwySerNo}-${entry.NodeSerNo}-${entry.SlaveAddr}`,
+      tenantId: gateway.tenantId,
+      siteId: gateway.siteId,
+      siteType: site.siteType,
+      name: entry.name,
+      GwySerNo: entry.GwySerNo,
+      NodeSerNo: entry.NodeSerNo,
+      SlaveAddr: entry.SlaveAddr,
+      setTemperature: entry.setTemperature,
+      location: { ...entry.location },
+    };
+  });
+}
+
+function isReadingPacketId(value: number): value is 152 | 153 {
+  return value === 152 || value === 153;
 }
 
 export function createFleet(meterCount: number): SimulatorFleet {
@@ -55,9 +107,27 @@ export function createFleet(meterCount: number): SimulatorFleet {
         config.nodeDefaults.nodeSerialDigits,
         "0",
       )}`;
+    const readingPacketId = seedNode?.readingPacketId ?? 152;
+    if (!isReadingPacketId(readingPacketId)) {
+      throw new Error(
+        `Unsupported reading packet ID "${readingPacketId}" for node ${nodeNumber}`,
+      );
+    }
     const meterId =
       seedNode?.meterId ??
       `${config.nodeDefaults.meterIdPrefix}${meterNumber}`;
+    const registerTemplate = config.meterDefaults.registerTemplate.map((entry) => {
+      const DataType = normalizeRegisterDataType(entry.DataType);
+      if (DataType === null) {
+        throw new Error(`Unsupported register DataType "${entry.DataType}"`);
+      }
+      return {
+        ParamIdx: entry.ParamIdx,
+        Available: entry.Available === 0 ? 0 : 1,
+        ModbusAddr: entry.ModbusAddr,
+        DataType,
+      };
+    });
     return {
       meterId,
       tenantId: gateway.tenantId,
@@ -65,12 +135,14 @@ export function createFleet(meterCount: number): SimulatorFleet {
       siteType: site.siteType,
       GwySerNo: gateway.GwySerNo,
       NodeSerNo: nodeNumber,
+      ElementAddr: seedNode?.ElementAddr ?? index + 5,
+      NodeType: 1 as const,
+      readingPacketId,
+      label: `${config.meterDefaults.labelPrefix} ${meterId.slice(-5)}`.slice(0, 19),
       SlaveAddr:
         seedNode?.SlaveAddr ??
         ((index % config.nodeDefaults.slaveAddressCycle) + 1),
-      registerTemplate: config.meterDefaults.registerTemplate.map((entry) => ({
-        ...entry,
-      })),
+      registerTemplate,
     };
   });
 
@@ -79,6 +151,7 @@ export function createFleet(meterCount: number): SimulatorFleet {
     sites: config.sites.map((site) => ({ ...site })),
     gateways: config.gateways.map((gateway) => ({ ...gateway })),
     meters,
+    acUnits: createAcUnits(),
   };
 }
 
@@ -137,6 +210,16 @@ export async function ensureFleetInDatabase(
       createdAt: now,
       updatedAt: now,
     }));
+    // Remove catalog rows that clash with the configured numbering (for example the old
+    // 1-based ParamIdx rows) so the upserts below do not hit the unique key/ParamIdx indexes.
+    await database.collection("parameter_catalog").deleteMany({
+      tenantId: site.tenantId,
+      siteId: site.siteId,
+      $or: config.parameters.flatMap((parameter) => [
+        { key: parameter.key, ParamIdx: { $ne: parameter.ParamIdx } },
+        { ParamIdx: parameter.ParamIdx, key: { $ne: parameter.key } },
+      ]),
+    });
     for (const parameter of parameters) {
       await upsert(
         database,
@@ -172,6 +255,28 @@ export async function ensureFleetInDatabase(
   for (const meter of fleet.meters) {
     await upsert(
       database,
+      "nodes",
+      {
+        tenantId: meter.tenantId,
+        GwySerNo: meter.GwySerNo,
+        NodeSerNo: meter.NodeSerNo,
+      },
+      {
+        tenantId: meter.tenantId,
+        siteId: meter.siteId,
+        GwySerNo: meter.GwySerNo,
+        NodeSerNo: meter.NodeSerNo,
+        ElementAddr: meter.ElementAddr,
+        NodeType: meter.NodeType,
+        provisioned: true,
+        provisionedAt: now,
+      },
+    );
+  }
+
+  for (const meter of fleet.meters) {
+    await upsert(
+      database,
       "energy_meters",
       {
         tenantId: meter.tenantId,
@@ -183,11 +288,38 @@ export async function ensureFleetInDatabase(
       {
         ...meter,
         brandKey: config.meterDefaults.brandKey,
-        label: `${config.meterDefaults.labelPrefix} ${meter.meterId}`,
+        label: meter.label,
         enabled: true,
         createdAt: now,
         updatedAt: now,
       },
+    );
+  }
+
+  // AC units are only created, never rewritten: a rename, a removal or a state ingest recorded
+  // must survive a simulator restart.
+  for (const unit of fleet.acUnits) {
+    await database.collection("ac_units").updateOne(
+      {
+        tenantId: unit.tenantId,
+        GwySerNo: unit.GwySerNo,
+        NodeSerNo: unit.NodeSerNo,
+        SlaveAddr: unit.SlaveAddr,
+      },
+      {
+        $setOnInsert: {
+          acId: unit.acId,
+          siteId: unit.siteId,
+          name: unit.name,
+          location: unit.location,
+          enabled: true,
+          state: null,
+          lastSeenAt: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      { upsert: true },
     );
   }
 }

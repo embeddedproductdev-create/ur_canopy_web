@@ -64,18 +64,84 @@ export interface DashboardData {
 
 export interface LocationSummary {
   readonly id: string;
+  /** Site name. */
   readonly name: string;
-  readonly team: string;
-  readonly totalAcs: number;
+  readonly city: string;
+  readonly state: string;
+  readonly meters: { readonly total: number; readonly online: number; readonly offline: number };
+  readonly todayKwh: number;
+  readonly openAlerts: number;
+  /** Newest packet from any active meter at the site (ISO time), or null when none has reported. */
+  readonly lastSeenAt: string | null;
+  readonly acs: { readonly total: number; readonly online: number };
+}
+
+/** AC units in scope. online = heard from recently; on = online and switched on. */
+export interface AcSummary {
+  readonly total: number;
+  readonly on: number;
+  readonly online: number;
+  readonly offline: number;
+}
+
+export interface AcLocation {
+  readonly label: string;
+  readonly lat: number | null;
+  readonly lng: number | null;
+}
+
+/** Last state an AC unit reported. A value the API could not read is null. */
+export interface AcState {
+  readonly power: string | null;
+  readonly mode: string | null;
+  readonly setTemperature: number | null;
+  readonly roomTemperature: number | null;
+  readonly fanSpeed: string | null;
+  readonly ambientTemperature: number | null;
+}
+
+export interface AcUnit {
+  readonly id: string;
+  readonly name: string;
+  readonly siteId: string;
+  readonly siteName: string;
+  readonly gatewaySerial: string;
+  readonly nodeSerial: string;
+  readonly slaveAddress: number;
+  readonly location: AcLocation;
+  readonly online: boolean;
+  readonly lastSeenAt: string | null;
+  readonly state: AcState | null;
+}
+
+/** What an administrator enters. Only name and location can change after registration. */
+export interface AcUnitInput {
+  readonly name: string;
+  readonly siteId: string;
+  readonly gatewaySerial: string;
+  readonly nodeSerial: string;
+  readonly slaveAddress: number;
+  readonly location: AcLocation;
 }
 
 export interface DashboardOverview {
   readonly sites: number;
-  readonly acs: number;
+  readonly meters: number;
+  readonly acs: AcSummary;
   readonly severe: number;
   readonly moderate: number;
   readonly low: number;
+  /** Newest packet from any active meter in scope (ISO time), or null. */
+  readonly lastSeenAt: string | null;
   readonly locations: readonly LocationSummary[];
+}
+
+/** What GET /health reports. "unreachable" means the API itself did not answer. */
+export interface SystemHealth {
+  readonly status: "ok" | "degraded" | "unreachable";
+  readonly mongo: "up" | "down" | "unknown";
+  readonly mqtt: "connected" | "disconnected" | "unknown";
+  readonly time: string;
 }
 
 export type TrendPeriod = "1d" | "1w" | "1m" | "3m" | "6m" | "1y";
@@ -85,7 +151,8 @@ export interface AnalyticsFilters {
   readonly endDate: string;
   readonly state: string;
   readonly city: string;
-  readonly store: string;
+  /** Site id; "" means all sites that match state and city. */
+  readonly siteId: string;
 }
 
 export interface RankedRow {
@@ -108,8 +175,10 @@ export interface ComparisonSeries {
 export interface SummaryRow {
   readonly location: string;
   readonly consumptionKwh: number;
-  readonly efficiencyPct: number;
+  readonly efficiencyPct: number | null;
 }
+
+type PeriodSeries<T> = Readonly<Record<TrendPeriod, T>>;
 
 export interface SustainabilityRow {
   readonly label: string;
@@ -117,12 +186,17 @@ export interface SustainabilityRow {
   readonly savedInr: number;
 }
 
+/**
+ * Analytics report. Sections are `null` when no data source exists for them yet
+ * (savings, CO2, temperatures, weather, running hours, filter cleaning); the UI says so
+ * instead of showing numbers.
+ */
 export interface AnalyticsData {
   readonly totals: {
     readonly consumptionKwh: number;
-    readonly energySavedKwh: number;
-    readonly moneySavedInr: number;
-    readonly co2KgMitigated: number;
+    readonly energySavedKwh: number | null;
+    readonly moneySavedInr: number | null;
+    readonly co2KgMitigated: number | null;
   };
   readonly months: readonly string[];
   readonly monthly: {
@@ -143,26 +217,26 @@ export interface AnalyticsData {
     readonly kwh: readonly number[];
     readonly inrTotal: number;
     readonly kwhTotal: number;
-  };
-  readonly co2: { readonly values: readonly number[]; readonly totalMt: number };
+  } | null;
+  readonly co2: { readonly values: readonly number[]; readonly totalMt: number } | null;
   readonly temperature: {
     readonly labels: readonly string[];
     readonly set: readonly number[];
     readonly room: readonly number[];
-  };
-  readonly efficacyRatioPct: number;
+  } | null;
+  readonly efficacyRatioPct: number | null;
   readonly siteBreakdown: readonly { readonly name: string; readonly value: number }[];
   readonly assetHealth: {
     readonly highEnergySites: readonly RankedRow[];
-    readonly highUtilization: readonly RankedRow[];
-    readonly filterCleaned: readonly RankedRow[];
-    readonly filterStatus: { readonly onTime: number; readonly delayed: number; readonly missed: number };
+    readonly highUtilization: readonly RankedRow[] | null;
+    readonly filterCleaned: readonly RankedRow[] | null;
+    readonly filterStatus: { readonly onTime: number; readonly delayed: number; readonly missed: number } | null;
   };
-  readonly roomVsOutside: Readonly<Record<TrendPeriod, TrendSeries>>;
-  readonly kwhWeather: Readonly<Record<TrendPeriod, TrendSeries>>;
-  readonly comparison: Readonly<Record<TrendPeriod, ComparisonSeries>>;
+  readonly roomVsOutside: PeriodSeries<TrendSeries> | null;
+  readonly kwhWeather: PeriodSeries<TrendSeries> | null;
+  readonly comparison: PeriodSeries<ComparisonSeries> | null;
   readonly consumptionSummary: readonly SummaryRow[];
-  readonly sustainability: readonly SustainabilityRow[];
+  readonly sustainability: readonly SustainabilityRow[] | null;
 }
 
 export type AlertSeverity = "critical" | "warning" | "info";
@@ -182,10 +256,15 @@ export interface EnergyAlert {
   readonly createdAt: string;
 }
 
+export interface AlertNotificationFeed {
+  readonly count: number;
+  readonly items: readonly EnergyAlert[];
+}
+
 export type MeterStatus = "online" | "offline" | "maintenance";
 export type MeterCommandAction = "ADD" | "UPDATE" | "REMOVE";
 export type MeterCommandStatus = "pending" | "success" | "error" | "timeout";
-export type RegisterDataType = "UINT16" | "INT16" | "UINT32" | "INT32" | "FLOAT32";
+export type RegisterDataType = "FLOAT" | "LONG_INVERSE" | "UINT16" | "UINT32";
 
 export interface MeterRegister {
   readonly ParamIdx: number;

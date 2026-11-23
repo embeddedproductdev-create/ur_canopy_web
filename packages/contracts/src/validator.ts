@@ -8,6 +8,9 @@ const ajv = new Ajv({ allErrors: true, strict: false });
 const validatePacketSchema: ValidateFunction = ajv.compile(packetSchema);
 
 const knownHandlerNames: readonly PacketHandlerName[] = [
+  "nodeProvision",
+  "nodeHeartbeat",
+  "publishPeriodConfigAck",
   "energyMeterCommand",
   "energyMeterCommandAck",
   "energyMeterReadings",
@@ -43,11 +46,53 @@ export interface PacketValidation {
   errors: readonly ErrorObject[];
 }
 
+function protocolConstraintErrors(input: unknown): ErrorObject[] {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return [];
+  const packet = input as Record<string, unknown>;
+  const errors: ErrorObject[] = [];
+  const addError = (instancePath: string, message: string): void => {
+    errors.push({
+      instancePath,
+      schemaPath: "",
+      keyword: "protocolConstraint",
+      params: {},
+      message,
+    });
+  };
+
+  if (packet.JsonPacketID === 151 && Array.isArray(packet.RegisterMap)) {
+    if (packet.RegCount !== packet.RegisterMap.length) {
+      addError("/RegCount", "must equal the RegisterMap length");
+    }
+    const indices = packet.RegisterMap
+      .filter(
+        (register): register is Record<string, unknown> =>
+          typeof register === "object" && register !== null && !Array.isArray(register),
+      )
+      .map((register) => register.ParamIdx);
+    if (new Set(indices).size !== indices.length) {
+      addError("/RegisterMap", "must not contain duplicate ParamIdx values");
+    }
+  }
+
+  if (
+    (packet.JsonPacketID === 152 || packet.JsonPacketID === 153) &&
+    Array.isArray(packet.Readings) &&
+    packet.ReadingCount !== packet.Readings.length
+  ) {
+    addError("/ReadingCount", "must equal the Readings length");
+  }
+
+  return errors;
+}
+
 export function validatePacket(input: unknown): PacketValidation {
   const valid = validatePacketSchema(input);
   if (!valid) {
     return { valid: false, errors: validatePacketSchema.errors ?? [] };
   }
+  const errors = protocolConstraintErrors(input);
+  if (errors.length > 0) return { valid: false, errors };
 
   return {
     valid: true,
@@ -57,5 +102,5 @@ export function validatePacket(input: unknown): PacketValidation {
 }
 
 export function isDevicePacket(input: unknown): input is DevicePacket {
-  return validatePacketSchema(input);
+  return validatePacket(input).valid;
 }

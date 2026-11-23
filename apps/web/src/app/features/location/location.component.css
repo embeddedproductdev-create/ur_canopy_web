@@ -1,0 +1,12 @@
+:host { display: block; }
+.table-card { overflow-x: auto; border: 1px solid var(--u-line); border-radius: 16px; background: var(--u-card); }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { padding: 14px 18px; text-align: left; white-space: nowrap; }
+thead th { border-bottom: 1px solid var(--u-line); color: var(--u-muted); font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; }
+tbody tr + tr > * { border-top: 1px solid #f0f2f4; }
+tbody th { font-weight: 600; }
+.cell-meters.has-offline { color: #b04a1c; }
+.cell-seen { color: var(--u-muted); }
+.location-empty { padding: 40px 0; color: var(--u-muted); text-align: center; }
+.page-state { display: flex; min-height: 300px; align-items: center; justify-content: center; gap: 10px; color: var(--u-muted); font-size: 14px; }
+.error-state button { border: 1px solid var(--u-ink); border-radius: 10px; background: transparent; padding: 6px 12px; font-size: 13px; cursor: pointer; }

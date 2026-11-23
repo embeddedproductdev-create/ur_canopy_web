@@ -1,0 +1,121 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { resolveMqttUrl, validatePacket } from "@energy/contracts";
+import { describe, expect, it } from "vitest";
+
+// Checks the Node-RED flow shipped in infra/node-red/flows.json: local broker only, every
+// sample packet passes the contract validator, and the gateway responder answers per mode.
+type FlowNode = Record<string, unknown> & { id: string; type: string; z?: string; name?: string };
+
+const repoFile = (path: string) =>
+  readFileSync(fileURLToPath(new URL(`../../../${path}`, import.meta.url)), "utf8");
+const flows = JSON.parse(repoFile("infra/node-red/flows.json")) as FlowNode[];
+const fleet = JSON.parse(repoFile("apps/simulator/config/fleet.json")) as {
+  nodes: Array<{ GwySerNo: string; NodeSerNo: string; ElementAddr: number; SlaveAddr: number }>;
+};
+
+const tab = (label: string) => flows.find((node) => node.type === "tab" && node.label === label);
+const onTab = (label: string) => flows.filter((node) => node.z === tab(label)?.id);
+
+function runFunction(name: string, msg: unknown, flowContext = new Map<string, unknown>()) {
+  const node = flows.find((candidate) => candidate.type === "function" && candidate.name === name);
+  if (!node) throw new Error(`No function node named ${name}`);
+  const flow = { get: (key: string) => flowContext.get(key), set: (key: string, value: unknown) => flowContext.set(key, value) };
+  const stub = { status: () => undefined, warn: () => undefined };
+  return new Function("msg", "flow", "node", String(node.func))(msg, flow, stub) as
+    | { topic: string; payload: Record<string, unknown> }
+    | null;
+}
+
+describe("Node-RED monitor and test flow", () => {
+  it("connects only to the local broker", () => {
+    const brokers = flows.filter((node) => node.type === "mqtt-broker");
+    expect(brokers.length).toBeGreaterThan(0);
+    for (const broker of brokers) {
+      expect(() => resolveMqttUrl({ MQTT_URL: `mqtt://${String(broker.broker)}:${String(broker.port)}` })).not.toThrow();
+    }
+  });
+
+  it("monitors every gateway's message and command topics", () => {
+    const topics = onTab("Monitor").filter((node) => node.type === "mqtt in").map((node) => node.topic);
+    expect(topics).toEqual(expect.arrayContaining(["+/message", "+/command"]));
+  });
+
+  it("only publishes doc sample packets that pass the contract validator for seeded devices", () => {
+    const injects = onTab("Doc sample tests").filter((node) => node.type === "inject" && node.payloadType === "json");
+    expect(injects.length).toBeGreaterThanOrEqual(3);
+    for (const inject of injects) {
+      const packet = JSON.parse(String(inject.payload)) as Record<string, unknown>;
+      const result = validatePacket(packet);
+      expect(result.errors, String(inject.name)).toEqual([]);
+      expect(inject.topic).toBe(`${String(packet.GwySerNo)}/message`);
+      expect(
+        fleet.nodes.some(
+          (node) =>
+            node.GwySerNo === packet.GwySerNo &&
+            node.NodeSerNo === packet.NodeSerNo &&
+            node.ElementAddr === packet.ElementAddr,
+        ),
+        String(inject.name),
+      ).toBe(true);
+    }
+  });
+
+  it("includes the RS485 v2 readings sample with the doc's raw values", () => {
+    const readings = onTab("Doc sample tests")
+      .filter((node) => node.type === "inject" && node.payloadType === "json")
+      .map((node) => JSON.parse(String(node.payload)) as { JsonPacketID: number; Readings?: Array<{ Raw: number }> })
+      .find((packet) => packet.JsonPacketID === 152 && (packet.Readings?.length ?? 0) > 0);
+    expect(readings?.Readings?.map((reading) => reading.Raw)).toEqual([1150631936, 1095037018, 1060320051]);
+  });
+
+  describe("gateway responder", () => {
+    const command = {
+      JsonPacketID: 151,
+      MsgSeqNo: 42,
+      GwySerNo: "GWY00013",
+      NodeSerNo: "NODE00001",
+      ElementAddr: 5,
+      NodeType: 1,
+      Action: 0,
+      SlaveAddr: 9,
+      Label: "New meter",
+      RegCount: 1,
+      RegisterMap: [{ ParamIdx: 0, Available: 1, ModbusAddr: 0, DataType: 0 }],
+    };
+    const replyFor = (mode: string | undefined, payload: unknown = command) =>
+      runFunction("respond as gateway", { topic: "GWY00013/command", payload }, new Map(mode ? [["ackMode", mode]] : []));
+
+    it.each([
+      [undefined, 160, 0, undefined],
+      ["success", 160, 0, undefined],
+      ["node-error", 160, 36, undefined],
+      ["gateway-error", 151, 3, "GATEWAY"],
+      ["timeout", 151, -1, "GATEWAY"],
+    ])("mode %s answers a 151 command with packet %i code %i", (mode, packetId, code, source) => {
+      const reply = replyFor(mode);
+      expect(reply?.topic).toBe("GWY00013/message");
+      expect(reply?.payload).toMatchObject({ JsonPacketID: packetId, MsgSeqNo: 42, ErrorCode: code });
+      expect(reply?.payload.ErrorSource).toBe(source);
+      expect(validatePacket(reply?.payload).errors).toEqual([]);
+    });
+
+    it("stays silent in off mode", () => {
+      expect(replyFor("off")).toBeNull();
+    });
+
+    it("acknowledges a 107 publish-period command", () => {
+      const reply = replyFor("success", {
+        JsonPacketID: 107,
+        MsgSeqNo: 7,
+        GwySerNo: "GWY00013",
+        NodeSerNo: "NODE00001",
+        ElementAddr: 5,
+        NodeType: 1,
+        PublishPeriodSec: 120,
+      });
+      expect(reply?.payload).toMatchObject({ JsonPacketID: 107, MsgSeqNo: 7, PublishPeriodSec: 120, ErrorCode: 0 });
+      expect(validatePacket(reply?.payload).errors).toEqual([]);
+    });
+  });
+});

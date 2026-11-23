@@ -11,6 +11,7 @@ const collections = {
   parameter_catalog: "updatedAt",
   meter_commands: "createdAt",
   readings_energy: "receivedAt",
+  ac_units: "updatedAt",
   ac_state_events: "receivedAt",
   rollups_hourly: "periodStart",
   rollups_daily: "periodStart",
@@ -79,9 +80,18 @@ database.parameter_catalog.createIndex(
   { tenantId: 1, siteId: 1, ParamIdx: 1 },
   { unique: true, name: "parameter_scope_index" }
 );
+// Raw packets are the audit log and are kept forever. Earlier setups created a 7-day TTL
+// index; drop it so existing databases stop expiring packets.
+if (
+  database.raw_packets
+    .getIndexes()
+    .some((index) => index.name === "raw_packets_ttl_7d")
+) {
+  database.raw_packets.dropIndex("raw_packets_ttl_7d");
+}
 database.raw_packets.createIndex(
   { receivedAt: 1 },
-  { expireAfterSeconds: 604800, name: "raw_packets_ttl_7d" }
+  { name: "raw_packets_received_at" }
 );
 database.packet_dedup.createIndex(
   {
@@ -124,6 +134,14 @@ database.meter_commands.createIndex(
 database.readings_energy.createIndex(
   { tenantId: 1, siteId: 1, meterId: 1, receivedAt: -1 },
   { name: "meter_readings_time" }
+);
+database.ac_units.createIndex(
+  { tenantId: 1, GwySerNo: 1, NodeSerNo: 1, SlaveAddr: 1 },
+  { unique: true, name: "ac_unit_device_identity" }
+);
+database.ac_units.createIndex(
+  { tenantId: 1, acId: 1 },
+  { unique: true, name: "ac_unit_id" }
 );
 database.ac_state_events.createIndex(
   { tenantId: 1, siteId: 1, deviceId: 1, receivedAt: -1 },

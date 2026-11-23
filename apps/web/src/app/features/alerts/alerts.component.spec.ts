@@ -1,4 +1,5 @@
 import { TestBed } from "@angular/core/testing";
+import { ActivatedRoute, convertToParamMap } from "@angular/router";
 import { provideAnimations } from "@angular/platform-browser/animations";
 import { of } from "rxjs";
 import { ToastrService } from "ngx-toastr";
@@ -28,12 +29,16 @@ function buildAlert(index: number, overrides: Partial<EnergyAlert> = {}): Energy
 describe("AlertsComponent", () => {
   const toastr = jasmine.createSpyObj<ToastrService>("ToastrService", ["info", "success", "error"]);
 
-  function render(alerts: readonly EnergyAlert[]) {
+  function render(alerts: readonly EnergyAlert[], alertId?: string) {
     const port = { getAlerts: () => of(alerts) } as unknown as EnergyDataPort;
     TestBed.configureTestingModule({
       imports: [AlertsComponent],
       providers: [
         provideAnimations(),
+        {
+          provide: ActivatedRoute,
+          useValue: { queryParamMap: of(convertToParamMap(alertId === undefined ? {} : { alertId })) }
+        },
         { provide: ENERGY_DATA, useValue: port },
         { provide: ToastrService, useValue: toastr }
       ]
@@ -81,11 +86,11 @@ describe("AlertsComponent", () => {
     expect(chips[1]?.classList).toContain("state-off");
   });
 
-  it("pages four alerts at a time with Previous disabled on the first page", () => {
-    const alerts = Array.from({ length: 10 }, (_, index) => buildAlert(index + 1));
+  it("pages five alerts at a time with Previous disabled on the first page", () => {
+    const alerts = Array.from({ length: 11 }, (_, index) => buildAlert(index + 1));
     const fixture = render(alerts);
     const root: HTMLElement = fixture.nativeElement;
-    expect(root.querySelectorAll("tbody tr").length).toBe(4);
+    expect(root.querySelectorAll("tbody tr").length).toBe(5);
     const previous = root.querySelector<HTMLButtonElement>("button[aria-label='Previous page']");
     expect(previous?.disabled).toBeTrue();
     const numbers = Array.from(root.querySelectorAll(".pager-page")).map((item) => item.textContent?.trim());
@@ -103,7 +108,16 @@ describe("AlertsComponent", () => {
     const items = Array.from(
       (fixture.nativeElement as HTMLElement).querySelectorAll(".pager-page, .pager-gap")
     ).map((item) => item.textContent?.trim());
-    expect(items).toEqual(["1", "2", "3", "4", "5", "…", "31"]);
+    expect(items).toEqual(["1", "2", "3", "4", "5", "…", "25"]);
+  });
+
+  it("opens the page containing an alertId deep link and highlights that row", () => {
+    const alerts = Array.from({ length: 10 }, (_, index) => buildAlert(index + 1));
+    const target = alerts[8]!;
+    const fixture = render(alerts, target.id);
+    const root: HTMLElement = fixture.nativeElement;
+    expect(fixture.componentInstance.pageIndex()).toBe(1);
+    expect(root.querySelector("tbody tr.alert-highlight")?.getAttribute("data-alert-id")).toBe(target.id);
   });
 
   it("keeps the Export All button and reports when there is nothing to export", async () => {

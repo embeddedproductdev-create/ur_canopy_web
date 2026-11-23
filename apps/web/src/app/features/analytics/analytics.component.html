@@ -1,10 +1,10 @@
 <section class="analytics-page">
   <form class="filter-row" (submit)="$event.preventDefault(); submit()">
     <label>Start date
-      <input type="date" name="startDate" [value]="filters().startDate" (change)="setFilter('startDate', $any($event.target).value)" />
+      <input type="date" name="startDate" [value]="filters().startDate" [max]="filters().endDate" (change)="setFilter('startDate', $any($event.target).value)" />
     </label>
     <label>End date
-      <input type="date" name="endDate" [value]="filters().endDate" (change)="setFilter('endDate', $any($event.target).value)" />
+      <input type="date" name="endDate" [value]="filters().endDate" [min]="filters().startDate" (change)="setFilter('endDate', $any($event.target).value)" />
     </label>
     <label>State
       <select name="state" (change)="setFilter('state', $any($event.target).value)">
@@ -19,12 +19,13 @@
       </select>
     </label>
     <label>Store
-      <select name="store" (change)="setFilter('store', $any($event.target).value)">
-        <option value="" [selected]="filters().store === ''">All</option>
-        @for (store of stores(); track store) { <option [value]="store" [selected]="filters().store === store">{{ store }}</option> }
+      <select name="siteId" (change)="setFilter('siteId', $any($event.target).value)">
+        <option value="" [selected]="filters().siteId === ''">All</option>
+        @for (store of stores(); track store.id) { <option [value]="store.id" [selected]="filters().siteId === store.id">{{ store.name }}</option> }
       </select>
     </label>
-    <button type="submit" class="submit-button">Submit</button>
+    <button type="submit" class="submit-button" [disabled]="dateError() !== ''">Submit</button>
+    @if (dateError()) { <p class="filter-error" role="alert">{{ dateError() }}</p> }
   </form>
 
   @if (loading()) {
@@ -91,35 +92,55 @@
         <article class="report-card">
           <header class="card-head">
             <h2>Energy Saved</h2>
-            <span class="unit-toggle" role="group" aria-label="Energy saved unit">
-              <button type="button" [attr.aria-pressed]="savedUnit() === 'inr'" (click)="setSavedUnit('inr')">INR</button>
-              <button type="button" [attr.aria-pressed]="savedUnit() === 'kwh'" (click)="setSavedUnit('kwh')">KWH</button>
-            </span>
+            @if (report.energySaved) {
+              <span class="unit-toggle" role="group" aria-label="Energy saved unit">
+                <button type="button" [attr.aria-pressed]="savedUnit() === 'inr'" (click)="setSavedUnit('inr')">INR</button>
+                <button type="button" [attr.aria-pressed]="savedUnit() === 'kwh'" (click)="setSavedUnit('kwh')">KWH</button>
+              </span>
+            }
           </header>
-          <p class="side-total"><strong class="saved-total green">{{ savedTotal() }}</strong><small>Saved this year</small></p>
-          <app-apex-view [options]="savedOptions()" />
+          @if (report.energySaved) {
+            <p class="side-total"><strong class="saved-total green">{{ savedTotal() }}</strong><small>Saved this year</small></p>
+            <app-apex-view [options]="savedOptions()" />
+          } @else {
+            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs an approved baseline and tariff.' }" />
+          }
         </article>
 
         <article class="report-card">
           <header class="card-head">
             <h2>CO2 Mitigated</h2>
-            <p class="side-total"><strong class="green">{{ formatNumber(report.co2.totalMt) }} mt CO2e</strong><small>Saved this year</small></p>
+            @if (report.co2; as co2) {
+              <p class="side-total"><strong class="green">{{ formatNumber(co2.totalMt) }} mt CO2e</strong><small>Saved this year</small></p>
+            }
           </header>
-          <app-apex-view [options]="co2Options()" />
+          @if (report.co2) {
+            <app-apex-view [options]="co2Options()" />
+          } @else {
+            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs an approved baseline and emission factor.' }" />
+          }
         </article>
 
         <article class="report-card">
           <h2>Average Set Temperature &amp; Room Temperature</h2>
-          <app-apex-view [options]="temperatureOptions()" />
-          <p class="axis-note"><span>KWH</span><span>This Month</span></p>
+          @if (report.temperature) {
+            <app-apex-view [options]="temperatureOptions()" />
+            <p class="axis-note"><span>KWH</span><span>This Month</span></p>
+          } @else {
+            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs AC state data from the AC nodes.' }" />
+          }
         </article>
 
         <article class="report-card">
           <h2>Energy Efficacy Ratio</h2>
-          <div class="gauge-wrap">
-            <app-apex-view [options]="gaugeChart()" />
-            <strong class="gauge-value">{{ report.efficacyRatioPct }}%</strong>
-          </div>
+          @if (report.efficacyRatioPct !== null) {
+            <div class="gauge-wrap">
+              <app-apex-view [options]="gaugeChart()" />
+              <strong class="gauge-value">{{ report.efficacyRatioPct }}%</strong>
+            </div>
+          } @else {
+            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs an approved efficacy formula.' }" />
+          }
         </article>
       </div>
     </div>
@@ -140,72 +161,94 @@
         </section>
         <section class="asset-panel rank-list-utilization">
           <h3 class="rank-head head-blue">High Utilization Asset (Running Hours)</h3>
-          <ol>
-            @for (row of rows('utilization'); track $index) {
-              <li class="rank-row"><span class="rank-index">{{ $index + 1 }}</span><span class="rank-name">{{ row.name }}</span><span [class]="'rank-value tint-' + ($index % 4)">{{ row.value }}</span></li>
+          @if (report.assetHealth.highUtilization) {
+            <ol>
+              @for (row of rows('utilization'); track $index) {
+                <li class="rank-row"><span class="rank-index">{{ $index + 1 }}</span><span class="rank-name">{{ row.name }}</span><span [class]="'rank-value tint-' + ($index % 4)">{{ row.value }}</span></li>
+              }
+            </ol>
+            @if (hasMore('utilization')) {
+              <button type="button" class="show-more" (click)="toggleRows('utilization')">{{ expanded().utilization ? "Show Less" : "Show More" }}</button>
             }
-          </ol>
-          @if (hasMore('utilization')) {
-            <button type="button" class="show-more" (click)="toggleRows('utilization')">{{ expanded().utilization ? "Show Less" : "Show More" }}</button>
+          } @else {
+            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs running-hour registers configured on the meters.' }" />
           }
         </section>
       </div>
       <section class="asset-panel filter-panel">
         <div class="filter-list rank-list-filters">
           <h3 class="rank-head head-sky">Longest Filter Cleaned AC's</h3>
-          <ol>
-            @for (row of rows('filters'); track $index) {
-              <li class="rank-row"><span class="rank-index">{{ $index + 1 }}</span><span class="rank-name">{{ row.name }}</span><span class="rank-value tint-0">{{ row.value }}</span></li>
+          @if (report.assetHealth.filterCleaned) {
+            <ol>
+              @for (row of rows('filters'); track $index) {
+                <li class="rank-row"><span class="rank-index">{{ $index + 1 }}</span><span class="rank-name">{{ row.name }}</span><span class="rank-value tint-0">{{ row.value }}</span></li>
+              }
+            </ol>
+            @if (hasMore('filters')) {
+              <button type="button" class="show-more" (click)="toggleRows('filters')">{{ expanded().filters ? "Show Less" : "Show More" }}</button>
             }
-          </ol>
-          @if (hasMore('filters')) {
-            <button type="button" class="show-more" (click)="toggleRows('filters')">{{ expanded().filters ? "Show Less" : "Show More" }}</button>
+          } @else {
+            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs filter-cleaning records for the ACs.' }" />
           }
         </div>
-        <ul class="donut-legend" aria-label="Filter cleaning status">
-          <li><span class="swatch sw-sky"></span>On-Time <strong>{{ report.assetHealth.filterStatus.onTime }}%</strong></li>
-          <li><span class="swatch sw-amber"></span>Delayed <strong>{{ report.assetHealth.filterStatus.delayed }}%</strong></li>
-          <li><span class="swatch sw-blue"></span>Missed <strong>{{ report.assetHealth.filterStatus.missed }}%</strong></li>
-        </ul>
-        <app-apex-view class="donut-chart" [options]="donutChart()" />
+        @if (report.assetHealth.filterStatus; as filterStatus) {
+          <ul class="donut-legend" aria-label="Filter cleaning status">
+            <li><span class="swatch sw-sky"></span>On-Time <strong>{{ filterStatus.onTime }}%</strong></li>
+            <li><span class="swatch sw-amber"></span>Delayed <strong>{{ filterStatus.delayed }}%</strong></li>
+            <li><span class="swatch sw-blue"></span>Missed <strong>{{ filterStatus.missed }}%</strong></li>
+          </ul>
+          <app-apex-view class="donut-chart" [options]="donutChart()" />
+        }
       </section>
     </article>
 
     <div class="grid-two">
       <article class="report-card trend-card">
         <h2>Room Temperature Versus Outside Temperature</h2>
-        <div class="pill-row" role="group" aria-label="Period">
-          @for (period of periods; track period.id) {
-            <button type="button" class="period-pill" [attr.aria-pressed]="roomPeriod() === period.id" (click)="roomPeriod.set(period.id)">{{ period.label }}</button>
-          }
-        </div>
-        <div class="location-row"><select disabled aria-label="Choose location" title="Per-location trends need live data"><option>Choose Location</option></select><button type="button" class="search-button" disabled>Search</button></div>
-        <app-apex-view [options]="roomOptions()" />
+        @if (report.roomVsOutside) {
+          <div class="pill-row" role="group" aria-label="Period">
+            @for (period of periods; track period.id) {
+              <button type="button" class="period-pill" [attr.aria-pressed]="roomPeriod() === period.id" (click)="roomPeriod.set(period.id)">{{ period.label }}</button>
+            }
+          </div>
+          <div class="location-row"><select disabled aria-label="Choose location" title="Per-location trends need live data"><option>Choose Location</option></select><button type="button" class="search-button" disabled>Search</button></div>
+          <app-apex-view [options]="roomOptions()" />
+        } @else {
+          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs room temperature from AC nodes and an outside-weather source.' }" />
+        }
       </article>
       <article class="report-card trend-card">
         <h2>KWH &amp; weather outside</h2>
-        <div class="pill-row" role="group" aria-label="Period">
-          @for (period of periods; track period.id) {
-            <button type="button" class="period-pill" [attr.aria-pressed]="weatherPeriod() === period.id" (click)="weatherPeriod.set(period.id)">{{ period.label }}</button>
-          }
-        </div>
-        <div class="location-row"><select disabled aria-label="Choose location" title="Per-location trends need live data"><option>Choose Location</option></select><button type="button" class="search-button" disabled>Search</button></div>
-        <app-apex-view [options]="weatherOptions()" />
+        @if (report.kwhWeather) {
+          <div class="pill-row" role="group" aria-label="Period">
+            @for (period of periods; track period.id) {
+              <button type="button" class="period-pill" [attr.aria-pressed]="weatherPeriod() === period.id" (click)="weatherPeriod.set(period.id)">{{ period.label }}</button>
+            }
+          </div>
+          <div class="location-row"><select disabled aria-label="Choose location" title="Per-location trends need live data"><option>Choose Location</option></select><button type="button" class="search-button" disabled>Search</button></div>
+          <app-apex-view [options]="weatherOptions()" />
+        } @else {
+          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs an outside-weather data source.' }" />
+        }
       </article>
     </div>
 
     <article class="report-card comparison-card">
       <h2>Comparison Graph / Trend</h2>
-      <div class="comparison-controls">
-        <span class="legend-dot"><i class="dot dot-blue"></i>Store 1</span>
-        <span class="legend-dot"><i class="dot dot-amber"></i>Store 2</span>
-        <div class="pill-row" role="group" aria-label="Period">
-          @for (period of periods; track period.id) {
-            <button type="button" class="period-pill" [attr.aria-pressed]="comparisonPeriod() === period.id" (click)="comparisonPeriod.set(period.id)">{{ period.label }}</button>
-          }
+      @if (report.comparison) {
+        <div class="comparison-controls">
+          <span class="legend-dot"><i class="dot dot-blue"></i>Store 1</span>
+          <span class="legend-dot"><i class="dot dot-amber"></i>Store 2</span>
+          <div class="pill-row" role="group" aria-label="Period">
+            @for (period of periods; track period.id) {
+              <button type="button" class="period-pill" [attr.aria-pressed]="comparisonPeriod() === period.id" (click)="comparisonPeriod.set(period.id)">{{ period.label }}</button>
+            }
+          </div>
         </div>
-      </div>
-      <app-apex-view [options]="comparisonOptions()" />
+        <app-apex-view [options]="comparisonOptions()" />
+      } @else {
+        <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Store-to-store comparison is not connected to live data yet.' }" />
+      }
     </article>
 
     <div class="grid-two">
@@ -215,21 +258,25 @@
           <thead><tr><th></th><th>Store Location</th><th>Energy Consumption(KWH)</th><th>Efficiency Rating(%)</th></tr></thead>
           <tbody>
             @for (row of report.consumptionSummary; track $index) {
-              <tr><td>{{ $index + 1 }}</td><td>{{ row.location }}</td><td>{{ formatNumber(row.consumptionKwh) }}</td><td><span class="rating">{{ row.efficiencyPct }}</span></td></tr>
+              <tr><td>{{ $index + 1 }}</td><td>{{ row.location }}</td><td>{{ formatNumber(row.consumptionKwh) }}</td><td><span class="rating">{{ formatOptional(row.efficiencyPct) }}</span></td></tr>
             }
           </tbody>
         </table>
       </article>
       <article class="report-card">
         <h2>Sustainability Matrix</h2>
-        <table class="matrix-table">
-          <thead><tr><th>location wise</th><th>CO2 Reduction (tons)</th><th>Energy Saved in INR</th></tr></thead>
-          <tbody>
-            @for (row of report.sustainability; track $index) {
-              <tr><td>{{ row.label }}</td><td>{{ row.co2Tons }}</td><td><span class="rating">₹{{ row.savedInr }}</span></td></tr>
-            }
-          </tbody>
-        </table>
+        @if (report.sustainability; as sustainability) {
+          <table class="matrix-table">
+            <thead><tr><th>location wise</th><th>CO2 Reduction (tons)</th><th>Energy Saved in INR</th></tr></thead>
+            <tbody>
+              @for (row of sustainability; track $index) {
+                <tr><td>{{ row.label }}</td><td>{{ row.co2Tons }}</td><td><span class="rating">₹{{ row.savedInr }}</span></td></tr>
+              }
+            </tbody>
+          </table>
+        } @else {
+          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs an approved baseline, tariff and emission factor.' }" />
+        }
       </article>
     </div>
 
@@ -243,3 +290,7 @@
     }
   }
 </section>
+
+<ng-template #notAvailable let-reason="reason">
+  <p class="not-available"><strong>Not available</strong><span>No data source yet. {{ reason }}</span></p>
+</ng-template>

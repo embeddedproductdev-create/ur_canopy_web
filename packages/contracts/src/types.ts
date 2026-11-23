@@ -1,9 +1,16 @@
 export type ErrorSource = "GATEWAY" | "NODE";
+export type NodeType = 0 | 1;
+export type Rs485NodeType = 1;
+export type RegisterDataType = "FLOAT" | "LONG_INVERSE" | "UINT16" | "UINT32";
+export type WireDataType = 0 | 1 | 2 | 3;
+export type WireAction = 0 | 1 | 2;
 
 export interface PacketBase {
   JsonPacketID: number;
   GwySerNo?: string;
   NodeSerNo?: string;
+  ElementAddr?: number;
+  NodeType?: NodeType;
   SlaveAddr?: number | string;
   MsgSeqNo?: number | string;
   [key: string]: unknown;
@@ -13,34 +20,107 @@ export interface RegisterDefinition {
   ParamIdx: number;
   Available: number | boolean;
   ModbusAddr: number;
-  DataType: string;
+  DataType: RegisterDataType;
   [key: string]: unknown;
+}
+
+export interface NodeProvisionPacket extends PacketBase {
+  JsonPacketID: 100;
+  GwySerNo: string;
+  NodeSerNo: string;
+  ElementAddr: number;
+  NodeType: NodeType;
+  MsgSeqNo: number;
+  ErrorCode: number;
+  ErrorMsg: string;
+}
+
+export interface NodeHeartbeatPacket extends PacketBase {
+  JsonPacketID: 106;
+  GwySerNo: string;
+  NodeSerNo: string;
+  ElementAddr: number;
+  NodeType: Rs485NodeType;
+  MsgSeqNo: number;
+  MajVersion: number;
+  MinVersion: number;
+  PatchVersion: number;
+  UptimeHrs: number;
+  PublishPeriodSec: number;
+  Provisioned: 0 | 1;
+  ErrorCode: number;
+  ErrorMsg: string;
+}
+
+export interface PublishPeriodConfigCommandPacket extends PacketBase {
+  JsonPacketID: 107;
+  GwySerNo: string;
+  NodeSerNo: string;
+  ElementAddr: number;
+  NodeType: Rs485NodeType;
+  MsgSeqNo: number;
+  PublishPeriodSec: number;
+}
+
+export interface PublishPeriodConfigAckPacket
+  extends PublishPeriodConfigCommandPacket {
+  ErrorCode: number;
+  ErrorMsg: string;
+}
+
+export interface WireRegisterDefinition {
+  ParamIdx: number;
+  Available: 0 | 1;
+  ModbusAddr: number;
+  DataType: WireDataType;
 }
 
 export interface EnergyMeterCommandPacket extends PacketBase {
   JsonPacketID: 151;
-  Action: "ADD" | "UPDATE" | "REMOVE";
+  GwySerNo: string;
+  NodeSerNo: string;
+  ElementAddr: number;
+  NodeType: Rs485NodeType;
+  SlaveAddr: number;
+  MsgSeqNo: number;
+  Action: WireAction;
   Label: string;
   RegCount: number;
-  RegisterMap: RegisterDefinition[];
+  RegisterMap: WireRegisterDefinition[];
 }
 
 export interface EnergyMeterAckPacket extends PacketBase {
   JsonPacketID: 160;
   GwySerNo: string;
   NodeSerNo: string;
-  SlaveAddr: number | string;
-  MsgSeqNo: number | string;
-  ErrorSource: ErrorSource;
-  ErrorCode: number | string;
+  ElementAddr: number;
+  NodeType: Rs485NodeType;
+  MsgSeqNo: number;
+  ErrorCode: number;
   ErrorMsg: string;
-  Rssi: number;
+  ErrorSource?: ErrorSource;
 }
 
+/** Gateway-side rejection or 20 s timeout, published as packet 151 (RS485 v2 section 11). */
+export interface EnergyMeterCommandErrorPacket extends PacketBase {
+  JsonPacketID: 151;
+  GwySerNo: string;
+  NodeSerNo: string;
+  ElementAddr: number;
+  NodeType: Rs485NodeType;
+  MsgSeqNo: number;
+  ErrorSource?: ErrorSource;
+  ErrorCode: number;
+  ErrorMsg: string;
+}
+
+export type MeterCommandAcknowledgement = EnergyMeterAckPacket | EnergyMeterCommandErrorPacket;
+
 export interface MeterReading {
-  Idx?: number;
-  Available?: number | boolean;
-  Raw?: unknown;
+  ParamIdx: number;
+  Available: 0 | 1;
+  ModbusAddr: number;
+  Raw: number;
   [key: string]: unknown;
 }
 
@@ -48,10 +128,14 @@ export interface EnergyMeterReadingsPacket extends PacketBase {
   JsonPacketID: 152 | 153;
   GwySerNo: string;
   NodeSerNo: string;
-  SlaveAddr: number | string;
-  MsgSeqNo: number | string;
+  ElementAddr: number;
+  NodeType: Rs485NodeType;
+  SlaveAddr: number;
+  MsgSeqNo: number;
+  Label: string;
+  ReadingCount: number;
   Readings: MeterReading[];
-  ErrorCode: number | string;
+  ErrorCode: number;
   ErrorMsg: string;
 }
 
@@ -82,12 +166,20 @@ export type AcPacket =
   | GroupCommandAckPacket;
 
 export type DevicePacket =
+  | NodeProvisionPacket
+  | NodeHeartbeatPacket
+  | PublishPeriodConfigCommandPacket
+  | PublishPeriodConfigAckPacket
   | EnergyMeterCommandPacket
   | EnergyMeterAckPacket
+  | EnergyMeterCommandErrorPacket
   | EnergyMeterReadingsPacket
   | AcPacket;
 
 export type PacketHandlerName =
+  | "nodeProvision"
+  | "nodeHeartbeat"
+  | "publishPeriodConfigAck"
   | "energyMeterCommand"
   | "energyMeterCommandAck"
   | "energyMeterReadings"

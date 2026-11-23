@@ -6,6 +6,8 @@ export interface ApiConfig {
   commandRetries: number;
   corsOrigin: string;
   mongoUri: string;
+  /** Calendar used for "today" and month/hour buckets on the dashboard and analytics. */
+  timeZone: string;
 }
 
 function integer(value: string | undefined, fallback: number): number {
@@ -24,9 +26,12 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
     port: integer(env.API_PORT, 3000),
     jwtSecret,
     devLoginEnabled: env.NODE_ENV === "development",
+    // Must stay above the gateway's 20 s node timeout (RS485 v2 section 11) so its
+    // 151 GATEWAY/-1 timeout ACK resolves the command before the API gives up.
     commandTimeoutMs: integer(env.COMMAND_TIMEOUT_MS, 30000),
     commandRetries: integer(env.COMMAND_RETRIES, 0),
     corsOrigin: env.WEB_ORIGIN ?? "http://localhost:4200",
     mongoUri: env.MONGO_URI ?? "mongodb://localhost:27017/energy?directConnection=true",
+    timeZone: env.REPORT_TIME_ZONE ?? "Asia/Kolkata",
   };
 }

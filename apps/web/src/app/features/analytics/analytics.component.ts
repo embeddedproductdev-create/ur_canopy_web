@@ -7,6 +7,7 @@ import {
   OnInit,
   signal
 } from "@angular/core";
+import { NgTemplateOutlet } from "@angular/common";
 import type { ApexOptions } from "ng-apexcharts";
 import { forkJoin } from "rxjs";
 import { AuthService } from "../../core/auth.service";
@@ -32,6 +33,7 @@ import {
 } from "./analytics-charts";
 
 const COLLAPSED_ROWS = 4;
+const NOT_AVAILABLE = "Not available";
 const PERIODS: readonly { readonly id: TrendPeriod; readonly label: string }[] = [
   { id: "1d", label: "1 Day" },
   { id: "1w", label: "1 week" },
@@ -44,8 +46,25 @@ const PERIODS: readonly { readonly id: TrendPeriod; readonly label: string }[] =
 type RankKey = "energy" | "utilization" | "filters";
 type SavedUnit = "inr" | "kwh";
 
-function initialFilters(): AnalyticsFilters {
-  return { startDate: "", endDate: "", state: "", city: "", store: "" };
+function isoDay(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** First day of last month through today, so "this month vs last month" has both months. */
+function initialFilters(today = new Date()): AnalyticsFilters {
+  return {
+    startDate: isoDay(new Date(today.getFullYear(), today.getMonth() - 1, 1)),
+    endDate: isoDay(today),
+    state: "",
+    city: "",
+    siteId: ""
+  };
+}
+
+/** Sites that match the chosen state and city ("" matches every value). */
+function sitesIn(sites: readonly Site[], state: string, city = ""): readonly Site[] {
+  return sites.filter((site) => (state === "" || site.state === state) && (city === "" || site.city === city));
 }
 
 function unique(values: readonly string[]): readonly string[] {
@@ -55,7 +74,7 @@ function unique(values: readonly string[]): readonly string[] {
 @Component({
   selector: "app-analytics",
   standalone: true,
-  imports: [ApexViewComponent],
+  imports: [ApexViewComponent, NgTemplateOutlet],
   templateUrl: "./analytics.component.html",
   styleUrl: "./analytics.component.css",
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -77,9 +96,17 @@ export class AnalyticsComponent implements OnInit {
   readonly expanded = signal<Readonly<Record<RankKey, boolean>>>({ energy: false, utilization: false, filters: false });
   readonly popupOpen = signal(false);
 
+  /** Options only list values that exist in the user's sites and the parent choice. */
   readonly states = computed(() => unique(this.sites().map((site) => site.state)));
-  readonly cities = computed(() => unique(this.sites().map((site) => site.city)));
-  readonly stores = computed(() => unique(this.sites().map((site) => site.name)));
+  readonly cities = computed(() =>
+    unique(sitesIn(this.sites(), this.filters().state).map((site) => site.city))
+  );
+  readonly stores = computed(() => sitesIn(this.sites(), this.filters().state, this.filters().city));
+  readonly dateError = computed(() => {
+    const { startDate, endDate } = this.filters();
+    if (startDate === "" || endDate === "") return "Choose a start date and an end date.";
+    return startDate > endDate ? "End date must be on or after the start date." : "";
+  });
   readonly empty = computed(() => (this.data()?.totals.consumptionKwh ?? 0) === 0);
 
   readonly kpis = computed(() => {
@@ -87,17 +114,19 @@ export class AnalyticsComponent implements OnInit {
     if (totals === undefined) {
       return [];
     }
+    const show = (value: number | null, format: (value: number) => string) =>
+      value === null ? NOT_AVAILABLE : format(value);
     return [
       { label: "Total Consumption", value: `${totals.consumptionKwh.toFixed(2)} kWh`, tone: "lilac" },
-      { label: "Energy Saved", value: `${totals.energySavedKwh.toFixed(2)} kWh`, tone: "cream" },
-      { label: "Money Saved", value: `₹ ${totals.moneySavedInr.toFixed(2)}`, tone: "blue" },
-      { label: "CO2 Mitigated", value: `${totals.co2KgMitigated.toFixed(2)} Kg CO₂e`, tone: "green" }
+      { label: "Energy Saved", value: show(totals.energySavedKwh, (v) => `${v.toFixed(2)} kWh`), tone: "cream" },
+      { label: "Money Saved", value: show(totals.moneySavedInr, (v) => `₹ ${v.toFixed(2)}`), tone: "blue" },
+      { label: "CO2 Mitigated", value: show(totals.co2KgMitigated, (v) => `${v.toFixed(2)} Kg CO₂e`), tone: "green" }
     ];
   });
 
   readonly savedTotal = computed(() => {
     const saved = this.data()?.energySaved;
-    if (saved === undefined) {
+    if (saved === undefined || saved === null) {
       return "";
     }
     return this.savedUnit() === "inr"
@@ -115,12 +144,12 @@ export class AnalyticsComponent implements OnInit {
   });
   readonly savedOptions = computed<ApexOptions>(() => {
     const data = this.data();
-    const values = this.savedUnit() === "inr" ? data?.energySaved.inr : data?.energySaved.kwh;
+    const values = this.savedUnit() === "inr" ? data?.energySaved?.inr : data?.energySaved?.kwh;
     return columnOptions(data?.months ?? [], values ?? [], CHART_COLORS.teal, 200);
   });
   readonly co2Options = computed<ApexOptions>(() => {
     const data = this.data();
-    return columnOptions(data?.months ?? [], data?.co2.values ?? [], CHART_COLORS.blue, 200);
+    return columnOptions(data?.months ?? [], data?.co2?.values ?? [], CHART_COLORS.blue, 200);
   });
   readonly temperatureOptions = computed<ApexOptions>(() => {
     const temperature = this.data()?.temperature;
@@ -132,15 +161,15 @@ export class AnalyticsComponent implements OnInit {
     return donutOptions(status?.onTime ?? 0, status?.delayed ?? 0, status?.missed ?? 0);
   });
   readonly roomOptions = computed<ApexOptions>(() => {
-    const series = this.data()?.roomVsOutside[this.roomPeriod()];
+    const series = this.data()?.roomVsOutside?.[this.roomPeriod()];
     return comboOptions(series?.labels ?? [], series?.kwh ?? [], series?.temperature ?? []);
   });
   readonly weatherOptions = computed<ApexOptions>(() => {
-    const series = this.data()?.kwhWeather[this.weatherPeriod()];
+    const series = this.data()?.kwhWeather?.[this.weatherPeriod()];
     return comboOptions(series?.labels ?? [], series?.kwh ?? [], series?.temperature ?? []);
   });
   readonly comparisonOptions = computed<ApexOptions>(() => {
-    const series = this.data()?.comparison[this.comparisonPeriod()];
+    const series = this.data()?.comparison?.[this.comparisonPeriod()];
     return groupedOptions(series?.labels ?? [], series?.store1 ?? [], series?.store2 ?? []);
   });
   readonly breakdownOptions = computed<ApexOptions>(() => {
@@ -153,10 +182,19 @@ export class AnalyticsComponent implements OnInit {
   }
 
   setFilter(field: keyof AnalyticsFilters, value: string): void {
-    this.filters.update((current) => ({ ...current, [field]: value }));
+    this.filters.update((current) => {
+      const next = { ...current, [field]: value };
+      // A parent change drops child choices that no longer belong to it.
+      const sites = this.sites();
+      const cityValid = next.city === "" || sitesIn(sites, next.state, next.city).length > 0;
+      const city = cityValid ? next.city : "";
+      const siteValid = next.siteId === "" || sitesIn(sites, next.state, city).some((site) => site.id === next.siteId);
+      return { ...next, city, siteId: siteValid ? next.siteId : "" };
+    });
   }
 
   submit(): void {
+    if (this.dateError() !== "") return;
     this.load();
   }
 
@@ -173,6 +211,10 @@ export class AnalyticsComponent implements OnInit {
     const all =
       key === "energy" ? health?.highEnergySites : key === "utilization" ? health?.highUtilization : health?.filterCleaned;
     return this.expanded()[key] ? (all ?? []) : (all ?? []).slice(0, COLLAPSED_ROWS);
+  }
+
+  formatOptional(value: number | null): string {
+    return value === null ? "—" : String(value);
   }
 
   hasMore(key: RankKey): boolean {

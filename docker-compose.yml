@@ -67,6 +67,9 @@ services:
       - "127.0.0.1:${NODE_RED_PORT:-1880}:1880"
     volumes:
       - node_red_data:/data
+      # Ready-made Monitor / Doc sample tests / Gateway responder tabs (local broker only).
+      # Writable: flows deployed from the editor are saved back to this repo file.
+      - ./infra/node-red/flows.json:/data/flows.json
     healthcheck:
       test:
         - CMD

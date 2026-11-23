@@ -17,6 +17,14 @@ import { selectScenarioAssignments } from "./scenarios.js";
 const startAt = new Date("2026-01-01T00:00:00.000Z");
 const fleet = createFleet(10);
 
+function decodeFloat(raw: unknown): number {
+  if (typeof raw !== "number") throw new Error("Expected raw float bits");
+  const buffer = new ArrayBuffer(4);
+  const view = new DataView(buffer);
+  view.setUint32(0, raw, false);
+  return view.getFloat32(0, false);
+}
+
 function readingsForMeter(
   output: ReturnType<typeof generateSimulation>,
   meterId: string,
@@ -24,7 +32,7 @@ function readingsForMeter(
   return output.events.filter(
     (event) =>
       event.meter.meterId === meterId &&
-      event.packet?.JsonPacketID === 152,
+      (event.packet?.JsonPacketID === 152 || event.packet?.JsonPacketID === 153),
   );
 }
 
@@ -38,6 +46,9 @@ describe("simulator packet generation", () => {
     for (const event of output.events) {
       expect(validatePacket(event.packet).valid).toBe(true);
     }
+    expect(new Set(output.events.map((event) => event.packet?.JsonPacketID))).toEqual(
+      new Set([152, 153]),
+    );
 
     const meter = fleet.meters[0];
     expect(meter).toBeDefined();
@@ -49,12 +60,11 @@ describe("simulator packet generation", () => {
           JsonPacketID: 160,
           GwySerNo: meter.GwySerNo,
           NodeSerNo: meter.NodeSerNo,
-          SlaveAddr: meter.SlaveAddr,
+          ElementAddr: meter.ElementAddr,
+          NodeType: 1,
           MsgSeqNo: 1,
-          ErrorSource: "NODE",
           ErrorCode: 0,
-          ErrorMsg: "",
-          Rssi: -48,
+          ErrorMsg: "SUCCESS",
         }),
       ).valid,
     ).toBe(true);
@@ -70,7 +80,7 @@ describe("simulator packet generation", () => {
     expect(reading?.packet?._simTs).toEqual(expect.any(String));
     const unavailable = (
       reading?.packet?.Readings as Array<Record<string, unknown>> | undefined
-    )?.find((entry) => entry.Idx === 7);
+    )    ?.find((entry) => entry.ParamIdx === 6);
     expect(unavailable).toMatchObject({ Available: 0, Raw: 0 });
   });
 
@@ -84,9 +94,9 @@ describe("simulator packet generation", () => {
     });
     const counterValues = readingsForMeter(normal, meter.meterId).map((event) => {
       const values = event.packet?.Readings as Array<Record<string, unknown>>;
-      return values.find((reading) => reading.Idx === 1)?.Raw as number;
+      return values.find((reading) => reading.ParamIdx === 0)?.Raw as number;
     });
-    expect(counterValues.length).toBe(288);
+    expect(counterValues.length).toBe(1440);
     expect(counterValues.every((value, index) => index === 0 || value >= (counterValues[index - 1] ?? 0))).toBe(true);
 
     const reset = generateSimulation([meter], {
@@ -97,16 +107,16 @@ describe("simulator packet generation", () => {
     });
     const resetValues = readingsForMeter(reset, meter.meterId).map((event) => {
       const values = event.packet?.Readings as Array<Record<string, unknown>>;
-      return values.find((reading) => reading.Idx === 1)?.Raw as number;
+      return values.find((reading) => reading.ParamIdx === 0)?.Raw as number;
     });
     expect(resetValues.some((value, index) => index > 0 && value < (resetValues[index - 1] ?? 0))).toBe(true);
   });
 
-  it("spreads meters across offsets within the five-minute interval", () => {
+  it("spreads meters across offsets within the one-minute interval", () => {
     const offsets = fleet.meters.map((meter) => meterOffsetSeconds(meter.meterId));
-    expect(offsets.every((offset) => offset >= 0 && offset < 300)).toBe(true);
+    expect(offsets.every((offset) => offset >= 0 && offset < 60)).toBe(true);
     expect(new Set(offsets).size).toBeGreaterThan(7);
-    expect(Math.max(...offsets) - Math.min(...offsets)).toBeGreaterThan(100);
+    expect(Math.max(...offsets) - Math.min(...offsets)).toBeGreaterThan(20);
   });
 
   it("reports hourly known-answer totals matching the generated power readings", () => {
@@ -123,9 +133,8 @@ describe("simulator packet generation", () => {
 
     for (const event of readingsForMeter(output, meter.meterId)) {
       const readings = event.packet?.Readings as Array<Record<string, unknown>>;
-      const power = Number(
-        readings.find((reading) => reading.Idx === 2)?.Raw,
-      );
+      const rawPower = readings.find((reading) => reading.ParamIdx === 1)?.Raw;
+      const power = decodeFloat(rawPower);
       const hour = new Date(event.simulatedAt);
       hour.setUTCMinutes(0, 0, 0);
       const key = hour.toISOString();
@@ -167,7 +176,7 @@ describe("simulator packet generation", () => {
       | Array<Record<string, unknown>>
       | undefined;
     expect(
-      outOfRangeReadings?.find((reading) => reading.Idx === 3)?.Raw,
+      outOfRangeReadings?.find((reading) => reading.ParamIdx === 2)?.Raw,
     ).toBeGreaterThan(config.simulation.valueRanges.voltageV.max);
 
     const duplicates = output.events.filter(
@@ -186,13 +195,13 @@ describe("simulator packet generation", () => {
     if (!resetMeter) throw new Error("Missing reset meter");
     const resetValues = readingsForMeter(output, resetMeter.meterId).map((event) => {
       const readings = event.packet?.Readings as Array<Record<string, unknown>>;
-      return Number(readings.find((reading) => reading.Idx === 1)?.Raw);
+      return Number(readings.find((reading) => reading.ParamIdx === 0)?.Raw);
     });
     expect(resetValues.some((value, index) => index > 0 && value < (resetValues[index - 1] ?? 0))).toBe(true);
 
     const offlineMeter = fleet.meters[2];
     if (!offlineMeter) throw new Error("Missing offline meter");
-    expect(readingsForMeter(output, offlineMeter.meterId).length).toBeLessThan(288);
+    expect(readingsForMeter(output, offlineMeter.meterId).length).toBeLessThan(1440);
 
     const outOfOrderMeter = fleet.meters[7];
     if (!outOfOrderMeter) throw new Error("Missing out-of-order meter");
@@ -208,7 +217,7 @@ describe("simulator packet generation", () => {
     const timeoutMeter = fleet.meters[8];
     if (!timeoutMeter) throw new Error("Missing timeout meter");
     const deliveredForTimedOutMeter = readingsForMeter(output, timeoutMeter.meterId);
-    expect(deliveredForTimedOutMeter.length).toBeLessThan(288);
+    expect(deliveredForTimedOutMeter.length).toBeLessThan(1440);
   });
 
   it("does not add simulated timestamps outside development with SIM_CLOCK enabled", () => {
@@ -252,6 +261,28 @@ describe("scenario selection and broker safety", () => {
 });
 
 describe("command responder", () => {
+  function commandFor(
+    meter: (typeof fleet.meters)[number],
+    overrides: Record<string, unknown> = {},
+  ) {
+    return {
+      JsonPacketID: 151,
+      GwySerNo: meter.GwySerNo,
+      NodeSerNo: meter.NodeSerNo,
+      ElementAddr: meter.ElementAddr,
+      NodeType: 1,
+      SlaveAddr: meter.SlaveAddr,
+      MsgSeqNo: 17,
+      Action: 0,
+      Label: "Meter",
+      RegCount: 1,
+      RegisterMap: [
+        { ParamIdx: 0, Available: 1, ModbusAddr: 4000, DataType: 0 },
+      ],
+      ...overrides,
+    };
+  }
+
   it("returns duplicate and missing-node error codes for ADD and UPDATE commands", async () => {
     const meter = fleet.meters[0];
     if (!meter) throw new Error("Missing sample meter");
@@ -264,16 +295,7 @@ describe("command responder", () => {
         responses.push({ topic, packet: JSON.parse(body) as Record<string, unknown> });
       },
     });
-    const command = {
-      JsonPacketID: 151,
-      Action: "ADD",
-      Label: "Meter",
-      RegCount: 0,
-      RegisterMap: [],
-      NodeSerNo: meter.NodeSerNo,
-      SlaveAddr: meter.SlaveAddr,
-      MsgSeqNo: 17,
-    };
+    const command = commandFor(meter);
     const duplicateAdd = await responder.handle(
       `${meter.GwySerNo}/command`,
       Buffer.from(JSON.stringify(command)),
@@ -283,7 +305,7 @@ describe("command responder", () => {
       Buffer.from(
         JSON.stringify({
           ...command,
-          Action: "UPDATE",
+          Action: 1,
           NodeSerNo: "NODE-MISSING",
           SlaveAddr: 99,
         }),
@@ -324,37 +346,29 @@ describe("command responder", () => {
     await responder.handle(
       `${meter.GwySerNo}/command`,
       Buffer.from(
-        JSON.stringify({
-          JsonPacketID: 151,
-          Action: "ADD",
-          RegCount: 0,
-          RegisterMap: [],
+        JSON.stringify(commandFor(meter, {
           NodeSerNo: "NODE-MISSING-LABEL",
           SlaveAddr: 99,
           MsgSeqNo: 18,
-        }),
+          Label: "",
+        })),
       ),
     );
     await responder.handle(
       `${meter.GwySerNo}/command`,
       Buffer.from(
-        JSON.stringify({
-          JsonPacketID: 151,
-          Action: "ADD",
-          Label: "New meter",
-          RegCount: 0,
-          RegisterMap: [],
+        JSON.stringify(commandFor(meter, {
           NodeSerNo: "NODE-REGISTRY-FULL",
           SlaveAddr: 99,
           MsgSeqNo: 19,
-        }),
+        })),
       ),
     );
     expect(responses[0]?.ErrorCode).toBe(
       config.commandResponder.errorCodes.MISSING_LABEL,
     );
     expect(responses[1]?.ErrorCode).toBe(
-      config.commandResponder.errorCodes.REGISTRY_FULL,
+      -1,
     );
   });
 
@@ -374,16 +388,7 @@ describe("command responder", () => {
     await responder.handle(
       `${meter.GwySerNo}/command`,
       Buffer.from(
-        JSON.stringify({
-          JsonPacketID: 151,
-          Action: "ADD",
-          Label: "Meter",
-          RegCount: 0,
-          RegisterMap: [],
-          NodeSerNo: meter.NodeSerNo,
-          SlaveAddr: meter.SlaveAddr,
-          MsgSeqNo: 18,
-        }),
+        JSON.stringify(commandFor(meter)),
       ),
     );
     expect(responseCount).toBe(0);

@@ -4,7 +4,15 @@ import { TestBed } from "@angular/core/testing";
 import { firstValueFrom } from "rxjs";
 import { environment } from "../../../environments/environment";
 import { SUPPRESS_ERROR_TOAST } from "../http-error.interceptor";
-import type { DataScope, MeterCommandRecord, MeterInput } from "../models";
+import type {
+  AcUnit,
+  AcUnitInput,
+  AlertNotificationFeed,
+  DataScope,
+  MeterCommandRecord,
+  MeterInput,
+  SystemHealth
+} from "../models";
 import { HttpEnergyDataService } from "./http-energy-data.service";
 
 const base = environment.apiBaseUrl;
@@ -15,7 +23,7 @@ const input: MeterInput = {
   gatewaySerial: "GWY00013",
   nodeSerial: "NODE-9",
   slaveAddress: 9,
-  registers: [{ ParamIdx: 1, Available: 1, ModbusAddr: 0, DataType: "FLOAT32" }]
+  registers: [{ ParamIdx: 0, Available: 1, ModbusAddr: 0, DataType: "FLOAT" }]
 };
 const apiMeter = {
   id: "meter-1",
@@ -134,6 +142,108 @@ describe("HttpEnergyDataService meter commands", () => {
   });
 });
 
+describe("HttpEnergyDataService AC units", () => {
+  let service: HttpEnergyDataService;
+  let http: HttpTestingController;
+
+  const unit: AcUnit = {
+    id: "ac-GWY00013-NODE00021-1",
+    name: "Reception AC",
+    siteId: "site-001",
+    siteName: "Sample Office",
+    gatewaySerial: "GWY00013",
+    nodeSerial: "NODE00021",
+    slaveAddress: 1,
+    location: { label: "Pune Office", lat: 18.52, lng: 73.85 },
+    online: true,
+    lastSeenAt: "2026-11-23T09:00:00.000Z",
+    state: { power: "ON", mode: "COOL", setTemperature: 23, roomTemperature: 23.4, fanSpeed: "AUTO", ambientTemperature: 29 }
+  };
+  const input: AcUnitInput = {
+    name: "Reception AC",
+    siteId: "site-001",
+    gatewaySerial: "GWY00013",
+    nodeSerial: "NODE00021",
+    slaveAddress: 1,
+    location: { label: "Pune Office", lat: 18.52, lng: 73.85 }
+  };
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), HttpEnergyDataService]
+    });
+    service = TestBed.inject(HttpEnergyDataService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => http.verify());
+
+  it("GETs the AC units", async () => {
+    const pending = firstValueFrom(service.getAcUnits(scope));
+    const request = http.expectOne(`${base}/ac-units`);
+    expect(request.request.method).toBe("GET");
+    request.flush([unit]);
+    expect(await pending).toEqual([unit]);
+  });
+
+  it("registers a unit with POST, using the packet field names the API expects", async () => {
+    const pending = firstValueFrom(service.saveAcUnit(scope, input));
+    const request = http.expectOne(`${base}/ac-units`);
+    expect(request.request.method).toBe("POST");
+    expect(request.request.context.get(SUPPRESS_ERROR_TOAST)).toBeTrue();
+    expect(request.request.body).toEqual({
+      name: "Reception AC",
+      siteId: "site-001",
+      GwySerNo: "GWY00013",
+      NodeSerNo: "NODE00021",
+      SlaveAddr: 1,
+      location: { label: "Pune Office", lat: 18.52, lng: 73.85 }
+    });
+    request.flush(unit, { status: 201, statusText: "Created" });
+    expect(await pending).toEqual(unit);
+  });
+
+  it("leaves the coordinates out of the request when none were entered", async () => {
+    const pending = firstValueFrom(service.saveAcUnit(scope, { ...input, location: { label: "Pune Office", lat: null, lng: null } }));
+    const request = http.expectOne(`${base}/ac-units`);
+    expect(request.request.body.location).toEqual({ label: "Pune Office" });
+    request.flush(unit);
+    await pending;
+  });
+
+  it("changes a unit with PUT, sending only the name and location", async () => {
+    const pending = firstValueFrom(service.saveAcUnit(scope, input, unit.id));
+    const request = http.expectOne(`${base}/ac-units/${unit.id}`);
+    expect(request.request.method).toBe("PUT");
+    expect(request.request.body).toEqual({ name: "Reception AC", location: { label: "Pune Office", lat: 18.52, lng: 73.85 } });
+    request.flush(unit);
+    expect(await pending).toEqual(unit);
+  });
+
+  it("removes a unit with DELETE", async () => {
+    const pending = firstValueFrom(service.removeAcUnit(scope, unit.id));
+    const request = http.expectOne(`${base}/ac-units/${unit.id}`);
+    expect(request.request.method).toBe("DELETE");
+    request.flush({ id: unit.id, removed: true });
+    expect(await pending).toBeUndefined();
+  });
+
+  it("turns the API's error message into the error the form shows", async () => {
+    const pending = firstValueFrom(service.saveAcUnit(scope, input));
+    http.expectOne(`${base}/ac-units`).flush(
+      { error: "An AC unit with this gateway, node and slave address is already registered." },
+      { status: 409, statusText: "Conflict" }
+    );
+    await expectAsync(pending).toBeRejectedWithError("An AC unit with this gateway, node and slave address is already registered.");
+  });
+
+  it("explains when the service cannot be reached", async () => {
+    const pending = firstValueFrom(service.removeAcUnit(scope, unit.id));
+    http.expectOne(`${base}/ac-units/${unit.id}`).error(new ProgressEvent("error"));
+    await expectAsync(pending).toBeRejectedWithError(/service is unavailable/i);
+  });
+});
+
 describe("HttpEnergyDataService dashboard and analytics", () => {
   let service: HttpEnergyDataService;
   let http: HttpTestingController;
@@ -149,7 +259,16 @@ describe("HttpEnergyDataService dashboard and analytics", () => {
   afterEach(() => http.verify());
 
   it("GETs the dashboard overview", async () => {
-    const overview = { sites: 1, acs: 2, severe: 0, moderate: 0, low: 0, locations: [] };
+    const overview = {
+      sites: 1,
+      meters: 2,
+      acs: { total: 0, on: 0, online: 0, offline: 0 },
+      severe: 0,
+      moderate: 0,
+      low: 0,
+      lastSeenAt: null,
+      locations: []
+    };
     const pending = firstValueFrom(service.getDashboardOverview(scope));
     const request = http.expectOne(`${base}/dashboard/overview`);
     expect(request.request.method).toBe("GET");
@@ -157,14 +276,64 @@ describe("HttpEnergyDataService dashboard and analytics", () => {
     expect(await pending).toEqual(overview);
   });
 
+  it("GETs /health and returns the healthy report", async () => {
+    const body: SystemHealth = { status: "ok", mongo: "up", mqtt: "connected", time: "2026-11-21T10:00:00.000Z" };
+    const pending = firstValueFrom(service.getHealth());
+    const request = http.expectOne(`${base}/health`);
+    expect(request.request.method).toBe("GET");
+    expect(request.request.context.get(SUPPRESS_ERROR_TOAST)).toBeTrue();
+    request.flush(body);
+    expect(await pending).toEqual(body);
+  });
+
+  it("returns the degraded report when the API answers 503", async () => {
+    const body: SystemHealth = { status: "degraded", mongo: "down", mqtt: "connected", time: "2026-11-21T10:00:00.000Z" };
+    const pending = firstValueFrom(service.getHealth());
+    http.expectOne(`${base}/health`).flush(body, { status: 503, statusText: "Service Unavailable" });
+    expect(await pending).toEqual(body);
+  });
+
+  it("reports 'unreachable' instead of failing when the API does not answer", async () => {
+    const pending = firstValueFrom(service.getHealth());
+    http.expectOne(`${base}/health`).error(new ProgressEvent("error"));
+    expect(await pending).toEqual(
+      jasmine.objectContaining({ status: "unreachable", mongo: "unknown", mqtt: "unknown" })
+    );
+  });
+
+  it("GETs the alert-backed notification feed", async () => {
+    const feed: AlertNotificationFeed = {
+      count: 1,
+      items: [{
+        id: "ALT-1048",
+        tenantId: "tenant-001",
+        siteId: "site-001",
+        siteName: "Sample Office",
+        deviceName: "AHU-03",
+        deviceType: "Split AC",
+        category: "Temperature",
+        message: "Above setpoint",
+        severity: "critical",
+        status: "open",
+        createdAt: "2026-10-29T00:00:00.000Z"
+      }]
+    };
+    const pending = firstValueFrom(service.getNotifications(scope));
+    const request = http.expectOne(`${base}/notifications`);
+    expect(request.request.method).toBe("GET");
+    request.flush(feed);
+    expect(await pending).toEqual(feed);
+  });
+
   it("GETs analytics with the report filters as query parameters", async () => {
     const pending = firstValueFrom(
-      service.getAnalytics(scope, { startDate: "2025-01-01", endDate: "2025-01-31", state: "KA", city: "", store: "S1" })
+      service.getAnalytics(scope, { startDate: "2025-01-01", endDate: "2025-01-31", state: "KA", city: "", siteId: "site-001" })
     );
     const request = http.expectOne((candidate) => candidate.url === `${base}/analytics`);
     expect(request.request.params.get("startDate")).toBe("2025-01-01");
     expect(request.request.params.get("state")).toBe("KA");
-    expect(request.request.params.get("store")).toBe("S1");
+    expect(request.request.params.get("siteId")).toBe("site-001");
+    expect(request.request.params.has("store")).toBeFalse();
     request.flush({ totals: {} });
     expect(await pending).toEqual(jasmine.objectContaining({ totals: {} }));
   });

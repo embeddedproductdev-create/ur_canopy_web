@@ -1,39 +1,57 @@
-<div class="app-shell">
+<div class="app-shell" [class.sidebar-collapsed]="collapsed()">
   <aside class="sidebar" [class.sidebar-open]="sidebarOpen()">
     <a class="brand" routerLink="/dashboard" aria-label="Unimation Robotics home">
       <img class="brand-logo" src="assets/logo.png" alt="Unimation Robotics" width="416" height="128">
+      <i class="fa-solid fa-bolt brand-mark" aria-hidden="true"></i>
     </a>
+
+    <button
+      class="sidebar-toggle"
+      type="button"
+      [attr.aria-expanded]="!collapsed()"
+      [attr.aria-label]="collapsed() ? 'Expand navigation' : 'Collapse navigation'"
+      [attr.title]="collapsed() ? 'Expand navigation' : 'Collapse navigation'"
+      (click)="toggleCollapsed()"
+    >
+      <i [class]="'fa-solid ' + (collapsed() ? 'fa-angles-right' : 'fa-angles-left')" aria-hidden="true"></i>
+    </button>
 
     <nav aria-label="Main navigation">
       @for (item of visibleNavigation(); track item.path) {
-        @if (item.disabled) {
-          <span class="nav-link nav-link-disabled" role="link" aria-disabled="true" [attr.aria-label]="item.label + ' (not available yet)'" title="Not available yet">
-            <i [class]="'fa-solid ' + item.icon" aria-hidden="true"></i>
-            <span>{{ item.label }}</span>
-          </span>
-        } @else {
-          <a
-            class="nav-link"
-            [routerLink]="item.path"
-            routerLinkActive="nav-link-active"
-            [routerLinkActiveOptions]="{ exact: true }"
-          >
-            <i [class]="'fa-solid ' + item.icon" aria-hidden="true"></i>
-            <span>{{ item.label }}</span>
-            @if (item.path === "/alerts" && openAlertCount() > 0) { <span class="nav-count">{{ openAlertLabel() }}</span> }
-          </a>
+        <a
+          class="nav-link"
+          [class.nav-group-active]="isGroupActive(item)"
+          [routerLink]="item.path"
+          routerLinkActive="nav-link-active"
+          [routerLinkActiveOptions]="{ exact: true }"
+          [attr.aria-label]="item.label"
+          [attr.title]="item.label"
+        >
+          <i [class]="'fa-solid ' + item.icon" aria-hidden="true"></i>
+          <span class="nav-label">{{ item.label }}</span>
+          @if (item.path === "/alerts" && openAlertCount() > 0) { <span class="nav-count">{{ openAlertLabel() }}</span> }
+        </a>
+        @if (!collapsed()) {
+          @for (child of childrenOf(item); track child.path) {
+            <a
+              class="nav-sublink"
+              [routerLink]="child.path"
+              routerLinkActive="nav-sublink-active"
+              [routerLinkActiveOptions]="{ exact: true }"
+            >{{ child.label }}</a>
+          }
         }
       }
     </nav>
 
     <div class="sidebar-bottom">
       <div class="sidebar-user">
-        <span class="sidebar-avatar">{{ initials() }}</span>
-        <small>{{ roleLabel() }}</small>
-        <strong>{{ claims()?.name }}</strong>
+        <span class="sidebar-avatar" [attr.title]="claims()?.name">{{ initials() }}</span>
+        <small class="nav-label">{{ roleLabel() }}</small>
+        <strong class="nav-label">{{ claims()?.name }}</strong>
       </div>
-      <button class="logout-button" type="button" (click)="logout()">
-        <i class="fa-solid fa-arrow-right-to-bracket" aria-hidden="true"></i> Log out
+      <button class="logout-button" type="button" aria-label="Log out" title="Log out" (click)="logout()">
+        <i class="fa-solid fa-arrow-right-to-bracket" aria-hidden="true"></i><span class="nav-label">Log out</span>
       </button>
     </div>
   </aside>
@@ -49,17 +67,38 @@
       </button>
       <div class="topbar-title"><h1>{{ heading().title }}</h1><p>{{ heading().subtitle }}</p></div>
       <div class="topbar-actions">
-        <button class="icon-button" type="button" aria-label="Messages">
-          <i class="fa-solid fa-comment-dots" aria-hidden="true"></i><span class="notification-dot"></span>
-        </button>
-        <div class="btn-group notification-menu" dropdown>
-          <button class="icon-button notification-trigger" dropdownToggle type="button" aria-label="Notifications">
+        <div class="btn-group notification-menu" dropdown #notificationMenu="bs-dropdown">
+          <button
+            class="icon-button notification-trigger"
+            dropdownToggle
+            type="button"
+            [attr.aria-label]="openAlertCount() > 0 ? 'Notifications, ' + openAlertCount() + ' open alerts' : 'Notifications'"
+          >
             <i class="fa-solid fa-bell" aria-hidden="true"></i>
+            @if (openAlertCount() > 0) {
+              <span class="notification-count" aria-hidden="true">{{ notificationCountLabel() }}</span>
+            }
           </button>
           <div *dropdownMenu class="dropdown-menu dropdown-menu-end notification-panel">
-            <strong>Notifications</strong>
-            <p><span class="notification-pip critical"></span> AHU-03 is above its temperature setpoint</p>
-            <p><span class="notification-pip warning"></span> One meter needs attention</p>
+            <strong>Notifications <span>{{ openAlertCount() }}</span></strong>
+            @if (notificationsLoading()) {
+              <p class="notification-state" role="status">Loading notifications…</p>
+            } @else if (notificationsError()) {
+              <p class="notification-state" role="alert">{{ notificationsError() }}</p>
+            } @else if (notifications().length === 0) {
+              <p class="notification-state">No open alerts.</p>
+            } @else {
+              @for (notification of notifications(); track notification.id) {
+                <a
+                  class="notification-item"
+                  [routerLink]="['/alerts']"
+                  [queryParams]="{ alertId: notification.id }"
+                >
+                  <span [class]="'notification-pip ' + notification.severity"></span>
+                  <span><strong>{{ notification.deviceName }}</strong>{{ notification.message }}</span>
+                </a>
+              }
+            }
             <a routerLink="/alerts">View all alerts</a>
           </div>
         </div>

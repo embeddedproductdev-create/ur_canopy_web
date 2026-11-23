@@ -1,0 +1,147 @@
+<section class="ac-page">
+  <header class="page-heading">
+    <div>
+      <h2>AC list</h2>
+      <p>Air conditioners at your sites, with the state each one last reported.</p>
+    </div>
+    @if (canChange()) {
+      <button class="add-ac primary-button" type="button" (click)="openAdd()">
+        <i class="fa-solid fa-plus" aria-hidden="true"></i> Add AC unit
+      </button>
+    }
+  </header>
+
+  @if (message(); as note) {
+    <div class="ac-message" [class.success]="note.kind === 'success'" [class.error]="note.kind === 'error'" role="status">
+      <i [class]="'fa-solid ' + (note.kind === 'success' ? 'fa-circle-check' : 'fa-circle-exclamation')" aria-hidden="true"></i>
+      <span>{{ note.text }}</span>
+    </div>
+  }
+
+  @if (confirmingId()) {
+    <div class="ac-confirm" role="alertdialog" aria-label="Confirm removal">
+      <span class="ac-confirm-text">Remove {{ confirmingName() }}? Its history is kept.</span>
+      <button class="ac-confirm-remove danger-button" type="button" (click)="confirmRemove()">Remove</button>
+      <button class="ac-cancel-remove secondary-button" type="button" (click)="cancelRemove()">Cancel</button>
+    </div>
+  }
+
+  <section class="table-card">
+    @if (loading()) {
+      <div class="list-state"><span class="loading-spinner"></span> Loading AC units…</div>
+    } @else if (loadError()) {
+      <div class="list-state" role="alert">
+        <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+        <span>{{ loadError() }}</span>
+        <button class="retry secondary-button" type="button" (click)="retry()">Try again</button>
+      </div>
+    } @else if (units().length === 0) {
+      <div class="ac-empty list-state">
+        <i class="fa-solid fa-snowflake" aria-hidden="true"></i>
+        <strong>No AC units yet</strong>
+        <span>{{ canChange() ? "Register one with “Add AC unit”." : "None have been registered for your sites." }}</span>
+      </div>
+    } @else {
+      <p class="ac-summary">{{ summary() }}</p>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Unit</th>
+              <th scope="col">Site</th>
+              <th scope="col">Location</th>
+              <th scope="col">Status</th>
+              <th scope="col">Power</th>
+              <th scope="col">Temperature</th>
+              <th scope="col">Last packet</th>
+              @if (canChange()) { <th scope="col"><span class="sr-only">Actions</span></th> }
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rows(); track row.unit.id) {
+              <tr class="ac-row">
+                <th scope="row" class="ac-name">{{ row.unit.name }}</th>
+                <td class="ac-site">{{ row.unit.siteName }}</td>
+                <td class="ac-location">{{ row.unit.location.label }}</td>
+                <td class="ac-status" [class.online]="row.unit.online">{{ row.unit.online ? "Online" : "Offline" }}</td>
+                <td class="ac-power">{{ row.power }}</td>
+                <td class="ac-temps">{{ row.temperatures }}</td>
+                <td class="ac-seen">{{ row.seen }}</td>
+                @if (canChange()) {
+                  <td class="ac-actions">
+                    <button class="ac-edit" type="button" [attr.aria-label]="'Edit ' + row.unit.name" title="Edit" (click)="openEdit(row.unit)">
+                      <i class="fa-regular fa-pen-to-square" aria-hidden="true"></i>
+                    </button>
+                    <button class="ac-remove" type="button" [attr.aria-label]="'Remove ' + row.unit.name" title="Remove" (click)="requestRemove(row.unit)">
+                      <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
+                    </button>
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+
+  @if (formVisible()) {
+    <div class="modal-backdrop" role="presentation" (click)="closeForm()">
+      <section class="ac-modal" role="dialog" aria-modal="true" aria-labelledby="ac-form-title" (click)="$event.stopPropagation()">
+        <header class="modal-heading">
+          <h3 id="ac-form-title">{{ editingId() ? "Edit AC unit" : "Add AC unit" }}</h3>
+          <button type="button" class="close-button" aria-label="Close form" [disabled]="saving()" (click)="closeForm()">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
+        </header>
+        <form class="ac-form" [formGroup]="form" (ngSubmit)="submit()">
+          <div class="form-grid">
+            <label class="form-field">Name <span class="required">*</span>
+              <input type="text" formControlName="name" maxlength="60" placeholder="e.g. Meeting room AC" />
+              @if (form.controls.name.invalid && form.controls.name.touched) { <small class="validation-error">A name of up to 60 characters is required.</small> }
+            </label>
+            <label class="form-field">Site <span class="required">*</span>
+              <select formControlName="siteId">
+                <option value="" disabled>Select site</option>
+                @for (site of sites(); track site.id) { <option [value]="site.id">{{ site.name }}</option> }
+              </select>
+              @if (form.controls.siteId.invalid && form.controls.siteId.touched) { <small class="validation-error">Choose a site.</small> }
+            </label>
+            <label class="form-field">Gateway serial number <span class="required">*</span>
+              <input type="text" formControlName="gatewaySerial" placeholder="e.g. GWY00013" />
+              @if (form.controls.gatewaySerial.invalid && form.controls.gatewaySerial.touched) { <small class="validation-error">The gateway serial is required.</small> }
+            </label>
+            <label class="form-field">Node serial number <span class="required">*</span>
+              <input type="text" formControlName="nodeSerial" placeholder="e.g. NODE00021" />
+              @if (form.controls.nodeSerial.invalid && form.controls.nodeSerial.touched) { <small class="validation-error">The node serial is required.</small> }
+            </label>
+            <label class="form-field">Slave address <span class="required">*</span>
+              <input type="number" min="1" max="247" formControlName="slaveAddress" />
+              @if (form.controls.slaveAddress.invalid && form.controls.slaveAddress.touched) { <small class="validation-error">Use a whole number from 1 to 247.</small> }
+            </label>
+            <label class="form-field">Location <span class="required">*</span>
+              <input type="text" formControlName="locationLabel" maxlength="120" placeholder="e.g. Pune Office, 2nd floor" />
+              @if (form.controls.locationLabel.invalid && form.controls.locationLabel.touched) { <small class="validation-error">Describe where the unit is (up to 120 characters).</small> }
+            </label>
+            <label class="form-field">Latitude
+              <input type="number" step="any" formControlName="lat" placeholder="e.g. 18.5204" />
+              @if (form.controls.lat.invalid && form.controls.lat.touched) { <small class="validation-error">Latitude is between -90 and 90.</small> }
+            </label>
+            <label class="form-field">Longitude
+              <input type="number" step="any" formControlName="lng" placeholder="e.g. 73.8567" />
+              @if (form.controls.lng.invalid && form.controls.lng.touched) { <small class="validation-error">Longitude is between -180 and 180.</small> }
+            </label>
+          </div>
+          @if (editingId()) { <p class="form-hint">Site, gateway, node and slave address identify the device, so they cannot be changed. Remove the unit and add it again to move it.</p> }
+          @if (formError()) { <p class="form-error" role="alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> {{ formError() }}</p> }
+          <footer class="modal-actions">
+            <button type="button" class="secondary-button" [disabled]="saving()" (click)="closeForm()">Cancel</button>
+            <button type="submit" class="primary-button" [disabled]="saving()">
+              @if (saving()) { <span class="loading-spinner"></span> Saving… } @else { {{ editingId() ? "Save changes" : "Register AC unit" }} }
+            </button>
+          </footer>
+        </form>
+      </section>
+    </div>
+  }
+</section>

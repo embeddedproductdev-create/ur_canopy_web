@@ -4,17 +4,26 @@ import {
   type Collection,
   type Document,
 } from "mongodb";
-import type {
-  EnergyMeterAckPacket,
-  MeterIdentity,
-  ParameterCatalogEntry,
-  RegisterDefinition,
+import {
+  normalizeRegisterDataType,
+  type MeterCommandAcknowledgement,
+  type MeterIdentity,
+  type ParameterCatalogEntry,
+  type RegisterDataType,
+  type RegisterDefinition,
 } from "@energy/contracts";
 import type {
+  AcStateUpdate,
+  AcUnitIdentity,
+  AcUnitRecord,
   DuplicatePacket,
   EnergyMeterRecord,
   IngestStore,
   ReadingDocument,
+  MeterCommunicationUpdate,
+  NodeProvisionUpdate,
+  NodeHeartbeatUpdate,
+  NodePublishPeriodAckUpdate,
   TenantSiteScope,
 } from "./store.js";
 import {
@@ -48,9 +57,13 @@ export class MongoIngestStore implements IngestStore {
       parameters: Collection<Document>;
       commands: Collection<Document>;
       readings: Collection<Document>;
+      meterStatus: Collection<Document>;
+      nodes: Collection<Document>;
       rawPackets: Collection<Document>;
       deadLetters: Collection<Document>;
       duplicates: Collection<Document>;
+      acUnits: Collection<Document>;
+      acEvents: Collection<Document>;
     },
   ) {
     this.rawPacketWriter = new UnorderedBatchWriter((documents, options) =>
@@ -68,16 +81,29 @@ export class MongoIngestStore implements IngestStore {
     const client = new MongoClient(uri);
     await client.connect();
     const database = client.db();
-    return new MongoIngestStore(client, {
+    const store = new MongoIngestStore(client, {
       gateways: database.collection("gateways"),
       meters: database.collection("energy_meters"),
       parameters: database.collection("parameter_catalog"),
       commands: database.collection("meter_commands"),
       readings: database.collection("readings_energy"),
+      meterStatus: database.collection("meter_status"),
+      nodes: database.collection("nodes"),
       rawPackets: database.collection("raw_packets"),
       deadLetters: database.collection("dead_letters"),
       duplicates: database.collection("packet_dedup"),
+      acUnits: database.collection("ac_units"),
+      acEvents: database.collection("ac_state_events"),
     });
+    await store.collections.meterStatus.createIndex(
+      { tenantId: 1, GwySerNo: 1, NodeSerNo: 1, SlaveAddr: 1 },
+      { unique: true },
+    );
+    await store.collections.nodes.createIndex(
+      { GwySerNo: 1, NodeSerNo: 1 },
+      { unique: true },
+    );
+    return store;
   }
 
   async findGatewayScope(GwySerNo: string): Promise<TenantSiteScope | null> {
@@ -123,16 +149,20 @@ export class MongoIngestStore implements IngestStore {
         typeof register.ParamIdx !== "number" ||
         (typeof register.Available !== "number" &&
           typeof register.Available !== "boolean") ||
+        (typeof register.Available === "number" &&
+          register.Available !== 0 &&
+          register.Available !== 1) ||
         typeof register.ModbusAddr !== "number" ||
-        typeof register.DataType !== "string"
+        typeof register.DataType !== "string" ||
+        normalizeRegisterDataType(register.DataType) === null
       ) {
         throw new Error("Energy meter register template is missing mapping fields");
       }
       return {
         ParamIdx: register.ParamIdx,
-        Available: register.Available,
+        Available: register.Available as 0 | 1 | boolean,
         ModbusAddr: register.ModbusAddr,
-        DataType: register.DataType,
+        DataType: normalizeRegisterDataType(register.DataType) as RegisterDataType,
       };
     });
 
@@ -140,6 +170,8 @@ export class MongoIngestStore implements IngestStore {
       meterId: meter.meterId,
       tenantId: nullableString(meter.tenantId),
       siteId: nullableString(meter.siteId),
+      ...(typeof meter.ElementAddr === "number" ? { ElementAddr: meter.ElementAddr } : {}),
+      ...(meter.NodeType === 1 ? { NodeType: 1 as const } : {}),
       GwySerNo: meter.GwySerNo,
       NodeSerNo: meter.NodeSerNo,
       SlaveAddr: meter.SlaveAddr,
@@ -173,14 +205,96 @@ export class MongoIngestStore implements IngestStore {
     });
   }
 
+  async provisionNode(node: NodeProvisionUpdate): Promise<void> {
+    const { ErrorCode, ErrorMsg, receivedAt, ...identity } = node;
+    await this.collections.nodes.updateOne(
+      { GwySerNo: identity.GwySerNo, NodeSerNo: identity.NodeSerNo },
+      {
+        $set: {
+          ...identity,
+          lastProvisionAttemptAt: receivedAt,
+          lastProvisionErrorCode: ErrorCode,
+          lastProvisionErrorMsg: ErrorMsg,
+          updatedAt: receivedAt,
+          ...(ErrorCode === 0
+            ? { provisioned: true, provisionedAt: receivedAt }
+            : {}),
+        },
+        $setOnInsert: {
+          createdAt: receivedAt,
+          ...(ErrorCode === 0 ? {} : { provisioned: false }),
+        },
+      },
+      { upsert: true },
+    );
+  }
+
+  async updateNodeHeartbeat(update: NodeHeartbeatUpdate): Promise<void> {
+    const { heartbeat, receivedAt } = update;
+    await this.collections.nodes.updateOne(
+      { GwySerNo: heartbeat.GwySerNo, NodeSerNo: heartbeat.NodeSerNo },
+      {
+        $set: {
+          tenantId: update.tenantId,
+          siteId: update.siteId,
+          ElementAddr: heartbeat.ElementAddr,
+          NodeType: heartbeat.NodeType,
+          MajVersion: heartbeat.MajVersion,
+          MinVersion: heartbeat.MinVersion,
+          PatchVersion: heartbeat.PatchVersion,
+          UptimeHrs: heartbeat.UptimeHrs,
+          PublishPeriodSec: heartbeat.PublishPeriodSec,
+          // The API only configures nodes with provisioned === true; the packet sends 0/1.
+          provisioned: heartbeat.Provisioned === 1,
+          lastHeartbeatAt: receivedAt,
+          lastHeartbeatMsgSeqNo: heartbeat.MsgSeqNo,
+          lastHeartbeatErrorCode: heartbeat.ErrorCode,
+          lastHeartbeatErrorMsg: heartbeat.ErrorMsg,
+          updatedAt: receivedAt,
+        },
+        $setOnInsert: { createdAt: receivedAt },
+      },
+      { upsert: true },
+    );
+  }
+
+  async acknowledgeNodePublishPeriod(
+    update: NodePublishPeriodAckUpdate,
+  ): Promise<void> {
+    const { packet, receivedAt } = update;
+    await this.collections.nodes.updateOne(
+      { GwySerNo: packet.GwySerNo, NodeSerNo: packet.NodeSerNo },
+      {
+        $set: {
+          tenantId: update.tenantId,
+          siteId: update.siteId,
+          ElementAddr: packet.ElementAddr,
+          NodeType: packet.NodeType,
+          lastPublishPeriodAckAt: receivedAt,
+          lastPublishPeriodAckMsgSeqNo: packet.MsgSeqNo,
+          lastPublishPeriodAckErrorCode: packet.ErrorCode,
+          lastPublishPeriodAckErrorMsg: packet.ErrorMsg,
+          updatedAt: receivedAt,
+          ...(packet.ErrorCode === 0
+            ? { PublishPeriodSec: packet.PublishPeriodSec }
+            : {}),
+        },
+        $setOnInsert: {
+          createdAt: receivedAt,
+          provisioned: false,
+        },
+      },
+      { upsert: true },
+    );
+  }
+
   async acknowledgeMeterCommand(
-    packet: EnergyMeterAckPacket,
+    packet: MeterCommandAcknowledgement,
     receivedAt: Date,
   ): Promise<boolean> {
     if (
       typeof packet.GwySerNo !== "string" ||
       typeof packet.NodeSerNo !== "string" ||
-      packet.SlaveAddr === undefined ||
       packet.MsgSeqNo === undefined ||
       packet.ErrorCode === undefined
     ) {
@@ -255,6 +369,85 @@ export class MongoIngestStore implements IngestStore {
 
   async insertReadings(documents: ReadingDocument[]): Promise<void> {
     await this.readingsWriter.enqueue(documents);
+  }
+
+  async updateMeterCommunication(update: MeterCommunicationUpdate): Promise<void> {
+    await this.collections.meterStatus.updateOne(
+      {
+        tenantId: update.tenantId,
+        GwySerNo: update.GwySerNo,
+        NodeSerNo: update.NodeSerNo,
+        SlaveAddr: update.SlaveAddr,
+      },
+      {
+        $set: {
+          ...update,
+          lastCommunicationAt: update.receivedAt,
+          updatedAt: update.receivedAt,
+        },
+        $setOnInsert: { createdAt: update.receivedAt },
+      },
+      { upsert: true },
+    );
+  }
+
+  async findAcUnit(identity: AcUnitIdentity): Promise<AcUnitRecord | null> {
+    const unit = await this.collections.acUnits.findOne({
+      GwySerNo: identity.GwySerNo,
+      NodeSerNo: identity.NodeSerNo,
+      SlaveAddr: identity.SlaveAddr,
+      enabled: true,
+    });
+    if (!unit) return null;
+    if (
+      typeof unit.tenantId !== "string" ||
+      typeof unit.siteId !== "string" ||
+      typeof unit.acId !== "string"
+    ) {
+      throw new Error("AC unit document is missing tenant, site or id");
+    }
+    return {
+      tenantId: unit.tenantId,
+      siteId: unit.siteId,
+      acId: unit.acId,
+      GwySerNo: identity.GwySerNo,
+      NodeSerNo: identity.NodeSerNo,
+      SlaveAddr: identity.SlaveAddr,
+    };
+  }
+
+  async recordAcState(update: AcStateUpdate): Promise<void> {
+    const { unit } = update;
+    // History is append-only: every report is kept, whatever order it arrives in.
+    await this.collections.acEvents.insertOne({
+      tenantId: unit.tenantId,
+      siteId: unit.siteId,
+      acId: unit.acId,
+      deviceId: unit.acId,
+      GwySerNo: unit.GwySerNo,
+      NodeSerNo: unit.NodeSerNo,
+      SlaveAddr: unit.SlaveAddr,
+      JsonPacketID: update.JsonPacketID,
+      source: update.source,
+      currACState: update.currACState,
+      receivedAt: update.receivedAt,
+    });
+    // The unit's current state only moves forward in time.
+    await this.collections.acUnits.updateOne(
+      {
+        tenantId: unit.tenantId,
+        siteId: unit.siteId,
+        acId: unit.acId,
+        lastSeenAt: { $not: { $gt: update.receivedAt } },
+      },
+      {
+        $set: {
+          state: update.currACState,
+          lastSeenAt: update.receivedAt,
+          updatedAt: update.receivedAt,
+        },
+      },
+    );
   }
 
   async close(): Promise<void> {

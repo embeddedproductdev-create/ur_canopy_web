@@ -1,8 +1,32 @@
-import { MongoClient, ObjectId, type ChangeStream, type Collection, type Document } from "mongodb";
+import { MongoClient, MongoServerError, ObjectId, type ChangeStream, type Collection, type Document } from "mongodb";
 import type { RegisterDefinition } from "@energy/contracts";
 import { applyAcknowledgedToMeter } from "./meter-outcome.js";
-import type { CommandWatcher, GatewayRecord, MeterStore, NewCommand } from "./ports.js";
-import type { Claims, CommandRecord, CommandStatus, MeterRecord } from "./types.js";
+import type {
+  AcStore,
+  AcUnitPatch,
+  CommandWatcher,
+  EnergyBucket,
+  EnergyBucketQuery,
+  GatewayRecord,
+  InsightsStore,
+  MeterStatusInfo,
+  MeterStore,
+  NewCommand,
+  SiteInfo,
+} from "./ports.js";
+
+const BUCKET_FORMATS = { hour: "%Y-%m-%dT%H", day: "%Y-%m-%d", month: "%Y-%m" } as const;
+import type {
+  AcUnitRecord,
+  AlertListQuery,
+  AlertRecord,
+  AlertSeverity,
+  AlertStatus,
+  Claims,
+  CommandRecord,
+  CommandStatus,
+  MeterRecord,
+} from "./types.js";
 
 type Waiter = (command: CommandRecord) => void;
 
@@ -21,6 +45,8 @@ function toMeter(doc: Document): MeterRecord {
     NodeSerNo: doc.NodeSerNo as string,
     SlaveAddr: Number(doc.SlaveAddr),
     ...(typeof doc.label === "string" ? { label: doc.label } : {}),
+    ...(typeof doc.ElementAddr === "number" ? { ElementAddr: doc.ElementAddr } : {}),
+    ...(doc.NodeType === 1 ? { NodeType: 1 as const } : {}),
     registerTemplate: (doc.registerTemplate ?? []) as RegisterDefinition[],
     enabled: doc.enabled !== false,
     ...(typeof doc.configStatus === "string"
@@ -30,8 +56,84 @@ function toMeter(doc: Document): MeterRecord {
   };
 }
 
+function toAcUnit(doc: Document): AcUnitRecord {
+  const location = (doc.location ?? {}) as Document;
+  const coordinate = (value: unknown): number | null => (typeof value === "number" ? value : null);
+  const hasState = typeof doc.state === "object" && doc.state !== null && !Array.isArray(doc.state);
+  return {
+    acId: String(doc.acId),
+    tenantId: String(doc.tenantId),
+    siteId: String(doc.siteId),
+    name: String(doc.name ?? doc.acId),
+    GwySerNo: String(doc.GwySerNo),
+    NodeSerNo: String(doc.NodeSerNo),
+    SlaveAddr: Number(doc.SlaveAddr),
+    location: {
+      label: typeof location.label === "string" ? location.label : "",
+      lat: coordinate(location.lat),
+      lng: coordinate(location.lng),
+    },
+    enabled: doc.enabled !== false,
+    state: hasState ? (doc.state as Record<string, unknown>) : null,
+    lastSeenAt: doc.lastSeenAt instanceof Date ? doc.lastSeenAt : null,
+    createdAt: doc.createdAt instanceof Date ? doc.createdAt : new Date(0),
+    updatedAt: doc.updatedAt instanceof Date ? doc.updatedAt : new Date(0),
+  };
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function isAlertSeverity(value: unknown): value is AlertSeverity {
+  return value === "critical" || value === "warning" || value === "info";
+}
+
+function isAlertStatus(value: unknown): value is AlertStatus {
+  return value === "open" || value === "acknowledged" || value === "resolved";
+}
+
+function toAlert(doc: Document, siteName: string | undefined): AlertRecord {
+  const createdAt = doc.createdAt instanceof Date ? doc.createdAt : new Date(doc.createdAt);
+  const resolvedSiteName = typeof doc.siteName === "string" ? doc.siteName : siteName;
+  const id =
+    typeof doc.alertId === "string"
+      ? doc.alertId
+      : doc._id instanceof ObjectId
+        ? doc._id.toHexString()
+        : String(doc._id ?? "");
+  if (
+    id.length === 0 ||
+    typeof doc.tenantId !== "string" ||
+    typeof doc.siteId !== "string" ||
+    typeof resolvedSiteName !== "string" ||
+    typeof doc.deviceName !== "string" ||
+    typeof doc.deviceType !== "string" ||
+    typeof doc.category !== "string" ||
+    typeof doc.message !== "string" ||
+    !isAlertSeverity(doc.severity) ||
+    !isAlertStatus(doc.status) ||
+    Number.isNaN(createdAt.getTime())
+  ) {
+    throw new Error("Alert document is missing required fields or contains invalid values");
+  }
+  return {
+    id,
+    tenantId: doc.tenantId,
+    siteId: doc.siteId,
+    siteName: resolvedSiteName,
+    deviceName: doc.deviceName,
+    deviceType: doc.deviceType,
+    category: doc.category,
+    message: doc.message,
+    severity: doc.severity,
+    status: doc.status,
+    createdAt,
+  };
+}
+
 /** MongoDB-backed MeterStore. Command resolution is watched through a change stream. */
-export class MongoMeterStore implements MeterStore, CommandWatcher {
+export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStore, AcStore {
   private readonly waiters = new Map<string, Waiter[]>();
   private stream: ChangeStream | undefined;
   private closed = false;
@@ -41,7 +143,13 @@ export class MongoMeterStore implements MeterStore, CommandWatcher {
     private readonly gateways: Collection,
     private readonly meters: Collection,
     private readonly commands: Collection,
+    private readonly nodeSequences: Collection,
+    private readonly nodes: Collection,
     private readonly sites: Collection,
+    private readonly alerts: Collection,
+    private readonly readings: Collection,
+    private readonly meterStatus: Collection,
+    private readonly acUnits: Collection,
   ) {}
 
   static async connect(uri: string): Promise<MongoMeterStore> {
@@ -53,16 +161,95 @@ export class MongoMeterStore implements MeterStore, CommandWatcher {
       database.collection("gateways"),
       database.collection("energy_meters"),
       database.collection("meter_commands"),
+      database.collection("node_sequences"),
+      database.collection("nodes"),
       database.collection("sites"),
+      database.collection("alerts"),
+      database.collection("readings_energy"),
+      database.collection("meter_status"),
+      database.collection("ac_units"),
+    );
+    await store.nodeSequences.createIndex(
+      { GwySerNo: 1, NodeSerNo: 1 },
+      { unique: true },
+    );
+    await store.alerts.createIndex(
+      { tenantId: 1, siteId: 1, status: 1, createdAt: -1 },
+      { name: "scoped_alert_status_created" },
     );
     store.watchCommands();
     return store;
+  }
+
+  /** True when MongoDB answers a ping. */
+  async ping(): Promise<boolean> {
+    try {
+      await this.client.db().command({ ping: 1 });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async close(): Promise<void> {
     this.closed = true;
     await this.stream?.close();
     await this.client.close();
+  }
+
+  async listAlerts(claims: Claims, query: AlertListQuery): Promise<AlertRecord[]> {
+    const filter = this.alertFilter(claims, query.status);
+    const term = query.search.trim();
+    if (term.length > 0) {
+      const expression = new RegExp(escapeRegex(term), "i");
+      filter.$or = [
+        { alertId: expression },
+        { deviceName: expression },
+        { deviceType: expression },
+        { category: expression },
+        { message: expression },
+        { siteName: expression },
+      ];
+    }
+
+    let cursor = this.alerts.find(filter).sort({ createdAt: -1, _id: -1 });
+    if (query.limit !== undefined) cursor = cursor.limit(query.limit);
+    const documents = await cursor.toArray();
+    const siteIds = [...new Set(
+      documents
+        .map((document) => document.siteId)
+        .filter((siteId): siteId is string => typeof siteId === "string"),
+    )];
+    const sites = siteIds.length === 0
+      ? []
+      : await this.sites.find(
+          { tenantId: claims.tenantId, siteId: { $in: siteIds } },
+          { projection: { siteId: 1, name: 1 } },
+        ).toArray();
+    const siteNameById = new Map(
+      sites.map((site) => [String(site.siteId), String(site.name ?? site.siteId)]),
+    );
+    return documents.map((document) =>
+      toAlert(
+        document,
+        typeof document.siteId === "string"
+          ? siteNameById.get(document.siteId)
+          : undefined,
+      ),
+    );
+  }
+
+  async countOpenAlerts(claims: Claims): Promise<number> {
+    return this.alerts.countDocuments(this.alertFilter(claims, "open"));
+  }
+
+  private alertFilter(claims: Claims, status: AlertStatus | "all"): Document {
+    const siteScoped = claims.role === "site_manager" || claims.role === "viewer";
+    return {
+      tenantId: claims.tenantId,
+      ...(siteScoped ? { siteId: { $in: [...claims.siteIds] } } : {}),
+      ...(status === "all" ? {} : { status }),
+    };
   }
 
   async findGateway(tenantId: string, GwySerNo: string): Promise<GatewayRecord | null> {
@@ -81,22 +268,157 @@ export class MongoMeterStore implements MeterStore, CommandWatcher {
     return (await this.meters.find(filter).sort({ meterId: 1 }).toArray()).map(toMeter);
   }
 
-  async listSites(claims: Claims) {
+  async listAcUnits(tenantId: string, siteIds: readonly string[] | null): Promise<AcUnitRecord[]> {
+    const filter: Document = {
+      tenantId,
+      enabled: { $ne: false },
+      ...(siteIds === null ? {} : { siteId: { $in: [...siteIds] } }),
+    };
+    return (await this.acUnits.find(filter).sort({ createdAt: 1, acId: 1 }).toArray()).map(toAcUnit);
+  }
+
+  async getAcUnit(tenantId: string, acId: string): Promise<AcUnitRecord | null> {
+    const unit = await this.acUnits.findOne({ tenantId, acId, enabled: { $ne: false } });
+    return unit ? toAcUnit(unit) : null;
+  }
+
+  async findAcUnitBySlot(
+    tenantId: string,
+    GwySerNo: string,
+    NodeSerNo: string,
+    SlaveAddr: number,
+  ): Promise<AcUnitRecord | null> {
+    const unit = await this.acUnits.findOne({ tenantId, GwySerNo, NodeSerNo, SlaveAddr });
+    return unit ? toAcUnit(unit) : null;
+  }
+
+  async insertAcUnit(unit: AcUnitRecord): Promise<boolean> {
+    try {
+      await this.acUnits.insertOne({ ...unit });
+      return true;
+    } catch (error) {
+      if (error instanceof MongoServerError && error.code === 11000) return false;
+      throw error;
+    }
+  }
+
+  async updateAcUnit(
+    tenantId: string,
+    acId: string,
+    patch: AcUnitPatch,
+    at: Date,
+  ): Promise<AcUnitRecord | null> {
+    const updated = await this.acUnits.findOneAndUpdate(
+      { tenantId, acId },
+      { $set: { ...patch, updatedAt: at } },
+      { returnDocument: "after" },
+    );
+    return updated ? toAcUnit(updated) : null;
+  }
+
+  async listSites(claims: Claims): Promise<SiteInfo[]> {
     const scoped = claims.role === "site_manager" || claims.role === "viewer";
     const filter: Document = {
       tenantId: claims.tenantId,
       ...(scoped ? { siteId: { $in: [...claims.siteIds] } } : {}),
     };
-    return (await this.sites.find(filter).toArray()).map((site) => ({
+    const text = (value: unknown) => (typeof value === "string" ? value : "");
+    return (await this.sites.find(filter).sort({ name: 1 }).toArray()).map((site) => ({
       id: String(site.siteId),
       tenantId: claims.tenantId,
       name: String(site.name ?? site.siteId),
+      state: text(site.state),
+      city: text(site.city),
+      zone: text(site.zone),
+    }));
+  }
+
+  async listMeterStatuses(tenantId: string, siteIds: readonly string[]): Promise<MeterStatusInfo[]> {
+    const documents = await this.meterStatus
+      .find(
+        { tenantId, siteId: { $in: [...siteIds] } },
+        { projection: { meterId: 1, siteId: 1, status: 1, lastCommunicationAt: 1 } },
+      )
+      .toArray();
+    return documents
+      .filter((doc) => typeof doc.meterId === "string" && doc.lastCommunicationAt instanceof Date)
+      .map((doc) => ({
+        meterId: doc.meterId as string,
+        siteId: String(doc.siteId),
+        status: doc.status === "online" ? "online" : "communication_lost",
+        lastCommunicationAt: doc.lastCommunicationAt as Date,
+      }));
+  }
+
+  async energyBuckets(query: EnergyBucketQuery): Promise<EnergyBucket[]> {
+    if (query.siteIds.length === 0) return [];
+    const documents = await this.readings
+      .aggregate([
+        {
+          $match: {
+            tenantId: query.tenantId,
+            siteId: { $in: [...query.siteIds] },
+            receivedAt: { $gte: query.from, $lt: query.to },
+            "values.energy_kwh": { $type: "number" },
+          },
+        },
+        { $sort: { receivedAt: 1 } },
+        {
+          $group: {
+            _id: {
+              meterId: "$meterId",
+              siteId: "$siteId",
+              bucket: {
+                $dateToString: {
+                  format: BUCKET_FORMATS[query.grain],
+                  date: "$receivedAt",
+                  timezone: query.timeZone,
+                },
+              },
+            },
+            first: { $first: "$values.energy_kwh" },
+            last: { $last: "$values.energy_kwh" },
+          },
+        },
+      ])
+      .toArray();
+    return documents.map((doc) => ({
+      meterId: String(doc._id.meterId),
+      siteId: String(doc._id.siteId),
+      bucket: String(doc._id.bucket),
+      first: Number(doc.first),
+      last: Number(doc.last),
     }));
   }
 
   async getMeter(tenantId: string, meterId: string): Promise<MeterRecord | null> {
     const doc = await this.meters.findOne({ tenantId, meterId });
     return doc ? toMeter(doc) : null;
+  }
+
+  async findNodeElementAddr(
+    tenantId: string,
+    GwySerNo: string,
+    NodeSerNo: string,
+  ): Promise<number | null> {
+    const node = await this.nodes.findOne({
+      tenantId,
+      GwySerNo,
+      NodeSerNo,
+      NodeType: 1,
+      provisioned: true,
+    });
+    if (typeof node?.ElementAddr === "number") return node.ElementAddr;
+
+    const meter = await this.meters.findOne(
+      { tenantId, GwySerNo, NodeSerNo, NodeType: 1 },
+      { projection: { ElementAddr: 1 } },
+    );
+    return typeof meter?.ElementAddr === "number" ? meter.ElementAddr : null;
+  }
+
+  async countActiveMetersOnNode(GwySerNo: string, NodeSerNo: string): Promise<number> {
+    return this.meters.countDocuments({ GwySerNo, NodeSerNo, enabled: { $ne: false } });
   }
 
   async findMeterBySlot(
@@ -114,13 +436,23 @@ export class MongoMeterStore implements MeterStore, CommandWatcher {
     return docs.map(toCommand);
   }
 
-  async nextMsgSeqNo(GwySerNo: string): Promise<number> {
-    const updated = await this.gateways.findOneAndUpdate(
-      { GwySerNo },
-      [{ $set: { msgSeq: { $mod: [{ $add: [{ $ifNull: ["$msgSeq", -1] }, 1] }, 65536] } } }],
-      { returnDocument: "after" },
+  async nextMsgSeqNo(GwySerNo: string, NodeSerNo: string): Promise<number> {
+    const updated = await this.nodeSequences.findOneAndUpdate(
+      { GwySerNo, NodeSerNo },
+      [
+        {
+          $set: {
+            msgSeq: {
+              $mod: [{ $add: [{ $ifNull: ["$msgSeq", -1] }, 1] }, 65536],
+            },
+          },
+        },
+      ],
+      { returnDocument: "after", upsert: true },
     );
-    if (!updated) throw new Error(`Gateway ${GwySerNo} not found`);
+    if (!updated) {
+      throw new Error(`Could not allocate MsgSeqNo for ${GwySerNo}/${NodeSerNo}`);
+    }
     return Number(updated.msgSeq);
   }
 
@@ -161,6 +493,8 @@ export class MongoMeterStore implements MeterStore, CommandWatcher {
       {
         $set: {
           ...(record.label === undefined ? {} : { label: record.label }),
+          ElementAddr: record.ElementAddr,
+          NodeType: record.NodeType,
           registerTemplate: record.registerTemplate,
           enabled: record.enabled,
           configStatus: record.configStatus,
@@ -172,6 +506,8 @@ export class MongoMeterStore implements MeterStore, CommandWatcher {
           GwySerNo: record.GwySerNo,
           NodeSerNo: record.NodeSerNo,
           SlaveAddr: record.SlaveAddr,
+          // ElementAddr/NodeType are in $set (which also applies on insert); MongoDB rejects
+          // a field named in both $set and $setOnInsert.
           createdAt: record.updatedAt,
         },
       },

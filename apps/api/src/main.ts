@@ -1,6 +1,8 @@
 import { createServer } from "node:http";
+import { createAcService } from "./ac-service.js";
 import { loadConfig } from "./config.js";
 import { createHandler } from "./http.js";
+import { createInsightsService } from "./insights.js";
 import { createMeterService } from "./meter-service.js";
 import { connectCommandBus } from "./mqtt-bus.js";
 import { MongoMeterStore } from "./mongo-store.js";
@@ -20,7 +22,12 @@ async function start(): Promise<void> {
   });
   const handle = createHandler({
     service,
+    insights: createInsightsService({ store, timeZone: config.timeZone }),
+    acUnits: createAcService({ store }),
+    health: async () => ({ mongo: await store.ping(), mqtt: bus.connected() }),
     listSites: (claims) => store.listSites(claims),
+    listAlerts: (claims, query) => store.listAlerts(claims, query),
+    countOpenAlerts: (claims) => store.countOpenAlerts(claims),
     jwtSecret: config.jwtSecret,
     devLoginEnabled: config.devLoginEnabled,
     corsOrigin: config.corsOrigin,
@@ -41,6 +48,7 @@ async function start(): Promise<void> {
         path,
         headers,
         body: chunks.length > 0 ? Buffer.concat(chunks).toString("utf8") : undefined,
+        query: url.searchParams,
       }).then((result) => {
         response.writeHead(result.status, result.headers);
         response.end(result.body === undefined ? undefined : JSON.stringify(result.body));

@@ -1,4 +1,7 @@
 {
+  "100": "nodeProvision",
+  "106": "nodeHeartbeat",
+  "107": "publishPeriodConfigAck",
   "151": "energyMeterCommand",
   "160": "energyMeterCommandAck",
   "152": "energyMeterReadings",

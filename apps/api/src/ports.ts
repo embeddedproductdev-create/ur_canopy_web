@@ -1,4 +1,12 @@
-import type { CommandRecord, CommandStatus, MeterRecord } from "./types.js";
+import type {
+  AcUnitRecord,
+  AlertListQuery,
+  AlertRecord,
+  Claims,
+  CommandRecord,
+  CommandStatus,
+  MeterRecord,
+} from "./types.js";
 
 export interface GatewayRecord {
   tenantId: string;
@@ -9,6 +17,8 @@ export interface GatewayRecord {
 export type NewCommand = Omit<CommandRecord, "commandId">;
 
 export interface MeterStore {
+  listAlerts(claims: Claims, query: AlertListQuery): Promise<AlertRecord[]>;
+  countOpenAlerts(claims: Claims): Promise<number>;
   findGateway(tenantId: string, GwySerNo: string): Promise<GatewayRecord | null>;
   nodeOwnedByOtherTenant(tenantId: string, NodeSerNo: string): Promise<boolean>;
   listMeters(tenantId: string, siteIds: readonly string[] | null): Promise<MeterRecord[]>;
@@ -19,9 +29,16 @@ export interface MeterStore {
     NodeSerNo: string,
     SlaveAddr: number,
   ): Promise<MeterRecord | null>;
+  /** Enabled meters configured on one RS485 node (physical bus), across all slave addresses. */
+  countActiveMetersOnNode(GwySerNo: string, NodeSerNo: string): Promise<number>;
+  findNodeElementAddr(
+    tenantId: string,
+    GwySerNo: string,
+    NodeSerNo: string,
+  ): Promise<number | null>;
   listCommands(tenantId: string, meterId: string): Promise<CommandRecord[]>;
-  /** Allocates the next MsgSeqNo (0-65535, wrapping) for the gateway. */
-  nextMsgSeqNo(GwySerNo: string): Promise<number>;
+  /** Allocates the next MsgSeqNo (0-65535, wrapping) for the node. */
+  nextMsgSeqNo(GwySerNo: string, NodeSerNo: string): Promise<number>;
   /** Inserts a pending command; null when another command for the slot is still pending. */
   insertPendingCommand(command: NewCommand): Promise<CommandRecord | null>;
   getCommand(commandId: string): Promise<CommandRecord | null>;
@@ -33,6 +50,74 @@ export interface MeterStore {
   ): Promise<boolean>;
   /** Applies the meter change of an acknowledged command. */
   applyAcknowledged(command: CommandRecord, siteName?: string): Promise<MeterRecord>;
+}
+
+export interface SiteInfo {
+  id: string;
+  tenantId: string;
+  name: string;
+  state: string;
+  city: string;
+  zone: string;
+}
+
+export interface MeterStatusInfo {
+  meterId: string;
+  siteId: string;
+  status: "online" | "communication_lost";
+  lastCommunicationAt: Date;
+}
+
+export type EnergyGrain = "hour" | "day" | "month";
+
+export interface EnergyBucketQuery {
+  tenantId: string;
+  siteIds: readonly string[];
+  from: Date;
+  /** Exclusive. */
+  to: Date;
+  grain: EnergyGrain;
+  timeZone: string;
+}
+
+/**
+ * First and last cumulative `energy_kwh` reading of one meter inside one calendar bucket.
+ * Bucket keys: hour `YYYY-MM-DDTHH`, day `YYYY-MM-DD`, month `YYYY-MM`, in the query time zone.
+ */
+export interface EnergyBucket {
+  meterId: string;
+  siteId: string;
+  bucket: string;
+  first: number;
+  last: number;
+}
+
+/** Fields an administrator may change on a registered AC unit. */
+export type AcUnitPatch = Partial<Pick<AcUnitRecord, "name" | "location" | "enabled" | "siteId">>;
+
+export interface AcStore {
+  /** Enabled units of a company, oldest first. `siteIds` null means every site. */
+  listAcUnits(tenantId: string, siteIds: readonly string[] | null): Promise<AcUnitRecord[]>;
+  /** An enabled unit by id. */
+  getAcUnit(tenantId: string, acId: string): Promise<AcUnitRecord | null>;
+  /** A unit by its device slot, whether or not it was removed (so it can be re-activated). */
+  findAcUnitBySlot(tenantId: string, GwySerNo: string, NodeSerNo: string, SlaveAddr: number): Promise<AcUnitRecord | null>;
+  /** False when the unit's id or device slot already exists. */
+  insertAcUnit(unit: AcUnitRecord): Promise<boolean>;
+  /** Null when the unit does not exist. */
+  updateAcUnit(tenantId: string, acId: string, patch: AcUnitPatch, at: Date): Promise<AcUnitRecord | null>;
+}
+
+/** Read model behind the dashboard and analytics endpoints. */
+export interface InsightsStore {
+  /** Enabled AC units the caller may see (the same scope as `listSites`). */
+  listAcUnits(tenantId: string, siteIds: readonly string[] | null): Promise<AcUnitRecord[]>;
+  /** Sites the caller may see: the whole tenant for admins, only `claims.siteIds` otherwise. */
+  listSites(claims: Claims): Promise<SiteInfo[]>;
+  listMeters(tenantId: string, siteIds: readonly string[] | null): Promise<MeterRecord[]>;
+  listMeterStatuses(tenantId: string, siteIds: readonly string[]): Promise<MeterStatusInfo[]>;
+  energyBuckets(query: EnergyBucketQuery): Promise<EnergyBucket[]>;
+  listAlerts(claims: Claims, query: AlertListQuery): Promise<AlertRecord[]>;
 }
 
 export interface CommandWatcher {

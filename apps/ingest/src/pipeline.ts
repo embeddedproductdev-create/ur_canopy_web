@@ -37,9 +37,9 @@ function stableValue(value: unknown, parentKey?: string): unknown {
     const values = value.map((item) => stableValue(item));
     if (parentKey === "Readings") {
       return values.sort((left, right) => {
-        const leftIndex = isRecord(left) && typeof left.Idx === "number" ? left.Idx : 0;
+      const leftIndex = isRecord(left) && typeof left.ParamIdx === "number" ? left.ParamIdx : 0;
         const rightIndex =
-          isRecord(right) && typeof right.Idx === "number" ? right.Idx : 0;
+        isRecord(right) && typeof right.ParamIdx === "number" ? right.ParamIdx : 0;
         return leftIndex - rightIndex;
       });
     }

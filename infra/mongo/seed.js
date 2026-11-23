@@ -69,6 +69,16 @@ for (const site of siteRows) {
       registerTemplate
     }
   );
+  // Remove catalog rows that clash with the configured numbering (for example the old
+  // 1-based ParamIdx rows) so the upserts below do not hit the unique key/ParamIdx indexes.
+  database.getCollection("parameter_catalog").deleteMany({
+    tenantId: site.tenantId,
+    siteId: site.siteId,
+    $or: parameterRows.flatMap((parameter) => [
+      { key: parameter.key, ParamIdx: { $ne: parameter.ParamIdx } },
+      { ParamIdx: parameter.ParamIdx, key: { $ne: parameter.key } }
+    ])
+  });
   for (const parameter of parameterRows) {
     upsertBy(
       "parameter_catalog",

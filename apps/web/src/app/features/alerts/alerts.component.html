@@ -24,7 +24,7 @@
           </thead>
           <tbody>
             @for (alert of visibleAlerts(); track alert.id) {
-              <tr>
+              <tr [class.alert-highlight]="alert.id === highlightedAlertId()" [attr.data-alert-id]="alert.id">
                 <td><span class="date-pill">{{ formatDate(alert.createdAt) }}</span></td>
                 <td>{{ formatTime(alert.createdAt) }}</td>
                 <td>{{ alert.deviceName }}</td>

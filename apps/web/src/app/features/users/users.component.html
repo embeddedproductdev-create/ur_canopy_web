@@ -1,0 +1,34 @@
+<section class="users-page">
+  @if (signedIn(); as me) {
+    <p class="signed-in">
+      Signed in as <strong>{{ me.name }}</strong> · {{ me.label }} · access to {{ me.sites }}
+    </p>
+  }
+
+  <div class="table-card">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Role</th>
+          <th scope="col">Can see</th>
+          <th scope="col">Pages</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (access of roles; track access.role) {
+          <tr class="role-row" [class.current]="access.role === signedIn()?.role">
+            <th scope="row" class="role-name">{{ access.label }}</th>
+            <td class="role-scope">{{ access.scope }}</td>
+            <td class="role-pages">{{ access.pages }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <p class="users-note">
+    <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+    Accounts are not managed here yet. Sign-in uses the development role picker, so adding or removing
+    people needs a real identity provider first.
+  </p>
+</section>

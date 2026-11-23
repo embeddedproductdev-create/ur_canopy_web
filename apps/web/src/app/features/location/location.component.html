@@ -1,0 +1,42 @@
+<section class="location-page">
+  @if (loading()) {
+    <div class="page-state"><span class="loading-spinner"></span> Loading locations…</div>
+  } @else if (error()) {
+    <div class="page-state error-state" role="alert">
+      <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+      <span>{{ error() }}</span>
+      <button type="button" (click)="retry()">Try again</button>
+    </div>
+  } @else if (rows().length === 0) {
+    <p class="location-empty">No sites are assigned to you yet.</p>
+  } @else {
+    <div class="table-card">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Site</th>
+            <th scope="col">City</th>
+            <th scope="col">State</th>
+            <th scope="col">Zone</th>
+            <th scope="col">Meters</th>
+            <th scope="col">Today</th>
+            <th scope="col">Last packet</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows(); track row.id) {
+            <tr class="location-row">
+              <th scope="row" class="cell-site">{{ row.name }}</th>
+              <td class="cell-city">{{ row.city }}</td>
+              <td class="cell-state">{{ row.state }}</td>
+              <td class="cell-zone">{{ row.zone }}</td>
+              <td class="cell-meters" [class.has-offline]="row.hasOffline">{{ row.meters }}</td>
+              <td class="cell-kwh">{{ row.kwh }}</td>
+              <td class="cell-seen">{{ row.seen }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

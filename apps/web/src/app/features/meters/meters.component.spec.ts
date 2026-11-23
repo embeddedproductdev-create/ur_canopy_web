@@ -2,13 +2,15 @@ import { provideAnimations } from "@angular/platform-browser/animations";
 import { fakeAsync, TestBed, tick } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { ToastrService } from "ngx-toastr";
-import { delay, Observable, of } from "rxjs";
+import { delay, Observable, of, throwError } from "rxjs";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
 import type { AlertQuery, EnergyDataPort } from "../../core/data/energy-data.port";
 import type {
+  AcUnit,
   AnalyticsData,
   AnalyticsFilters,
+  AlertNotificationFeed,
   DashboardData,  DashboardFilters,
   DashboardOverview,
   DataScope,
@@ -18,7 +20,8 @@ import type {
   MeterCommandResult,
   MeterCommandStatus,
   MeterInput,
-  Site
+  Site,
+  SystemHealth
 } from "../../core/models";
 import { ANALYTICS_SAMPLE } from "../../core/data/analytics-sample";
 import { SAMPLE_SITES } from "../../core/models";
@@ -35,10 +38,17 @@ class FakeEnergyData implements EnergyDataPort {
   readonly getDashboard = (_scope: DataScope, _filters: DashboardFilters): Observable<DashboardData> =>
     of({ kpis: [], energy: [], temperature: [] });
   readonly getDashboardOverview = (_scope: DataScope): Observable<DashboardOverview> =>
-    of({ sites: 0, acs: 0, severe: 0, moderate: 0, low: 0, locations: [] });
+    of({ sites: 0, meters: 0, acs: { total: 0, on: 0, online: 0, offline: 0 }, severe: 0, moderate: 0, low: 0, lastSeenAt: null, locations: [] });
+  readonly getAcUnits = (): Observable<readonly AcUnit[]> => of([]);
+  readonly saveAcUnit = (): Observable<AcUnit> => throwError(() => new Error("not used here"));
+  readonly removeAcUnit = (): Observable<void> => of(undefined);
+  readonly getHealth = (): Observable<SystemHealth> =>
+    of({ status: "ok", mongo: "up", mqtt: "connected", time: "2026-11-21T10:00:00.000Z" });
   readonly getAnalytics = (_scope: DataScope, _filters: AnalyticsFilters): Observable<AnalyticsData> =>
     of(ANALYTICS_SAMPLE);
   readonly getAlerts = (_scope: DataScope, _query: AlertQuery): Observable<readonly EnergyAlert[]> => of([]);
+  readonly getNotifications = (_scope: DataScope): Observable<AlertNotificationFeed> =>
+    of({ count: 0, items: [] });
   getMeters(_scope: DataScope): Observable<readonly Meter[]> {
     this.meterLoads += 1;
     return of([SAMPLE_METER]);
@@ -96,7 +106,7 @@ const SAMPLE_METER: Meter = {
   status: "online",
   lastSeen: "2026-10-27T00:00:00.000Z",
   registers: [
-    { ParamIdx: 1, Available: 1, ModbusAddr: 4000, DataType: "FLOAT32" }
+    { ParamIdx: 0, Available: 1, ModbusAddr: 4000, DataType: "FLOAT" }
   ]
 };
 
@@ -171,20 +181,20 @@ describe("MetersComponent", () => {
     fixture.destroy();
   }));
 
-  it("limits a template to 30 register rows", fakeAsync(() => {
+  it("limits a template to 26 register rows", fakeAsync(() => {
     TestBed.inject(AuthService).loginAs("company_admin");
     const fixture = TestBed.createComponent(MetersComponent);
     fixture.detectChanges();
     tick();
     const component = fixture.componentInstance;
     component.openAddForm();
-    for (let index = 0; index < 29; index += 1) {
+    for (let index = 0; index < 25; index += 1) {
       component.addRegister();
     }
 
-    expect(component.registers.length).toBe(30);
+    expect(component.registers.length).toBe(26);
     component.addRegister();
-    expect(component.registers.length).toBe(30);
+    expect(component.registers.length).toBe(26);
     fixture.destroy();
   }));
 

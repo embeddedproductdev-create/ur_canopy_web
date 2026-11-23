@@ -1,8 +1,11 @@
 import type { Observable } from "rxjs";
 import type {
+  AcUnit,
+  AcUnitInput,
   AlertStatus,
   AnalyticsData,
   AnalyticsFilters,
+  AlertNotificationFeed,
   DashboardData,
   DashboardFilters,
   DashboardOverview,
@@ -12,7 +15,8 @@ import type {
   MeterCommandRecord,
   MeterCommandResult,
   MeterInput,
-  Site
+  Site,
+  SystemHealth
 } from "../models";
 
 export interface AlertQuery {
@@ -29,6 +33,7 @@ export interface EnergyDataPort {
   getDashboardOverview(scope: DataScope): Observable<DashboardOverview>;
   getAnalytics(scope: DataScope, filters: AnalyticsFilters): Observable<AnalyticsData>;
   getAlerts(scope: DataScope, query: AlertQuery): Observable<readonly EnergyAlert[]>;
+  getNotifications(scope: DataScope): Observable<AlertNotificationFeed>;
   getMeters(scope: DataScope): Observable<readonly Meter[]>;
   getMeterCommands(scope: DataScope, meterId: string): Observable<readonly MeterCommandRecord[]>;
   saveMeter(
@@ -38,4 +43,10 @@ export interface EnergyDataPort {
     meterId?: string
   ): Observable<MeterCommandResult>;
   removeMeter(scope: DataScope, meterId: string): Observable<MeterCommandResult>;
+  getAcUnits(scope: DataScope): Observable<readonly AcUnit[]>;
+  /** Registers a unit (no id) or renames/moves one (with its id). Errors carry the API's message. */
+  saveAcUnit(scope: DataScope, input: AcUnitInput, acId?: string): Observable<AcUnit>;
+  removeAcUnit(scope: DataScope, acId: string): Observable<void>;
+  /** Never errors: an unreachable API is reported as status "unreachable". */
+  getHealth(): Observable<SystemHealth>;
 }

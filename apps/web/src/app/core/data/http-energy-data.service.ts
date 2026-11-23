@@ -4,8 +4,11 @@ import { catchError, map, Observable, of, throwError } from "rxjs";
 import { environment } from "../../../environments/environment";
 import { SUPPRESS_ERROR_TOAST } from "../http-error.interceptor";
 import type {
+  AcUnit,
+  AcUnitInput,
   AnalyticsData,
   AnalyticsFilters,
+  AlertNotificationFeed,
   DashboardData,
   DashboardFilters,
   DashboardOverview,
@@ -17,9 +20,30 @@ import type {
   MeterCommandResult,
   MeterCommandStatus,
   MeterInput,
-  Site
+  Site,
+  SystemHealth
 } from "../models";
 import type { AlertQuery, EnergyDataPort } from "./energy-data.port";
+
+const QUIET_CONTEXT = new HttpContext().set(SUPPRESS_ERROR_TOAST, true);
+
+function isHealthReport(body: unknown): body is SystemHealth {
+  return typeof body === "object" && body !== null && "status" in body && "mongo" in body && "mqtt" in body;
+}
+
+/** Turns an API error into the message the form shows: the API's own text when it sent one. */
+function requestFailure(error: unknown): Observable<never> {
+  if (error instanceof HttpErrorResponse) {
+    const body: unknown = error.error;
+    if (typeof body === "object" && body !== null && "error" in body && typeof body.error === "string") {
+      return throwError(() => new Error(body.error as string));
+    }
+    if (error.status === 0) {
+      return throwError(() => new Error("The service is unavailable. Check your connection and try again."));
+    }
+  }
+  return throwError(() => new Error("The request could not be completed. Try again."));
+}
 
 interface ApiCommandResult {
   readonly status: MeterCommandStatus;
@@ -96,7 +120,7 @@ export class HttpEnergyDataService implements EnergyDataPort {
         .set("endDate", filters.endDate)
         .set("state", filters.state)
         .set("city", filters.city)
-        .set("store", filters.store)
+        .set("siteId", filters.siteId)
     });
   }
 
@@ -107,6 +131,10 @@ export class HttpEnergyDataService implements EnergyDataPort {
     return this.http.get<readonly EnergyAlert[]>(`${this.baseUrl}/alerts`, {
       params: new HttpParams().set("search", query.search).set("status", query.status)
     });
+  }
+
+  getNotifications(_scope: DataScope): Observable<AlertNotificationFeed> {
+    return this.http.get<AlertNotificationFeed>(`${this.baseUrl}/notifications`);
   }
 
   getMeters(_scope: DataScope): Observable<readonly Meter[]> {
@@ -144,6 +172,67 @@ export class HttpEnergyDataService implements EnergyDataPort {
         context: COMMAND_CONTEXT
       })
       .pipe(map(toCommandResult), catchError(commandFailure));
+  }
+
+  getAcUnits(_scope: DataScope): Observable<readonly AcUnit[]> {
+    return this.http.get<readonly AcUnit[]>(`${this.baseUrl}/ac-units`);
+  }
+
+  saveAcUnit(_scope: DataScope, input: AcUnitInput, acId?: string): Observable<AcUnit> {
+    // Coordinates travel as a pair or not at all; the API rejects a lone latitude.
+    const location = {
+      label: input.location.label,
+      ...(input.location.lat !== null && input.location.lng !== null
+        ? { lat: input.location.lat, lng: input.location.lng }
+        : {})
+    };
+    const request$ =
+      acId === undefined
+        ? this.http.post<AcUnit>(
+            `${this.baseUrl}/ac-units`,
+            {
+              name: input.name,
+              siteId: input.siteId,
+              GwySerNo: input.gatewaySerial,
+              NodeSerNo: input.nodeSerial,
+              SlaveAddr: input.slaveAddress,
+              location
+            },
+            { context: QUIET_CONTEXT }
+          )
+        : this.http.put<AcUnit>(
+            `${this.baseUrl}/ac-units/${encodeURIComponent(acId)}`,
+            { name: input.name, location },
+            { context: QUIET_CONTEXT }
+          );
+    return request$.pipe(catchError(requestFailure));
+  }
+
+  removeAcUnit(_scope: DataScope, acId: string): Observable<void> {
+    return this.http
+      .delete(`${this.baseUrl}/ac-units/${encodeURIComponent(acId)}`, { context: QUIET_CONTEXT })
+      .pipe(
+        map(() => undefined),
+        catchError(requestFailure)
+      );
+  }
+
+  /** 503 still carries a report ("degraded"); no answer at all means the API itself is down. */
+  getHealth(): Observable<SystemHealth> {
+    return this.http.get<SystemHealth>(`${this.baseUrl}/health`, { context: QUIET_CONTEXT }).pipe(
+      catchError((error: unknown) =>
+        of(
+          error instanceof HttpErrorResponse && isHealthReport(error.error)
+            ? error.error
+            : {
+                status: "unreachable" as const,
+                mongo: "unknown" as const,
+                mqtt: "unknown" as const,
+                time: new Date().toISOString()
+              }
+        )
+      )
+    );
   }
 
   removeMeter(_scope: DataScope, meterId: string): Observable<MeterCommandResult> {

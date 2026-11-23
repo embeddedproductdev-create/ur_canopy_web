@@ -13,22 +13,141 @@ const company: DataScope = {
   role: "company_admin",
   siteIds: ["site-pune", "site-mumbai"]
 };
-const allSites: AnalyticsFilters = { startDate: "", endDate: "", state: "", city: "", store: "" };
+const allSites: AnalyticsFilters = { startDate: "", endDate: "", state: "", city: "", siteId: "" };
 
 describe("MockEnergyDataService dashboard overview", () => {
-  it("counts the sites, ACs and open alerts the user may see", async () => {
+  it("counts the sites, meters and open alerts the user may see", async () => {
     const overview = await firstValueFrom(new MockEnergyDataService().getDashboardOverview(platform));
     expect(overview).toEqual(
-      jasmine.objectContaining({ sites: 3, acs: 14, severe: 1, moderate: 1, low: 1 })
+      jasmine.objectContaining({ sites: 3, meters: 14, severe: 1, moderate: 1, low: 1 })
     );
-    expect(overview.locations.map((location) => location.name)).toEqual(["Pune", "Mumbai", "Bengaluru"]);
+    expect(overview.locations.map((location) => location.name)).toEqual([
+      "Pune Technology Park",
+      "Mumbai Central Office",
+      "Bengaluru Innovation Campus"
+    ]);
+  });
+
+  it("describes each location by site, city/state, meter health, today's kWh and open alerts", async () => {
+    const overview = await firstValueFrom(new MockEnergyDataService().getDashboardOverview(viewer));
+    expect(overview.locations).toEqual([
+      {
+        id: "site-pune",
+        name: "Pune Technology Park",
+        city: "Pune",
+        state: "Maharashtra",
+        meters: { total: 4, online: 3, offline: 1 },
+        todayKwh: jasmine.any(Number) as unknown as number,
+        openAlerts: 1,
+        lastSeenAt: jasmine.any(String) as unknown as string,
+        acs: { total: 2, online: 2 }
+      }
+    ]);
+  });
+
+  it("counts the sample AC units: total, on and online", async () => {
+    const service = new MockEnergyDataService();
+    expect((await firstValueFrom(service.getDashboardOverview(platform))).acs).toEqual({ total: 5, on: 3, online: 4, offline: 1 });
+    expect((await firstValueFrom(service.getDashboardOverview(viewer))).acs).toEqual({ total: 2, on: 1, online: 2, offline: 0 });
+  });
+
+  it("makes the demo look alive: every site was heard from in the last few minutes", async () => {
+    const overview = await firstValueFrom(new MockEnergyDataService().getDashboardOverview(platform));
+    const ageMs = (iso: string | null) => Date.now() - Date.parse(iso ?? "");
+    expect(ageMs(overview.lastSeenAt)).toBeLessThan(10 * 60_000);
+    expect(overview.locations.every((location) => ageMs(location.lastSeenAt) < 10 * 60_000)).toBeTrue();
+  });
+
+  it("reports a healthy system", async () => {
+    const health = await firstValueFrom(new MockEnergyDataService().getHealth());
+    expect(health).toEqual(jasmine.objectContaining({ status: "ok", mongo: "up", mqtt: "connected" }));
   });
 
   it("limits a viewer to their own site", async () => {
     const overview = await firstValueFrom(new MockEnergyDataService().getDashboardOverview(viewer));
     expect(overview.sites).toBe(1);
-    expect(overview.acs).toBe(4);
+    expect(overview.meters).toBe(4);
     expect(overview.locations.map((location) => location.id)).toEqual(["site-pune"]);
+  });
+});
+
+describe("MockEnergyDataService AC units", () => {
+  const input = {
+    name: "Server room AC",
+    siteId: "site-pune",
+    gatewaySerial: "GWY-DEMO",
+    nodeSerial: "NODE-DEMO",
+    slaveAddress: 7,
+    location: { label: "Pune Technology Park, server room", lat: 18.5, lng: 73.8 }
+  };
+
+  it("lists units at several locations across the user's sites", async () => {
+    const units = await firstValueFrom(new MockEnergyDataService().getAcUnits(platform));
+    expect(units).toHaveSize(5);
+    expect(new Set(units.map((unit) => unit.siteId)).size).toBe(3);
+    expect(new Set(units.map((unit) => unit.location.label)).size).toBe(5);
+    expect(units.some((unit) => !unit.online)).toBeTrue();
+    expect(units.every((unit) => unit.state !== null)).toBeTrue();
+  });
+
+  it("limits a viewer to the units of their own site", async () => {
+    const units = await firstValueFrom(new MockEnergyDataService().getAcUnits(viewer));
+    expect(units.map((unit) => unit.siteId)).toEqual(["site-pune", "site-pune"]);
+  });
+
+  it("registers a unit and lists it afterwards, without a state yet", async () => {
+    const service = new MockEnergyDataService();
+    const created = await firstValueFrom(service.saveAcUnit(company, input));
+    expect(created).toEqual(
+      jasmine.objectContaining({ id: "ac-GWY-DEMO-NODE-DEMO-7", name: "Server room AC", online: false, state: null, lastSeenAt: null })
+    );
+    const units = await firstValueFrom(service.getAcUnits(company));
+    expect(units.map((unit) => unit.id)).toContain("ac-GWY-DEMO-NODE-DEMO-7");
+  });
+
+  it("refuses a second unit on the same gateway, node and slave address", async () => {
+    const service = new MockEnergyDataService();
+    await firstValueFrom(service.saveAcUnit(company, input));
+    await expectAsync(firstValueFrom(service.saveAcUnit(company, input))).toBeRejectedWithError(/already registered/);
+  });
+
+  it("renames a unit and moves its location, keeping everything else", async () => {
+    const service = new MockEnergyDataService();
+    const [first] = await firstValueFrom(service.getAcUnits(company));
+    const updated = await firstValueFrom(
+      service.saveAcUnit(company, { ...input, name: "Boardroom AC", location: { label: "Pune, 3rd floor", lat: null, lng: null } }, first!.id)
+    );
+    expect(updated).toEqual(jasmine.objectContaining({ id: first!.id, name: "Boardroom AC", gatewaySerial: first!.gatewaySerial, siteId: first!.siteId }));
+    expect(updated.location).toEqual({ label: "Pune, 3rd floor", lat: null, lng: null });
+  });
+
+  it("removes a unit from the list", async () => {
+    const service = new MockEnergyDataService();
+    const [first] = await firstValueFrom(service.getAcUnits(company));
+    await firstValueFrom(service.removeAcUnit(company, first!.id));
+    expect((await firstValueFrom(service.getAcUnits(company))).map((unit) => unit.id)).not.toContain(first!.id);
+  });
+
+  it("only lets administrators change units, and keeps registrations inside the user's sites", async () => {
+    const service = new MockEnergyDataService();
+    await expectAsync(firstValueFrom(service.saveAcUnit(viewer, input))).toBeRejectedWithError(/cannot change AC units/);
+    await expectAsync(firstValueFrom(service.saveAcUnit(company, { ...input, siteId: "site-bengaluru" }))).toBeRejectedWithError(/site/);
+  });
+});
+
+describe("MockEnergyDataService notifications", () => {
+  it("counts all visible open alerts and returns only those alerts", async () => {
+    const feed = await firstValueFrom(new MockEnergyDataService().getNotifications(viewer));
+    expect(feed.count).toBe(1);
+    expect(feed.items.map((alert) => alert.id)).toEqual(["ALT-1048"]);
+    expect(feed.items.every((alert) => alert.status === "open" && alert.siteId === "site-pune")).toBeTrue();
+  });
+
+  it("limits notification items while retaining the complete count", async () => {
+    const feed = await firstValueFrom(new MockEnergyDataService().getNotifications(platform));
+    expect(feed.count).toBe(3);
+    expect(feed.items).toHaveSize(3);
+    expect(feed.items.every((alert) => alert.status === "open")).toBeTrue();
   });
 });
 
@@ -39,14 +158,22 @@ describe("MockEnergyDataService analytics", () => {
     expect(data.months).toHaveSize(12);
     expect(data.monthly.values).toHaveSize(12);
     for (const period of ["1d", "1w", "1m", "3m", "6m", "1y"] as const) {
-      expect(data.roomVsOutside[period].labels.length).toBeGreaterThan(0);
-      expect(data.comparison[period].store1).toHaveSize(data.comparison[period].labels.length);
+      expect(data.roomVsOutside?.[period].labels.length).toBeGreaterThan(0);
+      expect(data.comparison?.[period].store1).toHaveSize(data.comparison?.[period].labels.length ?? -1);
     }
   });
 
   it("gives each period its own labels", async () => {
     const data = await firstValueFrom(new MockEnergyDataService().getAnalytics(platform, allSites));
-    expect(data.kwhWeather["1d"].labels).not.toEqual(data.kwhWeather["1y"].labels);
+    expect(data.kwhWeather?.["1d"].labels).not.toEqual(data.kwhWeather?.["1y"].labels);
+  });
+
+  it("filters by site id", async () => {
+    const service = new MockEnergyDataService();
+    const own = await firstValueFrom(service.getAnalytics(viewer, { ...allSites, siteId: "site-pune" }));
+    const other = await firstValueFrom(service.getAnalytics(viewer, { ...allSites, siteId: "site-mumbai" }));
+    expect(own.totals.consumptionKwh).toBeGreaterThan(0);
+    expect(other.totals.consumptionKwh).toBe(0);
   });
 
   it("returns zero totals when the filters match none of the user's sites", async () => {
