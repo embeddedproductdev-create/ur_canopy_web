@@ -105,4 +105,15 @@ describe("LocationComponent", () => {
     expect(root.querySelector("[role='alert']")?.textContent).toContain("could not be loaded");
     expect(root.querySelector("button")?.textContent).toContain("Try again");
   });
+
+  it("shows a Google map of the first site and moves it when another row is clicked", () => {
+    const fixture = render({ getDashboardOverview: () => of(OVERVIEW), getSites: () => of(SITES) });
+    const root: HTMLElement = fixture.nativeElement;
+    const frameSrc = () => decodeURIComponent(root.querySelector(".location-map iframe")?.getAttribute("src") ?? "");
+    expect(frameSrc()).toContain("Sample Office, Pune, Maharashtra");
+    root.querySelectorAll<HTMLElement>(".location-row")[1]?.click();
+    fixture.detectChanges();
+    expect(frameSrc()).toContain("Sample Mall, Mumbai, Maharashtra");
+    expect(root.querySelector(".location-row.selected .cell-site")?.textContent).toContain("Sample Mall");
+  });
 });

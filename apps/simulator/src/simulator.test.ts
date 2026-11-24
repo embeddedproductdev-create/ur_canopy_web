@@ -246,7 +246,8 @@ describe("scenario selection and broker safety", () => {
         ALLOW_REMOTE: "true",
       }).isLocal,
     ).toBe(false);
-    expect(resolveMqttUrl({ MQTT_URL: "mqtt://mosquitto:1883" }).isLocal).toBe(true);
+    expect(resolveMqttUrl({ MQTT_URL: "mqtt://node-red:1883" }).isLocal).toBe(true);
+    expect(() => resolveMqttUrl({ MQTT_URL: "mqtt://mosquitto:1883" })).toThrow(/non-local/);
     expect(resolveMqttUrl({}).url).toBe("mqtt://localhost:1883");
   });
 

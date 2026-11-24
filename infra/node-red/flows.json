@@ -1,5 +1,35 @@
 [
   {
+    "id": "tab-broker",
+    "type": "tab",
+    "label": "MQTT broker",
+    "disabled": false,
+    "info": "The local MQTT broker. Node-RED hosts it (aedes), so no separate broker program is needed.\n\nGateways, the simulator, ingest and the API connect to port 1883. Local development only: anonymous access, messages are kept in memory.\n\nDeploying flows from the editor briefly disconnects clients; they reconnect on their own."
+  },
+  {
+    "id": "aedes-local",
+    "type": "aedes broker",
+    "z": "tab-broker",
+    "name": "Local MQTT broker :1883",
+    "mqtt_port": 1883,
+    "mqtt_ws_bind": "port",
+    "mqtt_ws_port": "",
+    "mqtt_ws_path": "",
+    "usetls": false,
+    "persistence_bind": "memory",
+    "dburl": "",
+    "cert": "",
+    "key": "",
+    "certname": "",
+    "keyname": "",
+    "x": 200,
+    "y": 80,
+    "wires": [
+      [],
+      []
+    ]
+  },
+  {
     "id": "tab-monitor",
     "type": "tab",
     "label": "Monitor",
@@ -23,8 +53,8 @@
   {
     "id": "broker-local",
     "type": "mqtt-broker",
-    "name": "Local Mosquitto (docker)",
-    "broker": "mosquitto",
+    "name": "Local broker (Node-RED)",
+    "broker": "localhost",
     "port": "1883",
     "clientid": "",
     "autoConnect": true,

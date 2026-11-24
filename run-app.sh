@@ -3,7 +3,7 @@
 #
 #   ./run-app.sh <start|stop|restart|status|logs|watch|exit> [service]
 #
-# service: mongo | mosquitto | nodered | ingest | api | web | sim
+# service: mongo | nodered | mongoui | ingest | api | web | sim
 #          docker (every compose service) | all (default)
 # Env:     WEB_PORT (default 4200), WATCH_INTERVAL (seconds between health checks, default 15)
 #          WEB_DATA=mock runs the web app on built-in demo data instead of the API (default: api)
@@ -33,8 +33,8 @@ WATCH_TARGETS_FILE="$STATE_DIR/.app-watch.targets"
 WATCH_INTERVAL="${WATCH_INTERVAL:-15}"
 
 # Start order. Stop and restart use the reverse. sim goes last: it needs ingest listening.
-SERVICES=(mongo mosquitto nodered ingest api web sim)
-COMPOSE_SERVICES=(mongo mosquitto nodered ingest api)
+SERVICES=(mongo nodered mongoui ingest api web sim)
+COMPOSE_SERVICES=(mongo nodered mongoui ingest api)
 
 IS_WINDOWS=false
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) IS_WINDOWS=true ;; esac
@@ -44,8 +44,10 @@ usage() {
 Usage: ./run-app.sh <action> [service]
 
 Actions:  start | stop | restart | status | logs | watch | exit
-Services: mongo | mosquitto | nodered | ingest | api | web | sim
-          docker  every Docker service (mongo, mosquitto, nodered, ingest, api)
+Services: mongo | nodered | mongoui | ingest | api | web | sim
+          docker  every Docker service (mongo, nodered, mongoui, ingest, api)
+          nodered Node-RED editor, which also hosts the MQTT broker
+          mongoui MongoDB in the browser (mongo-express)
           all     everything, including the Angular web app and the simulator (default)
           sim     streams a small simulated fleet in real time (SIM=off leaves it out of 'all')
 
@@ -86,6 +88,7 @@ contains() {
 compose_name() {
   case "$1" in
     nodered) echo "node-red" ;;
+    mongoui) echo "mongo-express" ;;
     *) echo "$1" ;;
   esac
 }
@@ -93,7 +96,7 @@ compose_name() {
 service_port() {
   case "$1" in
     mongo) echo "${MONGO_PORT:-27017}" ;;
-    mosquitto) echo "${MQTT_PORT:-1883}" ;;
+    mongoui) echo "${MONGO_EXPRESS_PORT:-8081}" ;;
     nodered) echo "${NODE_RED_PORT:-1880}" ;;
     api) echo "${API_PORT:-3000}" ;;
     web) echo "$WEB_PORT" ;;

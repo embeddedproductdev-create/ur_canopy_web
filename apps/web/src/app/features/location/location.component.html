@@ -25,7 +25,7 @@
         </thead>
         <tbody>
           @for (row of rows(); track row.id) {
-            <tr class="location-row">
+            <tr class="location-row" [class.selected]="row.id === selected()?.id" tabindex="0" (click)="select(row.id)" (keydown.enter)="select(row.id)">
               <th scope="row" class="cell-site">{{ row.name }}</th>
               <td class="cell-city">{{ row.city }}</td>
               <td class="cell-state">{{ row.state }}</td>
@@ -37,6 +37,9 @@
           }
         </tbody>
       </table>
+    </div>
+    <div class="location-map">
+      <app-map-embed [query]="mapQuery()" [label]="selected()?.name ?? 'the selected location'" />
     </div>
   }
 </section>

@@ -70,6 +70,20 @@ export function createHandler(deps: HandlerDeps) {
     ...(body === undefined ? {} : { body }),
   });
 
+  const homePage = (): HttpResponse => ({
+    status: 200,
+    headers: { "content-type": "text/html; charset=utf-8" },
+    body: `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Unimation API</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 16px;color:#20384e}code{background:#f1f4f6;padding:2px 6px;border-radius:4px}</style></head>
+<body>
+<h1>Unimation API</h1>
+<p>The service is running. Check it at <a href="/health">/health</a>.</p>
+<p>Data routes (for example <code>/sites</code>, <code>/dashboard/overview</code>, <code>/ac-units</code>, <code>/meters</code>) need a signed-in token, so opening them in a browser shows "Sign in again to continue". Use the web app at <a href="http://localhost:4200">localhost:4200</a> instead.</p>
+${deps.devLoginEnabled ? "<p>For local testing, <code>POST /auth/dev-login</code> with <code>{\"role\":\"company_admin\"}</code> returns a token to send as <code>Authorization: Bearer &lt;token&gt;</code>.</p>" : ""}
+</body></html>`,
+  });
+
   function parseBody(raw: string | undefined): unknown {
     if (raw === undefined || raw.length === 0) return undefined;
     try {
@@ -109,6 +123,8 @@ export function createHandler(deps: HandlerDeps) {
   async function route(request: HttpRequest): Promise<HttpResponse> {
     const { method, path } = request;
     if (method === "OPTIONS") return json(204);
+
+    if (method === "GET" && path === "/") return homePage();
 
     if (method === "GET" && path === "/health") {
       const probe = await deps.health();

@@ -152,9 +152,26 @@ describe("DashboardComponent", () => {
     expect(root.querySelector(".location-empty")?.textContent).toContain("No locations match");
   });
 
-  it("shows a static map placeholder instead of a live map", () => {
+  it("shows a Google map of the first location by default", () => {
     const root: HTMLElement = render().nativeElement;
-    const map = root.querySelector<HTMLImageElement>(".map-card img");
-    expect(map?.getAttribute("alt")).toBe("Map of India (static placeholder)");
+    const src = root.querySelector(".map-card iframe")?.getAttribute("src") ?? "";
+    expect(src).toContain("https://www.google.com/maps?q=");
+    expect(decodeURIComponent(src)).toContain("Sample Office, Pune, Maharashtra");
+    expect(root.querySelector(".location-card.selected .location-name")?.textContent).toContain("Sample Office");
+  });
+
+  it("moves the map to a location when its card is clicked", () => {
+    const fixture = render();
+    const root: HTMLElement = fixture.nativeElement;
+    root.querySelectorAll<HTMLElement>(".location-card")[2]?.click();
+    fixture.detectChanges();
+    const src = decodeURIComponent(root.querySelector(".map-card iframe")?.getAttribute("src") ?? "");
+    expect(src).toContain("Sample Factory, Bengaluru, Karnataka");
+    expect(root.querySelector(".location-card.selected .location-name")?.textContent).toContain("Sample Factory");
+  });
+
+  it("shows no map when there are no locations", () => {
+    const root: HTMLElement = render({ ...OVERVIEW, locations: [] }).nativeElement;
+    expect(root.querySelector(".map-card iframe")).toBeNull();
   });
 });

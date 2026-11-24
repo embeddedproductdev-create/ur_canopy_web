@@ -319,4 +319,38 @@ describe("MetersComponent", () => {
     expect(component.history()[0]?.message).toContain("not found");
     fixture.destroy();
   }));
+
+  it("uses the same readable font sizes as the other pages", fakeAsync(() => {
+    TestBed.inject(AuthService).loginAs("company_admin");
+    const fixture = TestBed.createComponent(MetersComponent);
+    fixture.detectChanges();
+    tick();
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const size = (selector: string): number => {
+      const element = root.querySelector(selector);
+      expect(element).withContext(selector).not.toBeNull();
+      return parseFloat(getComputedStyle(element!).fontSize);
+    };
+
+    expect(size(".page-heading h1")).toBeGreaterThanOrEqual(18);
+    expect(size(".page-heading p")).toBeGreaterThanOrEqual(13);
+    expect(size(".breadcrumb")).toBeGreaterThanOrEqual(12);
+    expect(size(".meters-summary small")).toBeGreaterThanOrEqual(12);
+    expect(size(".table-card-heading h2")).toBeGreaterThanOrEqual(16);
+    expect(size(".meters-table td")).toBeGreaterThanOrEqual(13);
+    expect(size(".meters-table th")).toBeGreaterThanOrEqual(12);
+    expect(size(".primary-button")).toBeGreaterThanOrEqual(13);
+
+    fixture.componentInstance.openAddForm();
+    fixture.detectChanges();
+    expect(size(".form-field")).toBeGreaterThanOrEqual(13);
+    expect(size(".form-field input")).toBeGreaterThanOrEqual(14);
+    expect(size(".form-field select")).toBeGreaterThanOrEqual(14);
+    expect(size(".field-hint")).toBeGreaterThanOrEqual(12);
+    expect(size(".register-table th")).toBeGreaterThanOrEqual(12);
+    expect(size(".register-table input")).toBeGreaterThanOrEqual(13);
+    expect(size(".secondary-button")).toBeGreaterThanOrEqual(13);
+    fixture.destroy();
+  }));
 });

@@ -1,6 +1,6 @@
 import { URL } from "node:url";
 
-const localHosts = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "mosquitto"]);
+const localHosts = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "node-red"]);
 
 export function resolveMqttUrl(
   env: NodeJS.ProcessEnv,

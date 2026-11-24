@@ -473,3 +473,28 @@ describe("health endpoint", () => {
     expect(response.body).toMatchObject({ status: "degraded", mongo: "down", mqtt: "connected" });
   });
 });
+
+describe("home page", () => {
+  it("is public and explains the service instead of asking for a sign-in", async () => {
+    const { handle } = setup({ devLogin: true });
+    const response = await call(handle, "GET", "/");
+    expect(response.status).toBe(200);
+    expect(response.headers["content-type"]).toContain("text/html");
+    const page = String(response.body);
+    expect(page).toContain("Unimation");
+    expect(page).toContain('href="/health"');
+    expect(page).toContain("/auth/dev-login");
+  });
+
+  it("leaves out the dev-login hint when dev login is off", async () => {
+    const { handle } = setup({ devLogin: false });
+    const response = await call(handle, "GET", "/");
+    expect(response.status).toBe(200);
+    expect(String(response.body)).not.toContain("/auth/dev-login");
+  });
+
+  it("still asks for a token on every data route", async () => {
+    const { handle } = setup();
+    expect((await call(handle, "GET", "/sites")).status).toBe(401);
+  });
+});

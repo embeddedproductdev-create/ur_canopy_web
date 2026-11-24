@@ -40,7 +40,7 @@
     <div class="report-state report-empty">
       <i class="fa-regular fa-chart-bar" aria-hidden="true"></i>
       <strong>No data for these filters</strong>
-      <span>Try a different state, city or store.</span>
+      <span>Try a different state, city, store or date range. If no meters are reporting, start the simulator or check the gateways.</span>
     </div>
   } @else if (data(); as report) {
     <div class="kpi-row">
@@ -67,7 +67,7 @@
           </header>
           <h2>Monthly Energy Consumption</h2>
           <div class="headline-row">
-            <strong class="headline green">{{ formatNumber(report.monthly.totalKw) }} Kw</strong>
+            <strong class="headline green">{{ formatNumber(report.monthly.totalKw) }} kWh</strong>
             <span class="delta red">+{{ formatNumber(report.monthly.changeKwh) }} kWh</span>
           </div>
           <app-apex-view [options]="monthlyOptions()" />
@@ -83,7 +83,7 @@
           </header>
           <h2>Today Energy Consumption</h2>
           <div class="headline-row">
-            <strong class="headline green">{{ formatNumber(report.today.totalKw) }} Kw</strong>
+            <strong class="headline green">{{ formatNumber(report.today.totalKw) }} kWh</strong>
             <span class="delta green">{{ formatNumber(report.today.deltaKwh) }} kWh<small>vs Yesterday</small></span>
           </div>
           <app-apex-view [options]="todayOptions()" />

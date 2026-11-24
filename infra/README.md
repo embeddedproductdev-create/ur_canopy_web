@@ -1,9 +1,16 @@
 # Local infrastructure
 
 This stack is for local development only. It starts MongoDB 8 as a one-member
-`rs0` replica set, Mosquitto, and Node-RED. All published ports bind to
-`127.0.0.1`; no production broker is configured. Mosquitto allows anonymous
-connections only for this local setup.
+`rs0` replica set, Node-RED (which also hosts the MQTT broker), and a browser
+viewer for MongoDB. All published ports bind to `127.0.0.1`; no production
+broker is configured. The local broker allows anonymous connections only for
+this local setup.
+
+| Open in a browser | Address |
+|---|---|
+| Node-RED editor | <http://localhost:1880> |
+| MongoDB (mongo-express) | <http://localhost:8081> |
+| API home | <http://localhost:3000> |
 
 ## Start and stop
 
@@ -14,7 +21,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Wait until `mongo`, `mosquitto`, and `node-red` report `healthy`. The ingest
+Wait until `mongo` and `node-red` report `healthy`. The ingest
 worker starts by default after the database setup completes. The
 `mongo-rs-init` one-shot service creates `rs0` and waits for it to become
 PRIMARY. MongoDB advertises `localhost:27017`, so client connection strings
@@ -62,30 +69,27 @@ mongodb://localhost:27017/energy?directConnection=true
 The default local MongoDB port is `27017`; set `MONGO_PORT` in `.env` to
 change its host-side published port and update the client URI accordingly.
 
+## MongoDB in the browser
+
+Open <http://localhost:8081> (mongo-express, local-only, no password) and choose
+the `energy` database to browse its collections. Set `MONGO_EXPRESS_PORT` in
+`.env` to change the port.
+
 ## MQTT
 
-The local broker listens on port `1883`. In two terminals, subscribe and then
-publish a test packet:
-
-```powershell
-docker compose exec mosquitto mosquitto_sub -h localhost -t GWY00013/message -v
-```
-
-```powershell
-docker compose exec mosquitto mosquitto_pub -h localhost -t GWY00013/message -m "test packet"
-```
-
-For host-installed Mosquitto clients, replace `-h localhost` above with
-`-h 127.0.0.1`. Set `MQTT_PORT` in `.env` to change its host-side port mapping
-and update the port in `MQTT_URL`. The broker still listens on port `1883`
-inside the compose network. In Node-RED, open the editor at
-<http://localhost:1880>, add an **MQTT in** node, and configure its broker
-host as `mosquitto`, port `1883`, and topic `GWY00013/message`. Connect it to
-a Debug node to view packets. The editor is unauthenticated and local-only.
+The local broker is the **aedes** node in the Node-RED "MQTT broker" tab, listening
+on port `1883`. There is no separate broker container. Open the editor at
+<http://localhost:1880>: the **Monitor** tab shows every packet in the Debug
+sidebar, and the **Doc sample tests** tab publishes sample packets with one click.
+Set `MQTT_PORT` in `.env` to change the host-side port mapping and update the
+port in `MQTT_URL`. The broker still listens on port `1883` inside the compose
+network. Node-RED's own MQTT nodes use broker host `localhost`, port `1883`.
+The editor is unauthenticated and local-only. Deploying flows from the editor
+briefly disconnects MQTT clients, and they reconnect on their own.
 
 `MQTT_URL` in `.env` is the host-side local endpoint. Inside Compose, the
 ingest worker receives `APP_MQTT_URL` as its `MQTT_URL`, defaulting to
-`mqtt://mosquitto:1883` on the compose network. Keep both values local; do not
+`mqtt://node-red:1883` on the compose network. Keep both values local; do not
 set them to the production device broker. The optional API profile is only a
 workspace placeholder and has no application behavior yet. Follow ingest
 processing with:
@@ -95,6 +99,6 @@ docker compose logs -f ingest
 ```
 
 The app containers run Node's `--watch` mode and bind-mount their source.
-Mosquitto anonymous access is not suitable for production; configure a
-password file and disable anonymous access before using Mosquitto anywhere
-other than this isolated local development stack.
+Anonymous broker access is not suitable for production; configure
+authentication on the broker before using it anywhere other than this isolated
+local development stack.

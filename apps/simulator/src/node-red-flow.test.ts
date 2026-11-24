@@ -36,6 +36,15 @@ describe("Node-RED monitor and test flow", () => {
     }
   });
 
+  it("hosts the MQTT broker inside Node-RED, so no separate Mosquitto is needed", () => {
+    const hosted = flows.filter((node) => node.type === "aedes broker");
+    expect(hosted).toHaveLength(1);
+    expect(String(hosted[0]?.mqtt_port)).toBe("1883");
+    const clients = flows.filter((node) => node.type === "mqtt-broker");
+    for (const client of clients) expect(client.broker).toBe("localhost");
+    expect(JSON.stringify(flows).toLowerCase()).not.toContain("mosquitto");
+  });
+
   it("monitors every gateway's message and command topics", () => {
     const topics = onTab("Monitor").filter((node) => node.type === "mqtt in").map((node) => node.topic);
     expect(topics).toEqual(expect.arrayContaining(["+/message", "+/command"]));

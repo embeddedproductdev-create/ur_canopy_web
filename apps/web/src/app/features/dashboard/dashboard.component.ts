@@ -3,6 +3,7 @@ import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
 import { toDataScope, type DashboardOverview } from "../../core/models";
 import { relativeTimeLabel } from "../../core/relative-time";
+import { MapEmbedComponent } from "../../shared/map/map-embed.component";
 
 /** Meters report every minute; ten silent minutes means the data on screen is not live. */
 const STALE_AFTER_MS = 10 * 60_000;
@@ -26,6 +27,7 @@ function twoDigits(value: number): string {
 @Component({
   selector: "app-dashboard",
   standalone: true,
+  imports: [MapEmbedComponent],
   templateUrl: "./dashboard.component.html",
   styleUrl: "./dashboard.component.css",
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -35,6 +37,7 @@ export class DashboardComponent implements OnInit {
   private readonly claims = inject(AuthService).claims;
   readonly overview = signal<DashboardOverview | null>(null);
   readonly search = signal("");
+  private readonly selectedId = signal<string | null>(null);
   readonly loading = signal(true);
   readonly error = signal("");
 
@@ -93,8 +96,28 @@ export class DashboardComponent implements OnInit {
       }));
   });
 
+  /** The location shown on the map: the one clicked, else the first in the list. */
+  readonly selected = computed(() => {
+    const all = this.locations();
+    return all.find((location) => location.id === this.selectedId()) ?? all[0] ?? null;
+  });
+
+  readonly mapQuery = computed(() => {
+    const place = this.selected();
+    return place === null ? "" : [place.name, place.city, place.state].filter((part) => part.length > 0).join(", ");
+  });
+
+  readonly caption = computed(() => {
+    const place = this.selected();
+    return place === null ? "No location to show." : `Showing ${place.name}. Click a location to move the map.`;
+  });
+
   ngOnInit(): void {
     this.load();
+  }
+
+  select(id: string): void {
+    this.selectedId.set(id);
   }
 
   updateSearch(value: string): void {

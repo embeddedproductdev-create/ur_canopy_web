@@ -27,10 +27,17 @@ const quietGrid = {
 };
 
 /** Single-series column chart used for the monthly, saved and CO2 cards. */
-export function columnOptions(labels: readonly string[], values: readonly number[], color: string, height = 190): ApexOptions {
+export function columnOptions(
+  labels: readonly string[],
+  values: readonly number[],
+  color: string,
+  height = 190,
+  unit = ""
+): ApexOptions {
+  const suffix = unit === "" ? "" : ` ${unit}`;
   return {
     chart: { ...baseChart(height), type: "bar" },
-    series: [{ name: "Value", data: [...values] }],
+    series: [{ name: unit === "" ? "Value" : unit, data: [...values] }],
     colors: [color],
     plotOptions: { bar: { columnWidth: "26%", borderRadius: 2 } },
     dataLabels: { enabled: false },
@@ -38,7 +45,7 @@ export function columnOptions(labels: readonly string[], values: readonly number
     yaxis: { labels: { style: AXIS_LABEL } },
     grid: quietGrid,
     legend: { show: false },
-    tooltip: { y: { formatter: (value: number) => value.toLocaleString("en-IN") } }
+    tooltip: { y: { formatter: (value: number) => `${value.toLocaleString("en-IN")}${suffix}` } }
   };
 }
 
@@ -63,7 +70,7 @@ export function twoLineOptions(
     xaxis: { categories: [...labels], labels: { style: AXIS_LABEL }, axisBorder: { show: false }, axisTicks: { show: false } },
     yaxis: { labels: { style: AXIS_LABEL } },
     grid: quietGrid,
-    legend: { show: false },
+    legend: { show: true, position: "top", horizontalAlign: "right", fontSize: "12px" },
     tooltip: { y: { formatter: (value: number) => `${value.toLocaleString("en-IN")} kWh` } }
   };
 }
@@ -81,7 +88,7 @@ export function redAreaOptions(
       { name: "Set temperature", data: [...set] },
       { name: "Room temperature", data: [...room] }
     ],
-    colors: [CHART_COLORS.red, CHART_COLORS.red],
+    colors: [CHART_COLORS.red, CHART_COLORS.blue],
     stroke: { curve: "smooth", width: 2 },
     fill: { type: "gradient", gradient: { opacityFrom: 0.3, opacityTo: 0.02 } },
     dataLabels: { enabled: false },
@@ -89,8 +96,8 @@ export function redAreaOptions(
     xaxis: { categories: [...labels], labels: { show: false }, axisBorder: { show: false }, axisTicks: { show: false } },
     yaxis: { show: false },
     grid: { ...quietGrid, show: false },
-    legend: { show: false },
-    tooltip: { y: { formatter: (value: number) => `${value.toLocaleString("en-IN")} kWh` } }
+    legend: { show: true, position: "top", horizontalAlign: "right", fontSize: "12px" },
+    tooltip: { y: { formatter: (value: number) => `${value.toLocaleString("en-IN")} °C` } }
   };
 }
 
@@ -151,7 +158,7 @@ export function comboOptions(
     xaxis: { categories: [...labels], labels: { style: AXIS_LABEL }, axisBorder: { show: true, color: "#d9dee1" }, axisTicks: { show: false } },
     yaxis: [
       { labels: { style: AXIS_LABEL } },
-      { opposite: true, min: 20, max: 100, labels: { style: AXIS_LABEL, formatter: (value: number) => `${Math.round(value)}°C` } }
+      { opposite: true, labels: { style: AXIS_LABEL, formatter: (value: number) => `${Math.round(value)}°C` } }
     ],
     grid: { ...quietGrid, yaxis: { lines: { show: true } } },
     legend: { show: false }

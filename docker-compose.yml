@@ -44,38 +44,41 @@ services:
       - ./apps/simulator/config/fleet.json:/scripts/fleet.json:ro
     restart: "no"
 
-  mosquitto:
-    image: eclipse-mosquitto:2
+  # MongoDB in the browser: http://localhost:8081 (local only, no password).
+  mongo-express:
+    image: mongo-express:1.0.2
     ports:
-      - "127.0.0.1:${MQTT_PORT:-1883}:1883"
-    volumes:
-      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
-      - mosquitto_data:/mosquitto/data
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - mosquitto_sub -h 127.0.0.1 -p 1883 -t '$$SYS/broker/version' -C 1 -W 10 >/dev/null
-      interval: 15s
-      timeout: 12s
-      retries: 5
-      start_period: 10s
+      - "127.0.0.1:${MONGO_EXPRESS_PORT:-8081}:8081"
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://mongo:27017/?directConnection=true
+      ME_CONFIG_BASICAUTH: "false"
+      ME_CONFIG_MONGODB_ENABLE_ADMIN: "true"
+    depends_on:
+      mongo:
+        condition: service_healthy
     restart: unless-stopped
 
+  # Node-RED editor (port 1880) and the MQTT broker (port 1883, the aedes node in the "MQTT broker" tab).
   node-red:
-    image: nodered/node-red:4.1
+    build:
+      context: .
+      dockerfile: infra/node-red/Dockerfile
+    image: unimation-node-red:local
     ports:
       - "127.0.0.1:${NODE_RED_PORT:-1880}:1880"
+      - "127.0.0.1:${MQTT_PORT:-1883}:1883"
     volumes:
       - node_red_data:/data
       # Ready-made Monitor / Doc sample tests / Gateway responder tabs (local broker only).
       # Writable: flows deployed from the editor are saved back to this repo file.
       - ./infra/node-red/flows.json:/data/flows.json
     healthcheck:
+      # Healthy only when the editor answers and the MQTT broker accepts connections.
       test:
         - CMD
         - node
         - -e
-        - "fetch('http://127.0.0.1:1880').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+        - "fetch('http://127.0.0.1:1880').then(r => { if (!r.ok) process.exit(1); const s = require('net').connect(1883, '127.0.0.1'); s.on('connect', () => process.exit(0)); s.on('error', () => process.exit(1)); }).catch(() => process.exit(1))"
       interval: 10s
       timeout: 5s
       retries: 12
@@ -91,7 +94,7 @@ services:
       NODE_ENV: development
       SIM_CLOCK: ${SIM_CLOCK:-false}
       MONGO_URI: mongodb://mongo:27017/energy?directConnection=true
-      MQTT_URL: ${APP_MQTT_URL:-mqtt://mosquitto:1883}
+      MQTT_URL: ${APP_MQTT_URL:-mqtt://node-red:1883}
       MQTT_USERNAME: ${MQTT_USERNAME:-}
       MQTT_PASSWORD: ${MQTT_PASSWORD:-}
       MQTT_CLIENT_ID: ${MQTT_CLIENT_ID:-unimation-ingest}
@@ -101,7 +104,7 @@ services:
         condition: service_healthy
       mongo-rs-init:
         condition: service_completed_successfully
-      mosquitto:
+      node-red:
         condition: service_healthy
     volumes:
       - ./apps/ingest:/workspace/apps/ingest
@@ -131,7 +134,7 @@ services:
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:4200}
       SIM_CLOCK: ${SIM_CLOCK:-false}
       MONGO_URI: mongodb://mongo:27017/energy?directConnection=true
-      MQTT_URL: ${APP_MQTT_URL:-mqtt://mosquitto:1883}
+      MQTT_URL: ${APP_MQTT_URL:-mqtt://node-red:1883}
       MQTT_USERNAME: ${MQTT_USERNAME:-}
       MQTT_PASSWORD: ${MQTT_PASSWORD:-}
     depends_on:
@@ -139,7 +142,7 @@ services:
         condition: service_healthy
       mongo-rs-init:
         condition: service_completed_successfully
-      mosquitto:
+      node-red:
         condition: service_healthy
     volumes:
       - ./apps/api:/workspace/apps/api
@@ -153,7 +156,6 @@ services:
 
 volumes:
   mongo_data:
-  mosquitto_data:
   node_red_data:
   ingest_node_modules:
   api_node_modules:

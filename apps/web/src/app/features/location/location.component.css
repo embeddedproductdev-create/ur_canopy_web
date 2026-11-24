@@ -10,3 +10,7 @@ tbody th { font-weight: 600; }
 .location-empty { padding: 40px 0; color: var(--u-muted); text-align: center; }
 .page-state { display: flex; min-height: 300px; align-items: center; justify-content: center; gap: 10px; color: var(--u-muted); font-size: 14px; }
 .error-state button { border: 1px solid var(--u-ink); border-radius: 10px; background: transparent; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+.location-row { cursor: pointer; }
+.location-row.selected > * { background: #eef4fb; }
+.location-map { overflow: hidden; margin-top: 16px; border: 1px solid var(--u-line); border-radius: 16px; background: var(--u-card); }
+.location-map app-map-embed { height: 420px; }

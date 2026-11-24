@@ -209,6 +209,11 @@ describe("AnalyticsComponent", () => {
     fixture.detectChanges();
     expect(root.querySelector("[role='dialog']")).toBeNull();
   }));
+
+  it("labels energy headlines in kWh, not kW", fakeAsync(() => {
+    const root: HTMLElement = render().nativeElement;
+    expect(text(root, ".headline.green").slice(0, 2)).toEqual(["14,760 kWh", "2,147 kWh"]);
+  }));
 });
 
 describe("AnalyticsComponent with live API data", () => {
@@ -291,4 +296,5 @@ describe("AnalyticsComponent with live API data", () => {
     expect(Array.from(root.querySelectorAll(".summary-table tbody tr:first-child td")).map((td) => td.textContent?.trim()))
       .toEqual(["1", "Sample Office", "24.5", "—"]);
   });
+
 });

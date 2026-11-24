@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from "@angular/core";
 import { forkJoin } from "rxjs";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
 import { toDataScope } from "../../core/models";
 import { relativeTimeLabel } from "../../core/relative-time";
+import { MapEmbedComponent } from "../../shared/map/map-embed.component";
 
 interface LocationRow {
   readonly id: string;
@@ -20,6 +21,7 @@ interface LocationRow {
 @Component({
   selector: "app-location",
   standalone: true,
+  imports: [MapEmbedComponent],
   templateUrl: "./location.component.html",
   styleUrl: "./location.component.css",
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -28,11 +30,24 @@ export class LocationComponent implements OnInit {
   private readonly dataPort = inject(ENERGY_DATA);
   private readonly claims = inject(AuthService).claims;
   readonly rows = signal<readonly LocationRow[]>([]);
+  private readonly selectedId = signal<string | null>(null);
+  readonly selected = computed(() => {
+    const all = this.rows();
+    return all.find((row) => row.id === this.selectedId()) ?? all[0] ?? null;
+  });
+  readonly mapQuery = computed(() => {
+    const row = this.selected();
+    return row === null ? "" : [row.name, row.city, row.state].filter((part) => part.length > 0).join(", ");
+  });
   readonly loading = signal(true);
   readonly error = signal("");
 
   ngOnInit(): void {
     this.load();
+  }
+
+  select(id: string): void {
+    this.selectedId.set(id);
   }
 
   retry(): void {

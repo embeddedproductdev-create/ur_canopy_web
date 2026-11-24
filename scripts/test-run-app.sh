@@ -209,6 +209,43 @@ t_sim_stop_ends_every_simulator_process() {
   [[ "${KILLED[*]}" == "11 22" ]]
 }
 
+# --- Mosquitto is gone: Node-RED hosts the broker; the Mongo browser UI is a service ---
+t_mosquitto_is_not_a_service() {
+  [[ " $(SIM= targets_for all) " != *" mosquitto "* ]]
+}
+
+t_asking_for_mosquitto_is_refused() {
+  ! (targets_for mosquitto) >/dev/null 2>&1
+}
+
+t_usage_does_not_mention_mosquitto() {
+  [[ "$(usage)" != *[Mm]osquitto* ]]
+}
+
+t_mongo_browser_ui_is_part_of_all_and_docker() {
+  [[ " $(SIM= targets_for all) " == *" mongoui "* && " $(targets_for docker) " == *" mongoui "* ]]
+}
+
+t_mongo_browser_ui_runs_as_the_mongo_express_container() {
+  [[ "$(compose_name mongoui)" == "mongo-express" ]]
+}
+
+t_mongo_browser_ui_needs_docker() {
+  reset
+  DOCKER_STUB_RC=1
+  ! (preflight_docker start mongoui) >/dev/null 2>&1
+}
+
+t_watchdog_ignores_a_leftover_mosquitto_entry() {
+  reset
+  printf 'mosquitto
+web
+' >"$WATCH_TARGETS_FILE"
+  UP=" "
+  watch_once >/dev/null
+  [[ "${STARTED[*]}" == "web" ]]
+}
+
 check "watchdog restarts only stopped services" t_restarts_only_stopped_services
 check "watchdog leaves running services alone" t_running_services_untouched
 check "removed target is not resurrected" t_removed_target_is_not_resurrected
@@ -233,6 +270,13 @@ check "sim start never launches a second copy" t_sim_start_never_launches_a_seco
 check "sim start launches once and waits for the process" t_sim_start_launches_once_and_waits_for_the_process
 check "sim start gives up when no simulator appears" t_sim_start_gives_up_when_the_launcher_dies_without_a_simulator
 check "sim stop ends every simulator process" t_sim_stop_ends_every_simulator_process
+check "mosquitto is not a service" t_mosquitto_is_not_a_service
+check "asking for mosquitto is refused" t_asking_for_mosquitto_is_refused
+check "usage does not mention mosquitto" t_usage_does_not_mention_mosquitto
+check "mongo browser UI is part of 'all' and 'docker'" t_mongo_browser_ui_is_part_of_all_and_docker
+check "mongo browser UI is the mongo-express container" t_mongo_browser_ui_runs_as_the_mongo_express_container
+check "mongo browser UI needs Docker" t_mongo_browser_ui_needs_docker
+check "watchdog ignores a leftover mosquitto entry" t_watchdog_ignores_a_leftover_mosquitto_entry
 
 echo ""
 echo "$PASS passed, $FAIL failed"

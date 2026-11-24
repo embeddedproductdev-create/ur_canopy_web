@@ -136,7 +136,7 @@ export class AnalyticsComponent implements OnInit {
 
   readonly monthlyOptions = computed<ApexOptions>(() => {
     const data = this.data();
-    return columnOptions(data?.months ?? [], data?.monthly.values ?? [], CHART_COLORS.orange);
+    return columnOptions(data?.months ?? [], data?.monthly.values ?? [], CHART_COLORS.orange, 190, "kWh");
   });
   readonly todayOptions = computed<ApexOptions>(() => {
     const today = this.data()?.today;

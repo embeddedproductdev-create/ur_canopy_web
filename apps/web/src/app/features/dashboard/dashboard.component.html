@@ -36,7 +36,7 @@
         </label>
         <div class="location-list">
           @for (location of locations(); track location.id) {
-            <article class="location-card">
+            <article class="location-card" [class.selected]="location.id === selected()?.id" role="button" tabindex="0" [attr.aria-pressed]="location.id === selected()?.id" (click)="select(location.id)" (keydown.enter)="select(location.id)">
               <i class="fa-solid fa-location-dot location-icon" aria-hidden="true"></i>
               <div class="location-copy">
                 <h2 class="location-name">{{ location.name }}</h2>
@@ -71,8 +71,8 @@
         </div>
       </div>
       <figure class="map-card">
-        <img src="assets/india-map-placeholder.svg" alt="Map of India (static placeholder)" />
-        <figcaption>Static map preview. Live maps are not connected yet.</figcaption>
+        <app-map-embed [query]="mapQuery()" [label]="selected()?.name ?? 'the selected location'" />
+        <figcaption>{{ caption() }}</figcaption>
       </figure>
     </div>
   }

@@ -39,7 +39,9 @@
 .chip-green { background: var(--u-green-fill); }
 .location-empty { margin: 0; padding: 28px; border-radius: 16px; background: var(--u-card); color: var(--u-muted); text-align: center; }
 .map-card { position: sticky; top: 16px; overflow: hidden; margin: 0; border-radius: 28px; background: #75d4ea; }
-.map-card img { display: block; width: 100%; height: auto; }
+.map-card app-map-embed { height: 480px; }
+.location-card { cursor: pointer; }
+.location-card.selected { outline: 2px solid var(--u-brand); outline-offset: -2px; }
 .map-card figcaption { padding: 10px 16px; background: #ffffffcc; color: var(--u-muted); font-size: 12px; }
 .page-state { display: flex; min-height: 300px; align-items: center; justify-content: center; gap: 10px; color: var(--u-muted); font-size: 14px; }
 .loading-spinner { width: 18px; height: 18px; border: 2px solid #f1dcc8; border-top-color: var(--u-brand); border-radius: 50%; animation: spin .8s linear infinite; }

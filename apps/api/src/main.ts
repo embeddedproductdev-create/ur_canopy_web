@@ -51,7 +51,9 @@ async function start(): Promise<void> {
         query: url.searchParams,
       }).then((result) => {
         response.writeHead(result.status, result.headers);
-        response.end(result.body === undefined ? undefined : JSON.stringify(result.body));
+        response.end(
+          result.body === undefined ? undefined : typeof result.body === "string" ? result.body : JSON.stringify(result.body),
+        );
       });
     });
   });
