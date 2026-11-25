@@ -42,7 +42,7 @@ export function columnOptions(
     plotOptions: { bar: { columnWidth: "26%", borderRadius: 2 } },
     dataLabels: { enabled: false },
     xaxis: { categories: [...labels], labels: { style: AXIS_LABEL }, axisBorder: { show: true, color: "#d9dee1" }, axisTicks: { show: false } },
-    yaxis: { labels: { style: AXIS_LABEL } },
+    yaxis: { labels: { style: AXIS_LABEL, formatter: (value: number) => Math.round(value).toLocaleString("en-IN") } },
     grid: quietGrid,
     legend: { show: false },
     tooltip: { y: { formatter: (value: number) => `${value.toLocaleString("en-IN")}${suffix}` } }
@@ -122,6 +122,20 @@ export function gaugeOptions(percent: number, height = 250): ApexOptions {
   };
 }
 
+/** Full ring with a value in the middle (power factor). */
+export function ringOptions(percent: number, height = 260): ApexOptions {
+  return {
+    chart: { ...baseChart(height), type: "radialBar", sparkline: { enabled: true } },
+    series: [percent],
+    colors: [CHART_COLORS.blue],
+    plotOptions: {
+      radialBar: { hollow: { size: "68%" }, track: { background: "#d6e8fb", strokeWidth: "100%" }, dataLabels: { show: false } }
+    },
+    stroke: { lineCap: "round" },
+    labels: ["Power factor"]
+  };
+}
+
 /** On-time / delayed / missed donut. */
 export function donutOptions(onTime: number, delayed: number, missed: number, height = 210): ApexOptions {
   return {
@@ -170,19 +184,20 @@ export function groupedOptions(
   labels: readonly string[],
   store1: readonly number[],
   store2: readonly number[],
-  height = 360
+  height = 360,
+  names: readonly [string, string] = ["Store 1", "Store 2"]
 ): ApexOptions {
   return {
     chart: { ...baseChart(height), type: "bar" },
     series: [
-      { name: "Store 1", data: [...store1] },
-      { name: "Store 2", data: [...store2] }
+      { name: names[0], data: [...store1] },
+      { name: names[1], data: [...store2] }
     ],
     colors: [CHART_COLORS.blue, CHART_COLORS.amber],
     plotOptions: { bar: { columnWidth: "42%", borderRadius: 2 } },
     dataLabels: { enabled: false },
     xaxis: { categories: [...labels], labels: { style: AXIS_LABEL }, axisBorder: { show: true, color: "#d9dee1" }, axisTicks: { show: false } },
-    yaxis: { labels: { style: AXIS_LABEL } },
+    yaxis: { labels: { style: AXIS_LABEL, formatter: (value: number) => Math.round(value).toLocaleString("en-IN") } },
     grid: { ...quietGrid, yaxis: { lines: { show: true } }, xaxis: { lines: { show: true } } },
     legend: { show: false }
   };

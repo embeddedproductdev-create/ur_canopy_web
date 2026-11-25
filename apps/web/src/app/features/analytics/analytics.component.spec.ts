@@ -1,5 +1,5 @@
 import { fakeAsync, TestBed, tick } from "@angular/core/testing";
-import { of } from "rxjs";
+import { of, throwError } from "rxjs";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
 import type { EnergyDataPort } from "../../core/data/energy-data.port";
@@ -216,6 +216,115 @@ describe("AnalyticsComponent", () => {
   }));
 });
 
+describe("AnalyticsComponent store comparison", () => {
+  let port: MockEnergyDataService;
+  let calls: unknown[][];
+
+  function render() {
+    port = new MockEnergyDataService();
+    calls = [];
+    const original = port.getComparison.bind(port);
+    port.getComparison = (...args: Parameters<typeof original>) => {
+      calls.push(args.slice(1));
+      return original(...args);
+    };
+    TestBed.configureTestingModule({
+      imports: [AnalyticsComponent],
+      providers: [{ provide: ENERGY_DATA, useValue: port }]
+    });
+    TestBed.overrideComponent(ApexViewComponent, { set: { template: "", imports: [] } });
+    TestBed.inject(AuthService).loginAs("platform_admin");
+    const fixture = TestBed.createComponent(AnalyticsComponent);
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  function choose(fixture: { detectChanges(): void }, root: HTMLElement, name: string, value: string) {
+    const select = root.querySelector<HTMLSelectElement>(`.comparison-card select[name='${name}']`)!;
+    select.value = value;
+    select.dispatchEvent(new Event("change"));
+    fixture.detectChanges();
+  }
+  const optionValues = (root: HTMLElement, name: string) =>
+    Array.from(root.querySelectorAll<HTMLOptionElement>(`.comparison-card select[name='${name}'] option`)).map((option) => option.value);
+
+  afterEach(() => {
+    sessionStorage.clear();
+    TestBed.resetTestingModule();
+  });
+
+  it("asks for two stores before comparing, with Search switched off", fakeAsync(() => {
+    const root: HTMLElement = render().nativeElement;
+    expect(root.querySelector(".comparison-hint")?.textContent).toContain("Choose two stores");
+    expect(root.querySelector<HTMLButtonElement>(".comparison-search")?.disabled).toBeTrue();
+    expect(root.querySelector<HTMLSelectElement>(".comparison-card select[name='xAxis']")?.disabled).toBeTrue();
+    expect(root.querySelector<HTMLSelectElement>(".comparison-card select[name='yAxis']")?.disabled).toBeTrue();
+  }));
+
+  it("narrows each store list to its chosen location", fakeAsync(() => {
+    const fixture = render();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(optionValues(root, "storeA")).toEqual(["", "site-pune", "site-mumbai", "site-bengaluru"]);
+    choose(fixture, root, "locationA", "Pune");
+    expect(optionValues(root, "storeA")).toEqual(["", "site-pune"]);
+    expect(optionValues(root, "storeB")).toEqual(["", "site-pune", "site-mumbai", "site-bengaluru"]);
+  }));
+
+  it("compares the chosen stores when Search is pressed and names them in the legend", fakeAsync(() => {
+    const fixture = render();
+    const root: HTMLElement = fixture.nativeElement;
+    choose(fixture, root, "storeA", "site-pune");
+    choose(fixture, root, "storeB", "site-mumbai");
+    expect(root.querySelector<HTMLButtonElement>(".comparison-search")?.disabled).toBeFalse();
+    root.querySelector<HTMLElement>(".comparison-search")!.click();
+    tick(600);
+    fixture.detectChanges();
+    expect(calls).toEqual([["site-pune", "site-mumbai", "1d"]]);
+    expect(root.querySelector(".comparison-hint")).toBeNull();
+    expect(Array.from(root.querySelectorAll(".comparison-card .legend-dot")).map((item) => item.textContent?.trim())).toEqual([
+      "Pune Technology Park",
+      "Mumbai Central Office"
+    ]);
+  }));
+
+  it("compares again for a different period once two stores are chosen", fakeAsync(() => {
+    const fixture = render();
+    const root: HTMLElement = fixture.nativeElement;
+    choose(fixture, root, "storeA", "site-pune");
+    choose(fixture, root, "storeB", "site-mumbai");
+    root.querySelector<HTMLElement>(".comparison-search")!.click();
+    tick(600);
+    fixture.detectChanges();
+    const pills = Array.from(root.querySelectorAll<HTMLElement>(".comparison-card .period-pill"));
+    pills.find((pill) => pill.textContent?.trim() === "1 Month")!.click();
+    tick(600);
+    fixture.detectChanges();
+    expect(calls.at(-1)).toEqual(["site-pune", "site-mumbai", "1m"]);
+  }));
+
+  it("only changes the period, without querying, while no stores are chosen", fakeAsync(() => {
+    const fixture = render();
+    const root: HTMLElement = fixture.nativeElement;
+    Array.from(root.querySelectorAll<HTMLElement>(".comparison-card .period-pill"))[2]!.click();
+    tick(600);
+    expect(calls).toEqual([]);
+  }));
+
+  it("shows why a comparison failed", fakeAsync(() => {
+    const fixture = render();
+    const root: HTMLElement = fixture.nativeElement;
+    port.getComparison = () => throwError(() => new Error("Store not found."));
+    choose(fixture, root, "storeA", "site-pune");
+    choose(fixture, root, "storeB", "site-mumbai");
+    root.querySelector<HTMLElement>(".comparison-search")!.click();
+    tick(600);
+    fixture.detectChanges();
+    expect(root.querySelector(".comparison-error")?.textContent).toContain("Store not found.");
+  }));
+});
+
 describe("AnalyticsComponent with live API data", () => {
   // Shape returned by GET /analytics: sections without a data source yet are null.
   const LIVE: AnalyticsData = {
@@ -241,10 +350,10 @@ describe("AnalyticsComponent with live API data", () => {
     sustainability: null
   };
 
-  function renderLive() {
+  function renderLive(data: AnalyticsData = LIVE) {
     const port = {
       getSites: () => of([]),
-      getAnalytics: () => of(LIVE)
+      getAnalytics: () => of(data)
     } as unknown as EnergyDataPort;
     TestBed.configureTestingModule({
       imports: [AnalyticsComponent],
@@ -276,6 +385,14 @@ describe("AnalyticsComponent with live API data", () => {
     ]);
   });
 
+  it("draws the temperature card from the AC history and labels its axis in degrees", () => {
+    const root = renderLive({ ...LIVE, temperature: { labels: ["20 Nov", "21 Nov"], set: [23, 23], room: [26, 24] } });
+    const card = Array.from(root.querySelectorAll(".report-card")).find((item) => item.querySelector("h2")?.textContent?.includes("Average Set Temperature"));
+    expect(card?.querySelector(".not-available")).toBeNull();
+    expect(card?.querySelector(".axis-note")?.textContent).toContain("°C");
+    expect(card?.querySelector(".axis-note")?.textContent).not.toContain("KWH");
+  });
+
   it("keeps every section but explains the ones without a data source instead of showing sample numbers", () => {
     const root = renderLive();
     const unavailable = Array.from(root.querySelectorAll(".report-card"))
@@ -289,7 +406,6 @@ describe("AnalyticsComponent with live API data", () => {
       "Asset Health Monitoring", // running hours and filter cleaning have no source; energy ranking does
       "Room Temperature Versus Outside Temperature",
       "KWH & weather outside",
-      "Comparison Graph / Trend",
       "Sustainability Matrix"
     ]);
     expect(root.querySelector(".rank-list-energy .rank-name")?.textContent?.trim()).toBe("Sample Office");

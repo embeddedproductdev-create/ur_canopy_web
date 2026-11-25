@@ -78,7 +78,17 @@ describe("MockEnergyDataService AC units", () => {
     gatewaySerial: "GWY-DEMO",
     nodeSerial: "NODE-DEMO",
     slaveAddress: 7,
-    location: { label: "Pune Technology Park, server room", lat: 18.5, lng: 73.8 }
+    location: { label: "Pune Technology Park, server room", lat: 18.5, lng: 73.8 },
+    details: {
+    make: "Samsung",
+    type: "Ductable" as const,
+    tonnage: 1.5,
+    deviceType: "Device 1",
+    hazardMinTemp: 16,
+    hazardMaxTemp: 32,
+    tempLock: true,
+    filterCleaningDate: "2026-11-01"
+  }
   };
 
   it("lists units at several locations across the user's sites", async () => {
@@ -103,6 +113,7 @@ describe("MockEnergyDataService AC units", () => {
     );
     const units = await firstValueFrom(service.getAcUnits(company));
     expect(units.map((unit) => unit.id)).toContain("ac-GWY-DEMO-NODE-DEMO-7");
+    expect(units.find((unit) => unit.id === "ac-GWY-DEMO-NODE-DEMO-7")?.details).toEqual(input.details);
   });
 
   it("refuses a second unit on the same gateway, node and slave address", async () => {
@@ -174,6 +185,36 @@ describe("MockEnergyDataService sites", () => {
     await expectAsync(firstValueFrom(service.saveSite(viewer, input))).toBeRejectedWithError(/cannot change sites/);
     await expectAsync(firstValueFrom(service.saveSite(company, input, "site-bengaluru"))).toBeRejectedWithError(/not found/);
     await expectAsync(firstValueFrom(service.removeSite(viewer, "site-pune"))).toBeRejectedWithError(/cannot change sites/);
+  });
+});
+
+describe("MockEnergyDataService site energy", () => {
+  it("gives a site's trend, power factor, frequency and a voltage per meter", async () => {
+    const result = await firstValueFrom(new MockEnergyDataService().getSiteEnergy(platform, "site-pune", "1w"));
+    expect(result.site.name).toBe("Pune Technology Park");
+    expect(result.kwh).toHaveSize(result.labels.length);
+    expect(result.powerFactor).not.toBeNull();
+    expect(result.frequencyHz).not.toBeNull();
+    expect(result.voltages.length).toBeGreaterThan(0);
+  });
+
+  it("refuses a site outside the user's scope", async () => {
+    await expectAsync(firstValueFrom(new MockEnergyDataService().getSiteEnergy(viewer, "site-mumbai", "1d"))).toBeRejectedWithError(/not found/i);
+  });
+});
+
+describe("MockEnergyDataService comparison", () => {
+  it("compares two of the user's stores using the sample series for the period", async () => {
+    const result = await firstValueFrom(new MockEnergyDataService().getComparison(platform, "site-pune", "site-mumbai", "1w"));
+    expect(result.storeA.name).toBe("Pune Technology Park");
+    expect(result.storeB.name).toBe("Mumbai Central Office");
+    expect(result.labels.length).toBeGreaterThan(0);
+    expect(result.store1).toHaveSize(result.labels.length);
+    expect(result.store2).toHaveSize(result.labels.length);
+  });
+
+  it("refuses a store outside the user's scope", async () => {
+    await expectAsync(firstValueFrom(new MockEnergyDataService().getComparison(viewer, "site-pune", "site-mumbai", "1d"))).toBeRejectedWithError(/not found/i);
   });
 });
 

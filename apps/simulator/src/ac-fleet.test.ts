@@ -45,34 +45,46 @@ describe("simulated AC units", () => {
 describe("the state a simulated AC unit reports", () => {
   const unit = units[0]!;
 
-  it("has the fields the dashboard shows, with the right types", () => {
+  it("has the fields of the MQTT AC control specification, with the right types", () => {
     const state = acStateAt(unit, midday);
     expect(Object.keys(state).sort()).toEqual(
-      ["AmbientTemperature", "FanSpeed", "Mode", "Power", "RoomTemperature", "SetTemperature"],
+      [
+        "AmbientTemperature(Analog)",
+        "FanSpeed",
+        "Locking",
+        "Mode",
+        "OffTimer",
+        "OnTimer",
+        "Power",
+        "SwingH",
+        "SwingV",
+        "Temperature",
+        "TempLockLowLimit",
+        "TempLockUpLimit",
+      ].sort(),
     );
-    expect(typeof state.Power).toBe("string");
-    expect(typeof state.Mode).toBe("string");
-    expect(typeof state.FanSpeed).toBe("string");
-    expect(typeof state.SetTemperature).toBe("number");
-    expect(typeof state.RoomTemperature).toBe("number");
-    expect(typeof state.AmbientTemperature).toBe("number");
+    expect([0, 1]).toContain(state.Power);
+    expect(["Cool", "Hot", "Auto", "Dry", "Fan"]).toContain(state.Mode);
+    expect(Number.isInteger(state.FanSpeed)).toBe(true);
+    expect(typeof state.Temperature).toBe("number");
+    expect(typeof state["AmbientTemperature(Analog)"]).toBe("number");
   });
 
   it("is switched on during the day and off at night, and is the same every time for the same moment", () => {
-    expect(acStateAt(unit, midday).Power).toBe("ON");
-    expect(acStateAt(unit, night).Power).toBe("OFF");
+    expect(acStateAt(unit, midday).Power).toBe(1);
+    expect(acStateAt(unit, night).Power).toBe(0);
     expect(acStateAt(unit, midday)).toEqual(acStateAt(unit, midday));
   });
 
   it("holds the room near the set temperature while on, and lets it drift up while off", () => {
     const on = acStateAt(unit, midday);
-    expect(Math.abs(on.RoomTemperature - on.SetTemperature)).toBeLessThanOrEqual(2);
+    expect(Math.abs(on["AmbientTemperature(Analog)"] - on.Temperature)).toBeLessThanOrEqual(2);
     const off = acStateAt(unit, night);
-    expect(off.RoomTemperature).toBeGreaterThan(off.SetTemperature);
+    expect(off["AmbientTemperature(Analog)"]).toBeGreaterThan(off.Temperature);
   });
 
   it("differs between units, so the screen shows more than one repeated row", () => {
-    const set = new Set(units.map((entry) => acStateAt(entry, midday).SetTemperature));
+    const set = new Set(units.map((entry) => acStateAt(entry, midday).Temperature));
     expect(set.size).toBeGreaterThan(1);
   });
 });
@@ -81,11 +93,12 @@ describe("streaming AC state", () => {
   const startAt = Date.parse("2026-11-23T09:00:00.000Z");
   const endAt = startAt + 10 * 60_000;
 
-  it("publishes one report per unit every interval, on that unit's gateway topic", () => {
+  it("publishes a heartbeat per unit every five minutes, on that unit's gateway topic", () => {
+    expect(config.simulation.acHeartbeatSeconds).toBe(300);
     const events = createAcEvents(units, startAt, endAt, false);
-    const intervalMs = config.simulation.intervalSeconds * 1000;
+    const intervalMs = config.simulation.acHeartbeatSeconds * 1000;
     const perUnit = Math.ceil((endAt - startAt) / intervalMs);
-    expect(events).toHaveLength(units.length * perUnit);
+    expect(events.length).toBeGreaterThanOrEqual(units.length * perUnit);
     for (const unit of units) {
       const mine = events.filter((event) => JSON.parse(event.payloadText).SlaveAddr === unit.SlaveAddr && event.topic === `${unit.GwySerNo}/message`);
       expect(mine.length).toBeGreaterThanOrEqual(perUnit);
@@ -93,8 +106,26 @@ describe("streaming AC state", () => {
     expect(events.every((event) => event.deliverAt >= startAt && event.deliverAt < endAt)).toBe(true);
   });
 
+  it("also publishes at the minute a unit switches on or off, with the new power state", () => {
+    const unit = units[0]!;
+    const minute = 60_000;
+    const dayStart = Date.parse("2026-11-23T00:00:00.000Z");
+    let flipAt = -1;
+    for (let at = dayStart + minute; at < dayStart + 24 * 60 * minute; at += minute) {
+      if (acStateAt(unit, new Date(at)).Power !== acStateAt(unit, new Date(at - minute)).Power) {
+        flipAt = at;
+        break;
+      }
+    }
+    expect(flipAt).toBeGreaterThan(0);
+    const events = createAcEvents([unit], flipAt - 30 * minute, flipAt + 30 * minute, false);
+    const atFlip = events.filter((event) => event.deliverAt === flipAt);
+    expect(atFlip).toHaveLength(1);
+    expect(JSON.parse(atFlip[0]!.payloadText).currACState.Power).toBe(acStateAt(unit, new Date(flipAt)).Power);
+  });
+
   it("staggers the units so they do not all publish in the same instant", () => {
-    const events = createAcEvents(units, startAt, startAt + 60_000, false);
+    const events = createAcEvents(units, startAt, startAt + 5 * 60_000, false);
     expect(new Set(events.map((event) => event.deliverAt)).size).toBeGreaterThan(1);
   });
 
@@ -108,7 +139,7 @@ describe("streaming AC state", () => {
       GwySerNo: expect.any(String),
       NodeSerNo: expect.any(String),
       SlaveAddr: expect.any(Number),
-      currACState: expect.objectContaining({ Power: expect.any(String) }),
+      currACState: expect.objectContaining({ Power: expect.any(Number) }),
     });
   });
 

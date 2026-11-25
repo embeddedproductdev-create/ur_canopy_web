@@ -97,6 +97,8 @@ const PAGE_HEADINGS: Readonly<Record<string, PageHeading>> = {
   "/testing": { title: "Testing", subtitle: "Dashboard > TESTING" }
 };
 
+const ENERGY_HEADING: PageHeading = { title: "Energy Consumption (kWh)", subtitle: "Location > ENERGY CONSUMPTION (KWH)" };
+
 /** "30th Nov 2025" */
 export function formatHeaderDate(date: Date): string {
   const day = date.getDate();
@@ -155,7 +157,8 @@ export class ShellComponent implements OnInit {
         const path = event.urlAfterRedirects.split("?")[0] ?? "";
         this.currentPath.set(path);
         this.heading.set(
-          PAGE_HEADINGS[path] ?? { title: "Dashboard", subtitle: formatHeaderDate(new Date()) }
+          PAGE_HEADINGS[path] ??
+            (/^\/location\/[^/]+\/energy$/.test(path) ? ENERGY_HEADING : { title: "Dashboard", subtitle: formatHeaderDate(new Date()) })
         );
         this.sidebarOpen.set(false);
         this.closeNotifications();

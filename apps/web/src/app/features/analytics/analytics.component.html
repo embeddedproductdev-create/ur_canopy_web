@@ -125,7 +125,7 @@
           <h2>Average Set Temperature &amp; Room Temperature</h2>
           @if (report.temperature) {
             <app-apex-view [options]="temperatureOptions()" />
-            <p class="axis-note"><span>KWH</span><span>This Month</span></p>
+            <p class="axis-note"><span>°C</span><span>Selected dates</span></p>
           } @else {
             <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs AC state data from the AC nodes.' }" />
           }
@@ -235,19 +235,46 @@
 
     <article class="report-card comparison-card">
       <h2>Comparison Graph / Trend</h2>
-      @if (report.comparison) {
-        <div class="comparison-controls">
-          <span class="legend-dot"><i class="dot dot-blue"></i>Store 1</span>
-          <span class="legend-dot"><i class="dot dot-amber"></i>Store 2</span>
-          <div class="pill-row" role="group" aria-label="Period">
-            @for (period of periods; track period.id) {
-              <button type="button" class="period-pill" [attr.aria-pressed]="comparisonPeriod() === period.id" (click)="comparisonPeriod.set(period.id)">{{ period.label }}</button>
-            }
-          </div>
+      <div class="comparison-filters">
+        <select name="locationA" aria-label="Location A" (change)="setCompare('locationA', $any($event.target).value)">
+          <option value="" [selected]="locationA() === ''">Location A</option>
+          @for (city of locations(); track city) { <option [value]="city" [selected]="locationA() === city">{{ city }}</option> }
+        </select>
+        <select name="locationB" aria-label="Location B" (change)="setCompare('locationB', $any($event.target).value)">
+          <option value="" [selected]="locationB() === ''">Location B</option>
+          @for (city of locations(); track city) { <option [value]="city" [selected]="locationB() === city">{{ city }}</option> }
+        </select>
+        <select name="storeA" aria-label="Store A" (change)="setCompare('storeA', $any($event.target).value)">
+          <option value="" [selected]="storeA() === ''">Store A</option>
+          @for (site of storesA(); track site.id) { <option [value]="site.id" [selected]="storeA() === site.id">{{ site.name }}</option> }
+        </select>
+        <select name="storeB" aria-label="Store B" (change)="setCompare('storeB', $any($event.target).value)">
+          <option value="" [selected]="storeB() === ''">Store B</option>
+          @for (site of storesB(); track site.id) { <option [value]="site.id" [selected]="storeB() === site.id">{{ site.name }}</option> }
+        </select>
+        <select name="xAxis" aria-label="X-Axis" disabled title="The time unit follows the period you choose"><option>X-Axis: Time</option></select>
+        <select name="yAxis" aria-label="Y-Axis" disabled title="Energy is the only measure compared today"><option>Y-Axis: Energy (kWh)</option></select>
+      </div>
+      <div class="comparison-controls">
+        @if (comparisonResult(); as result) {
+          <span class="legend-dot"><i class="dot dot-blue"></i>{{ result.storeA.name }}</span>
+          <span class="legend-dot"><i class="dot dot-amber"></i>{{ result.storeB.name }}</span>
+        }
+        <div class="pill-row" role="group" aria-label="Period">
+          @for (period of periods; track period.id) {
+            <button type="button" class="period-pill" [attr.aria-pressed]="comparisonPeriod() === period.id" (click)="setComparisonPeriod(period.id)">{{ period.label }}</button>
+          }
         </div>
+        <button type="button" class="search-button comparison-search" [disabled]="!canCompare() || comparisonBusy()" (click)="compare()">Search</button>
+      </div>
+      @if (comparisonError()) {
+        <p class="comparison-error" role="alert">{{ comparisonError() }}</p>
+      } @else if (comparisonBusy()) {
+        <p class="comparison-hint"><span class="loading-spinner"></span> Comparing…</p>
+      } @else if (comparisonResult()) {
         <app-apex-view [options]="comparisonOptions()" />
       } @else {
-        <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Store-to-store comparison is not connected to live data yet.' }" />
+        <p class="comparison-hint">Choose two stores and press Search to compare their energy use.</p>
       }
     </article>
 

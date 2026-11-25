@@ -2,14 +2,23 @@ import { config } from "./config.js";
 import type { SimulatorAcUnit } from "./fleet.js";
 import { stableHash } from "./random.js";
 
-/** The state an AC unit reports in `currACState`. Field names follow the simulator's sample state. */
+/**
+ * The state an AC unit reports in `currACState`: the fields of the MQTT AC control specification.
+ * `Temperature` is the set point; `AmbientTemperature(Analog)` is the room temperature the NTC sensor reads.
+ */
 export interface AcStateSample {
-  Power: "ON" | "OFF";
+  Power: 0 | 1;
   Mode: string;
-  SetTemperature: number;
-  RoomTemperature: number;
-  FanSpeed: string;
-  AmbientTemperature: number;
+  FanSpeed: number;
+  Temperature: number;
+  "AmbientTemperature(Analog)": number;
+  SwingH: number;
+  SwingV: number;
+  OnTimer: number;
+  OffTimer: number;
+  Locking: number;
+  TempLockUpLimit: number;
+  TempLockLowLimit: number;
 }
 
 /** One scheduled AC report; the same shape the runtime publishes for meter readings. */
@@ -37,26 +46,35 @@ function siteLoadFactor(unit: SimulatorAcUnit, at: Date): number {
 export function acStateAt(unit: SimulatorAcUnit, at: Date): AcStateSample {
   const base = config.simulation.acState;
   const hour = at.getUTCHours() + at.getUTCMinutes() / 60;
-  const ambient = round(base.AmbientTemperature + 2 * Math.sin(((hour - 9) / 24) * 2 * Math.PI));
+  const outside = round(base["AmbientTemperature(Analog)"] + 2 * Math.sin(((hour - 9) / 24) * 2 * Math.PI));
   const on = siteLoadFactor(unit, at) >= ON_LOAD_FACTOR;
   const phase = (stableHash(unit.acId) % 360) * (Math.PI / 180);
   const minuteOfDay = at.getUTCHours() * 60 + at.getUTCMinutes();
   const room = on
     ? round(unit.setTemperature + 0.8 * Math.sin((minuteOfDay / 45) * 2 * Math.PI + phase))
-    : round(Math.min(ambient - 1, unit.setTemperature + 4));
+    : round(Math.min(outside - 1, unit.setTemperature + 4));
   return {
-    Power: on ? "ON" : "OFF",
+    Power: on ? 1 : 0,
     Mode: base.Mode,
-    SetTemperature: unit.setTemperature,
-    RoomTemperature: room,
     FanSpeed: base.FanSpeed,
-    AmbientTemperature: ambient,
+    Temperature: unit.setTemperature,
+    "AmbientTemperature(Analog)": room,
+    SwingH: base.SwingH,
+    SwingV: base.SwingV,
+    OnTimer: base.OnTimer,
+    OffTimer: base.OffTimer,
+    Locking: base.Locking,
+    TempLockUpLimit: base.TempLockUpLimit,
+    TempLockLowLimit: base.TempLockLowLimit,
   };
 }
 
+const MINUTE_MS = 60_000;
+
 /**
- * One report per unit per interval. Each unit has its own offset inside the interval so they do not
- * all publish at once. Packet 4 is the unit-initiated state report.
+ * What each unit publishes: a heartbeat every `acHeartbeatSeconds` (each unit has its own offset so they
+ * do not all publish at once), plus a status report at the minute the unit switches on or off.
+ * Packet 4 is the unit-initiated state report.
  */
 export function createAcEvents(
   units: readonly SimulatorAcUnit[],
@@ -64,11 +82,10 @@ export function createAcEvents(
   endAt: number,
   simClock: boolean,
 ): AcPublishEvent[] {
-  const intervalMs = config.simulation.intervalSeconds * 1000;
+  const heartbeatMs = config.simulation.acHeartbeatSeconds * 1000;
   const events: AcPublishEvent[] = [];
   for (const unit of units) {
-    const offsetMs = (stableHash(unit.acId) % config.simulation.intervalSeconds) * 1000;
-    for (let at = startAt + offsetMs; at < endAt; at += intervalMs) {
+    const publish = (at: number): void => {
       const packet = {
         JsonPacketID: 4,
         GwySerNo: unit.GwySerNo,
@@ -83,6 +100,16 @@ export function createAcEvents(
         simulatedAt: at,
         deliverAt: at,
       });
+    };
+    const heartbeats = new Set<number>();
+    const offsetMs = (stableHash(unit.acId) % config.simulation.acHeartbeatSeconds) * 1000;
+    for (let at = startAt + offsetMs; at < endAt; at += heartbeatMs) {
+      heartbeats.add(at);
+      publish(at);
+    }
+    for (let at = Math.ceil(startAt / MINUTE_MS) * MINUTE_MS; at < endAt; at += MINUTE_MS) {
+      const changed = acStateAt(unit, new Date(at)).Power !== acStateAt(unit, new Date(at - MINUTE_MS)).Power;
+      if (changed && !heartbeats.has(at)) publish(at);
     }
   }
   return events;

@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnInit, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import {
+  AbstractControl,
+  ValidationErrors,
   FormControl,
   FormGroup,
   ReactiveFormsModule,
@@ -10,10 +12,20 @@ import { ConfirmDialogComponent } from "../../shared/dialog/confirm-dialog.compo
 import { MapEmbedComponent } from "../../shared/map/map-embed.component";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
-import { toDataScope, type AcUnit, type AcUnitInput, type Site } from "../../core/models";
+import { AC_TYPES, toDataScope, type AcUnit, type AcUnitInput, type Site } from "../../core/models";
 import { relativeTimeLabel } from "../../core/relative-time";
 
 const WRITER_ROLES: readonly string[] = ["platform_admin", "company_admin"];
+
+/** The hazard range only makes sense when the minimum is below the maximum. */
+function hazardOrder(group: AbstractControl): ValidationErrors | null {
+  const min = String(group.get("hazardMinTemp")?.value ?? "");
+  const max = String(group.get("hazardMaxTemp")?.value ?? "");
+  return min !== "" && max !== "" && Number(min) >= Number(max) ? { hazardOrder: true } : null;
+}
+
+/** Temperatures offered for the hazard limits. */
+const HAZARD_TEMPERATURES = Array.from({ length: 17 }, (_, index) => 16 + index);
 
 interface AcRow {
   readonly unit: AcUnit;
@@ -52,6 +64,8 @@ export class AcListComponent implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
 
+  readonly acTypes = AC_TYPES;
+  readonly hazardTemperatures = HAZARD_TEMPERATURES;
   readonly units = signal<readonly AcUnit[]>([]);
   readonly sites = signal<readonly Site[]>([]);
   readonly loading = signal(true);
@@ -84,7 +98,8 @@ export class AcListComponent implements OnInit {
     () => this.units().find((unit) => unit.id === this.confirmingId())?.name ?? ""
   );
 
-  readonly form = new FormGroup({
+  readonly form = new FormGroup(
+    {
       name: new FormControl("", { nonNullable: true, validators: [Validators.required, Validators.maxLength(60)] }),
       siteId: new FormControl("", { nonNullable: true, validators: [Validators.required] }),
       gatewaySerial: new FormControl("", { nonNullable: true, validators: [Validators.required] }),
@@ -92,8 +107,18 @@ export class AcListComponent implements OnInit {
       slaveAddress: new FormControl<number | null>(1, {
         validators: [Validators.required, Validators.min(1), Validators.max(247)]
       }),
-      locationLabel: new FormControl("", { nonNullable: true, validators: [Validators.required, Validators.maxLength(120)] })
-    });
+      locationLabel: new FormControl("", { nonNullable: true, validators: [Validators.required, Validators.maxLength(120)] }),
+      make: new FormControl("", { nonNullable: true, validators: [Validators.maxLength(60)] }),
+      acType: new FormControl("", { nonNullable: true }),
+      tonnage: new FormControl<number | null>(null, { validators: [Validators.min(0.1), Validators.max(100)] }),
+      deviceType: new FormControl("", { nonNullable: true, validators: [Validators.maxLength(60)] }),
+      hazardMinTemp: new FormControl("", { nonNullable: true }),
+      hazardMaxTemp: new FormControl("", { nonNullable: true }),
+      tempLock: new FormControl(false, { nonNullable: true }),
+      filterCleaningDate: new FormControl("", { nonNullable: true })
+    },
+    { validators: [hazardOrder] }
+  );
 
   ngOnInit(): void {
     const claims = this.auth.claims();
@@ -123,7 +148,15 @@ export class AcListComponent implements OnInit {
       gatewaySerial: "",
       nodeSerial: "",
       slaveAddress: 1,
-      locationLabel: ""
+      locationLabel: "",
+      make: "",
+      acType: "",
+      tonnage: null,
+      deviceType: "",
+      hazardMinTemp: "",
+      hazardMaxTemp: "",
+      tempLock: false,
+      filterCleaningDate: ""
     });
     this.previewQuery.set("");
     this.keptCoordinates.set({ lat: null, lng: null });
@@ -139,7 +172,15 @@ export class AcListComponent implements OnInit {
       gatewaySerial: unit.gatewaySerial,
       nodeSerial: unit.nodeSerial,
       slaveAddress: unit.slaveAddress,
-      locationLabel: unit.location.label
+      locationLabel: unit.location.label,
+      make: unit.details?.make ?? "",
+      acType: unit.details?.type ?? "",
+      tonnage: unit.details?.tonnage ?? null,
+      deviceType: unit.details?.deviceType ?? "",
+      hazardMinTemp: unit.details?.hazardMinTemp === null || unit.details?.hazardMinTemp === undefined ? "" : String(unit.details.hazardMinTemp),
+      hazardMaxTemp: unit.details?.hazardMaxTemp === null || unit.details?.hazardMaxTemp === undefined ? "" : String(unit.details.hazardMaxTemp),
+      tempLock: unit.details?.tempLock ?? false,
+      filterCleaningDate: unit.details?.filterCleaningDate ?? ""
     });
     this.previewQuery.set(unit.location.label);
     this.keptCoordinates.set({ lat: unit.location.lat, lng: unit.location.lng });
@@ -159,7 +200,9 @@ export class AcListComponent implements OnInit {
   submit(): void {
     if (this.form.invalid) {
       this.form.markAllAsTouched();
-      this.formError.set("Check the highlighted fields.");
+      this.formError.set(
+        this.form.hasError("hazardOrder") ? "Hazard minimum must be below the maximum." : "Check the highlighted fields."
+      );
       return;
     }
     const claims = this.auth.claims();
@@ -174,7 +217,17 @@ export class AcListComponent implements OnInit {
       gatewaySerial: value.gatewaySerial.trim(),
       nodeSerial: value.nodeSerial.trim(),
       slaveAddress: value.slaveAddress ?? 1,
-      location: { label: value.locationLabel.trim(), ...this.keptCoordinates() }
+      location: { label: value.locationLabel.trim(), ...this.keptCoordinates() },
+      details: {
+        make: value.make.trim() === "" ? null : value.make.trim(),
+        type: AC_TYPES.find((type) => type === value.acType) ?? null,
+        tonnage: value.tonnage,
+        deviceType: value.deviceType.trim() === "" ? null : value.deviceType.trim(),
+        hazardMinTemp: value.hazardMinTemp === "" ? null : Number(value.hazardMinTemp),
+        hazardMaxTemp: value.hazardMaxTemp === "" ? null : Number(value.hazardMaxTemp),
+        tempLock: value.tempLock,
+        filterCleaningDate: value.filterCleaningDate === "" ? null : value.filterCleaningDate
+      }
     };
     const editing = this.editingId();
     this.saving.set(true);

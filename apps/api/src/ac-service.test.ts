@@ -22,6 +22,28 @@ function setup() {
   return { store, service: createAcService({ store, now: () => NOW }) };
 }
 
+const NO_DETAILS = {
+  make: null,
+  type: null,
+  tonnage: null,
+  deviceType: null,
+  hazardMinTemp: null,
+  hazardMaxTemp: null,
+  tempLock: false,
+  filterCleaningDate: null,
+};
+
+const FULL_DETAILS = {
+  make: "Samsung",
+  type: "Ductable",
+  tonnage: 1.5,
+  deviceType: "Device 1",
+  hazardMinTemp: 16,
+  hazardMaxTemp: 32,
+  tempLock: true,
+  filterCleaningDate: "2026-11-01",
+};
+
 const body = (overrides: Record<string, unknown> = {}) => ({
   name: "Meeting room AC",
   siteId: "site-001",
@@ -55,6 +77,7 @@ describe("registering an AC unit", () => {
       nodeSerial: "NODE00001",
       slaveAddress: 3,
       location: { label: "Pune HQ, 2nd floor", lat: 18.5204, lng: 73.8567 },
+      details: NO_DETAILS,
       online: false,
       lastSeenAt: null,
       state: null,
@@ -221,15 +244,21 @@ describe("the state an AC unit reports", () => {
     });
   });
 
-  it("counts a unit as offline after three silent minutes, but keeps its last state", async () => {
-    const service = await reporting(new Date(NOW.getTime() - 4 * 60_000));
+  it("still counts a unit as online after five silent minutes (it sends a heartbeat every five minutes)", async () => {
+    const service = await reporting(new Date(NOW.getTime() - 5 * 60_000));
+    const [unit] = await service.list(admin);
+    expect(unit?.online).toBe(true);
+  });
+
+  it("counts a unit as offline after six silent minutes, but keeps its last state", async () => {
+    const service = await reporting(new Date(NOW.getTime() - 7 * 60_000));
     const [unit] = await service.list(admin);
     expect(unit?.online).toBe(false);
     expect(unit?.state?.power).toBe("ON");
   });
 
   it("turns values of the wrong type into null instead of passing them on", async () => {
-    const service = await reporting(NOW, { Power: 1, SetTemperature: "hot", Mode: "HEAT" });
+    const service = await reporting(NOW, { Power: 2, SetTemperature: "hot", Mode: "HEAT" });
     const [unit] = await service.list(admin);
     expect(unit?.state).toEqual({
       power: null,
@@ -282,5 +311,52 @@ describe("changing and removing an AC unit", () => {
     await service.remove(admin, "ac-GWY00013-NODE00001-3");
     expect(await service.list(admin)).toEqual([]);
     expect(store.acUnits.get("ac-GWY00013-NODE00001-3")?.enabled).toBe(false);
+  });
+});
+
+describe("AC unit details", () => {
+  it("keeps the make, type, tonnage, device type, hazard temperatures, temp lock and filter cleaning date", async () => {
+    const { service } = setup();
+    const unit = await service.create(admin, body({ details: FULL_DETAILS }));
+    expect(unit.details).toEqual(FULL_DETAILS);
+    expect((await service.list(admin))[0]?.details).toEqual(FULL_DETAILS);
+  });
+
+  it("treats every detail as optional and fills the missing ones with defaults", async () => {
+    const { service } = setup();
+    const unit = await service.create(admin, body({ details: { make: "Daikin" } }));
+    expect(unit.details).toEqual({ ...NO_DETAILS, make: "Daikin" });
+  });
+
+  it.each([
+    ["a make over 60 characters", { make: "m".repeat(61) }, "make"],
+    ["an unknown AC type", { type: "Portable" }, "type"],
+    ["a tonnage of 0", { tonnage: 0 }, "tonnage"],
+    ["a tonnage over 100", { tonnage: 101 }, "tonnage"],
+    ["a device type over 60 characters", { deviceType: "d".repeat(61) }, "deviceType"],
+    ["a hazard minimum below 10", { hazardMinTemp: 9 }, "hazardMinTemp"],
+    ["a hazard maximum above 40", { hazardMaxTemp: 41 }, "hazardMaxTemp"],
+    ["a hazard minimum that is not below the maximum", { hazardMinTemp: 30, hazardMaxTemp: 30 }, "hazard"],
+    ["a temp lock that is not true or false", { tempLock: "yes" }, "tempLock"],
+    ["a filter cleaning date that is not a date", { filterCleaningDate: "2026-13-40" }, "filterCleaningDate"],
+    ["a filter cleaning date in the future", { filterCleaningDate: "2026-12-01" }, "filterCleaningDate"],
+  ])("rejects %s", async (_label, details, field) => {
+    const { service } = setup();
+    const error = await rejection(service.create(admin, body({ details })));
+    expect(error.status).toBe(400);
+    expect(error.message).toContain(field);
+  });
+
+  it("changes the details together with the name and location, and leaves them alone when not sent", async () => {
+    const { service } = setup();
+    const created = await service.create(admin, body({ details: FULL_DETAILS }));
+    const renamed = await service.update(admin, created.id, { name: "Boardroom AC", location: { label: "3rd floor" } });
+    expect(renamed.details).toEqual(FULL_DETAILS);
+    const changed = await service.update(admin, created.id, {
+      name: "Boardroom AC",
+      location: { label: "3rd floor" },
+      details: { ...FULL_DETAILS, make: "Voltas", tempLock: false },
+    });
+    expect(changed.details).toEqual({ ...FULL_DETAILS, make: "Voltas", tempLock: false });
   });
 });

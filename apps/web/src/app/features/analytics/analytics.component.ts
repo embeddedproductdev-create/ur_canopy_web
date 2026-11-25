@@ -16,6 +16,7 @@ import {
   toDataScope,
   type AnalyticsData,
   type AnalyticsFilters,
+  type ComparisonResult,
   type RankedRow,
   type Site,
   type TrendPeriod
@@ -93,6 +94,13 @@ export class AnalyticsComponent implements OnInit {
   readonly roomPeriod = signal<TrendPeriod>("1d");
   readonly weatherPeriod = signal<TrendPeriod>("1d");
   readonly comparisonPeriod = signal<TrendPeriod>("1d");
+  readonly locationA = signal("");
+  readonly locationB = signal("");
+  readonly storeA = signal("");
+  readonly storeB = signal("");
+  readonly comparisonResult = signal<ComparisonResult | null>(null);
+  readonly comparisonBusy = signal(false);
+  readonly comparisonError = signal("");
   readonly expanded = signal<Readonly<Record<RankKey, boolean>>>({ energy: false, utilization: false, filters: false });
   readonly popupOpen = signal(false);
 
@@ -101,6 +109,11 @@ export class AnalyticsComponent implements OnInit {
   readonly cities = computed(() =>
     unique(sitesIn(this.sites(), this.filters().state).map((site) => site.city))
   );
+  /** Cities for the comparison's Location A and B. */
+  readonly locations = computed(() => unique(this.sites().map((site) => site.city)));
+  readonly storesA = computed(() => sitesIn(this.sites(), "", this.locationA()));
+  readonly storesB = computed(() => sitesIn(this.sites(), "", this.locationB()));
+  readonly canCompare = computed(() => this.storeA() !== "" && this.storeB() !== "");
   readonly stores = computed(() => sitesIn(this.sites(), this.filters().state, this.filters().city));
   readonly dateError = computed(() => {
     const { startDate, endDate } = this.filters();
@@ -169,8 +182,14 @@ export class AnalyticsComponent implements OnInit {
     return comboOptions(series?.labels ?? [], series?.kwh ?? [], series?.temperature ?? []);
   });
   readonly comparisonOptions = computed<ApexOptions>(() => {
-    const series = this.data()?.comparison?.[this.comparisonPeriod()];
-    return groupedOptions(series?.labels ?? [], series?.store1 ?? [], series?.store2 ?? []);
+    const result = this.comparisonResult();
+    return groupedOptions(
+      result?.labels ?? [],
+      result?.store1 ?? [],
+      result?.store2 ?? [],
+      360,
+      [result?.storeA.name ?? "Store 1", result?.storeB.name ?? "Store 2"]
+    );
   });
   readonly breakdownOptions = computed<ApexOptions>(() => {
     const rows = this.data()?.siteBreakdown ?? [];
@@ -200,6 +219,36 @@ export class AnalyticsComponent implements OnInit {
 
   retry(): void {
     this.load();
+  }
+
+  setCompare(field: "locationA" | "locationB" | "storeA" | "storeB", value: string): void {
+    this[field].set(value);
+    // Changing a location drops a store that is no longer in it.
+    if (field === "locationA" && !this.storesA().some((site) => site.id === this.storeA())) this.storeA.set("");
+    if (field === "locationB" && !this.storesB().some((site) => site.id === this.storeB())) this.storeB.set("");
+  }
+
+  setComparisonPeriod(period: TrendPeriod): void {
+    this.comparisonPeriod.set(period);
+    if (this.canCompare()) this.compare();
+  }
+
+  compare(): void {
+    const claims = this.claims();
+    if (claims === null || !this.canCompare()) return;
+    this.comparisonBusy.set(true);
+    this.comparisonError.set("");
+    this.dataPort.getComparison(toDataScope(claims), this.storeA(), this.storeB(), this.comparisonPeriod()).subscribe({
+      next: (result) => {
+        this.comparisonResult.set(result);
+        this.comparisonBusy.set(false);
+      },
+      error: (error: unknown) => {
+        this.comparisonResult.set(null);
+        this.comparisonError.set(error instanceof Error ? error.message : "The comparison could not be loaded.");
+        this.comparisonBusy.set(false);
+      }
+    });
   }
 
   setSavedUnit(unit: SavedUnit): void {

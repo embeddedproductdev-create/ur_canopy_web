@@ -73,6 +73,33 @@ export interface AcLocation {
   lng: number | null;
 }
 
+export const AC_TYPES = ["Split", "Window", "Ductable", "Cassette", "VRF"] as const;
+
+/** Facts about an AC unit that the administrator enters; none of them is sent to the device. */
+export interface AcDetails {
+  make: string | null;
+  type: (typeof AC_TYPES)[number] | null;
+  /** Cooling capacity in tons. */
+  tonnage: number | null;
+  deviceType: string | null;
+  hazardMinTemp: number | null;
+  hazardMaxTemp: number | null;
+  tempLock: boolean;
+  /** Last filter cleaning, `YYYY-MM-DD`. */
+  filterCleaningDate: string | null;
+}
+
+export const NO_AC_DETAILS: AcDetails = {
+  make: null,
+  type: null,
+  tonnage: null,
+  deviceType: null,
+  hazardMinTemp: null,
+  hazardMaxTemp: null,
+  tempLock: false,
+  filterCleaningDate: null,
+};
+
 /** An AC unit an administrator registered (collection `ac_units`). `state` is the last `currACState` it reported. */
 export interface AcUnitRecord {
   acId: string;
@@ -83,6 +110,8 @@ export interface AcUnitRecord {
   NodeSerNo: string;
   SlaveAddr: number;
   location: AcLocation;
+  /** Absent on units registered before details existed. */
+  details?: Partial<AcDetails>;
   enabled: boolean;
   state: Record<string, unknown> | null;
   lastSeenAt: Date | null;

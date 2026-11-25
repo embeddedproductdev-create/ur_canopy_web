@@ -4,6 +4,9 @@ import {
   SAMPLE_SITES,
   type AcUnit,
   type AcUnitInput,
+  type ComparisonResult,
+  type SiteEnergy,
+  type TrendPeriod,
   type SiteInput,
   type AnalyticsData,
   type AnalyticsFilters,
@@ -304,6 +307,41 @@ export class MockEnergyDataService implements EnergyDataPort {
     return of(undefined).pipe(delay(150));
   }
 
+  getSiteEnergy(scope: DataScope, siteId: string, period: TrendPeriod): Observable<SiteEnergy> {
+    const site = this.scopeSites(scope).find((candidate) => candidate.id === siteId);
+    const series = ANALYTICS_SAMPLE.comparison?.[period];
+    if (site === undefined || series === undefined) return throwError(() => new Error("Site not found."));
+    return of({
+      site: { id: site.id, name: site.name },
+      period,
+      labels: series.labels,
+      kwh: series.store1,
+      powerFactor: 0.92,
+      frequencyHz: 50.01,
+      voltages: [
+        { meterId: `${site.id}-1`, label: "Main incomer", voltage: 245.85 },
+        { meterId: `${site.id}-2`, label: "Chiller plant", voltage: 243.1 },
+        { meterId: `${site.id}-3`, label: "Lighting", voltage: 246.4 }
+      ]
+    }).pipe(delay(200));
+  }
+
+  getComparison(scope: DataScope, siteA: string, siteB: string, period: TrendPeriod): Observable<ComparisonResult> {
+    const sites = this.scopeSites(scope);
+    const storeA = sites.find((site) => site.id === siteA);
+    const storeB = sites.find((site) => site.id === siteB);
+    const series = ANALYTICS_SAMPLE.comparison?.[period];
+    if (storeA === undefined || storeB === undefined || series === undefined) {
+      return throwError(() => new Error("Store not found."));
+    }
+    return of({
+      period,
+      storeA: { id: storeA.id, name: storeA.name },
+      storeB: { id: storeB.id, name: storeB.name },
+      ...series
+    }).pipe(delay(200));
+  }
+
   getAcUnits(scope: DataScope): Observable<readonly AcUnit[]> {
     return of(this.visibleAcUnits(scope)).pipe(delay(150));
   }
@@ -315,7 +353,7 @@ export class MockEnergyDataService implements EnergyDataPort {
     if (acId !== undefined) {
       const existing = this.visibleAcUnits(scope).find((unit) => unit.id === acId);
       if (existing === undefined) return throwError(() => new Error("AC unit not found."));
-      const updated: AcUnit = { ...existing, name: input.name.trim(), location: input.location };
+      const updated: AcUnit = { ...existing, name: input.name.trim(), location: input.location, details: input.details };
       this.acUnits = this.acUnits.map((unit) => (unit.id === acId ? updated : unit));
       return of(updated).pipe(delay(150));
     }
@@ -334,6 +372,7 @@ export class MockEnergyDataService implements EnergyDataPort {
       nodeSerial: input.nodeSerial,
       slaveAddress: input.slaveAddress,
       location: input.location,
+      details: input.details,
       online: false,
       lastSeenAt: null,
       state: null

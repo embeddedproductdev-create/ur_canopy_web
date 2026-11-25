@@ -37,6 +37,7 @@
             <th scope="col">Meters</th>
             <th scope="col">Today</th>
             <th scope="col">Last packet</th>
+            <th scope="col"><span class="sr-only">Energy</span></th>
             @if (canChange()) { <th scope="col"><span class="sr-only">Actions</span></th> }
           </tr>
         </thead>
@@ -50,6 +51,11 @@
               <td class="cell-meters" [class.has-offline]="row.hasOffline">{{ row.meters }}</td>
               <td class="cell-kwh">{{ row.kwh }}</td>
               <td class="cell-seen">{{ row.seen }}</td>
+              <td class="cell-energy">
+                <a class="site-energy" [routerLink]="['/location', row.id, 'energy']" [attr.aria-label]="'Energy consumption of ' + row.name" title="Energy consumption (kWh)" (click)="$event.stopPropagation()">
+                  <i class="fa-solid fa-bolt" aria-hidden="true"></i> Energy
+                </a>
+              </td>
               @if (canChange()) {
                 <td class="cell-actions">
                   <button class="site-edit" type="button" [attr.aria-label]="'Edit ' + row.name" title="Edit" (click)="$event.stopPropagation(); openEdit(row.id)" (keydown.enter)="$event.stopPropagation()">

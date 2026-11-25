@@ -9,6 +9,7 @@ function childRoute(path: string): Route | undefined {
 describe("app routes", () => {
   const screens: ReadonlyArray<readonly [string, readonly string[]]> = [
     ["location", ["platform_admin", "company_admin", "site_manager"]],
+    ["location/:siteId/energy", ["platform_admin", "company_admin", "site_manager"]],
     ["users", ["platform_admin", "company_admin"]],
     ["settings/meters", ["platform_admin", "company_admin", "site_manager"]],
     ["settings/ac", ["platform_admin", "company_admin"]],

@@ -13,6 +13,17 @@ const SITES: readonly Site[] = [
   { id: "site-002", tenantId: "t1", name: "Sample Mall", state: "Maharashtra", city: "Mumbai", zone: "West" }
 ];
 
+const NO_DETAILS = {
+  make: null,
+  type: null,
+  tonnage: null,
+  deviceType: null,
+  hazardMinTemp: null,
+  hazardMaxTemp: null,
+  tempLock: false,
+  filterCleaningDate: null
+};
+
 const RECEPTION: AcUnit = {
   id: "ac-GWY00013-NODE00021-1",
   name: "Reception AC",
@@ -22,6 +33,7 @@ const RECEPTION: AcUnit = {
   nodeSerial: "NODE00021",
   slaveAddress: 1,
   location: { label: "Pune Office, ground floor", lat: 18.5204, lng: 73.8567 },
+  details: { make: "Samsung", type: "Ductable", tonnage: 1.5, deviceType: "Device 1", hazardMinTemp: 16, hazardMaxTemp: 32, tempLock: true, filterCleaningDate: "2026-11-01" },
   online: true,
   lastSeenAt: minutesAgo(2),
   state: { power: "ON", mode: "COOL", setTemperature: 23, roomTemperature: 23.4, fanSpeed: "AUTO", ambientTemperature: 29 }
@@ -274,13 +286,87 @@ describe("AcListComponent", () => {
             gatewaySerial: "GWY00014",
             nodeSerial: "NODE00099",
             slaveAddress: 7,
-            location: { label: "Mumbai Mall, server room", lat: null, lng: null }
+            location: { label: "Mumbai Mall, server room", lat: null, lng: null },
+            details: NO_DETAILS
           }
         }
       ]);
       expect(root.querySelector("form.ac-form")).toBeNull();
       expect(port.loads).toBe(2);
       expect(root.querySelector(".ac-message.success")?.textContent).toContain("Server room AC");
+    });
+
+    it("offers the make, type, tonnage, device type, hazard temperatures, temp lock and filter cleaning date", () => {
+      const { fixture, root } = render();
+      click(root, ".add-ac");
+      fixture.detectChanges();
+      for (const control of ["make", "acType", "tonnage", "deviceType", "hazardMinTemp", "hazardMaxTemp", "tempLock", "filterCleaningDate"]) {
+        expect(root.querySelector(`[formControlName='${control}']`)).withContext(control).not.toBeNull();
+      }
+      expect(Array.from(root.querySelectorAll<HTMLOptionElement>("[formControlName='acType'] option")).map((option) => option.value)).toEqual([
+        "",
+        "Split",
+        "Window",
+        "Ductable",
+        "Cassette",
+        "VRF"
+      ]);
+      expect(root.querySelector<HTMLInputElement>("[formControlName='tonnage']")?.type).toBe("number");
+      expect(root.querySelector<HTMLInputElement>("[formControlName='filterCleaningDate']")?.type).toBe("date");
+      expect(root.querySelector<HTMLInputElement>("[formControlName='tempLock']")?.type).toBe("checkbox");
+    });
+
+    it("leaves the details optional: a unit can be registered without any of them", () => {
+      const { fixture, root } = render();
+      click(root, ".add-ac");
+      fixture.detectChanges();
+      fillValidForm(root);
+      fixture.detectChanges();
+      click(root, "button[type='submit']");
+      expect(port.saved[0]?.input.details).toEqual(NO_DETAILS);
+    });
+
+    it("sends the details that were entered", () => {
+      const { fixture, root } = render();
+      click(root, ".add-ac");
+      fixture.detectChanges();
+      fillValidForm(root);
+      type(root, "make", "Daikin");
+      type(root, "acType", "Split");
+      type(root, "tonnage", "2");
+      type(root, "deviceType", "Device 2");
+      type(root, "hazardMinTemp", "18");
+      type(root, "hazardMaxTemp", "30");
+      type(root, "filterCleaningDate", "2026-11-10");
+      const lock = root.querySelector<HTMLInputElement>("[formControlName='tempLock']")!;
+      lock.checked = true;
+      lock.dispatchEvent(new Event("change"));
+      fixture.detectChanges();
+      click(root, "button[type='submit']");
+      expect(port.saved[0]?.input.details).toEqual({
+        make: "Daikin",
+        type: "Split" as const,
+        tonnage: 2,
+        deviceType: "Device 2",
+        hazardMinTemp: 18,
+        hazardMaxTemp: 30,
+        tempLock: true,
+        filterCleaningDate: "2026-11-10"
+      });
+    });
+
+    it("refuses a hazard minimum that is not below the maximum", () => {
+      const { fixture, root } = render();
+      click(root, ".add-ac");
+      fixture.detectChanges();
+      fillValidForm(root);
+      type(root, "hazardMinTemp", "30");
+      type(root, "hazardMaxTemp", "20");
+      fixture.detectChanges();
+      click(root, "button[type='submit']");
+      fixture.detectChanges();
+      expect(port.saved).toHaveSize(0);
+      expect(root.querySelector(".form-error")?.textContent).toContain("Hazard minimum must be below the maximum");
     });
 
     it("keeps the form open and shows the API's message when registration fails", () => {
@@ -305,6 +391,11 @@ describe("AcListComponent", () => {
       fixture.detectChanges();
       expect(root.querySelector<HTMLInputElement>("[formControlName='name']")?.value).toBe("Reception AC");
       expect(root.querySelector<HTMLInputElement>("[formControlName='locationLabel']")?.value).toBe("Pune Office, ground floor");
+      expect(root.querySelector<HTMLInputElement>("[formControlName='make']")?.value).toBe("Samsung");
+      expect(root.querySelector<HTMLSelectElement>("[formControlName='acType']")?.value).toBe("Ductable");
+      expect(root.querySelector<HTMLInputElement>("[formControlName='tonnage']")?.value).toBe("1.5");
+      expect(root.querySelector<HTMLInputElement>("[formControlName='tempLock']")?.checked).toBeTrue();
+      expect(root.querySelector<HTMLInputElement>("[formControlName='filterCleaningDate']")?.value).toBe("2026-11-01");
       for (const locked of ["siteId", "gatewaySerial", "nodeSerial", "slaveAddress"]) {
         expect(root.querySelector<HTMLInputElement>(`[formControlName='${locked}']`)?.disabled).withContext(locked).toBeTrue();
       }

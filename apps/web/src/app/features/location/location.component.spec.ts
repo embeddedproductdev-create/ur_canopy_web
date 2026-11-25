@@ -1,4 +1,5 @@
 import { TestBed } from "@angular/core/testing";
+import { provideRouter } from "@angular/router";
 import { of, throwError } from "rxjs";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
@@ -51,7 +52,7 @@ describe("LocationComponent", () => {
   function render(port: Partial<EnergyDataPort>) {
     TestBed.configureTestingModule({
       imports: [LocationComponent],
-      providers: [{ provide: ENERGY_DATA, useValue: port }]
+      providers: [{ provide: ENERGY_DATA, useValue: port }, provideRouter([])]
     });
     TestBed.inject(AuthService).loginAs("company_admin");
     const fixture = TestBed.createComponent(LocationComponent);
@@ -155,7 +156,7 @@ describe("LocationComponent site management", () => {
     };
     TestBed.configureTestingModule({
       imports: [LocationComponent],
-      providers: [{ provide: ENERGY_DATA, useValue: port }]
+      providers: [{ provide: ENERGY_DATA, useValue: port }, provideRouter([])]
     });
     TestBed.inject(AuthService).loginAs(role);
     const fixture = TestBed.createComponent(LocationComponent);
@@ -176,6 +177,16 @@ describe("LocationComponent site management", () => {
   afterEach(() => {
     sessionStorage.clear();
     TestBed.resetTestingModule();
+  });
+
+  it("links every site to its energy page, for managers as well", () => {
+    const admin = render().root;
+    expect(Array.from(admin.querySelectorAll<HTMLAnchorElement>("a.site-energy")).map((link) => link.getAttribute("href"))).toEqual([
+      "/location/site-001/energy",
+      "/location/site-002/energy"
+    ]);
+    TestBed.resetTestingModule();
+    expect(render("site_manager").root.querySelectorAll("a.site-energy")).toHaveSize(2);
   });
 
   it("offers Add site and Edit/Delete on every row to administrators only", () => {

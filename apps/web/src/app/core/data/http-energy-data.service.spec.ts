@@ -165,7 +165,17 @@ describe("HttpEnergyDataService AC units", () => {
     gatewaySerial: "GWY00013",
     nodeSerial: "NODE00021",
     slaveAddress: 1,
-    location: { label: "Pune Office", lat: 18.52, lng: 73.85 }
+    location: { label: "Pune Office", lat: 18.52, lng: 73.85 },
+    details: {
+    make: "Samsung",
+    type: "Ductable",
+    tonnage: 1.5,
+    deviceType: "Device 1",
+    hazardMinTemp: 16,
+    hazardMaxTemp: 32,
+    tempLock: true,
+    filterCleaningDate: "2026-11-01"
+  }
   };
 
   beforeEach(() => {
@@ -197,7 +207,8 @@ describe("HttpEnergyDataService AC units", () => {
       GwySerNo: "GWY00013",
       NodeSerNo: "NODE00021",
       SlaveAddr: 1,
-      location: { label: "Pune Office", lat: 18.52, lng: 73.85 }
+      location: { label: "Pune Office", lat: 18.52, lng: 73.85 },
+      details: input.details
     });
     request.flush(unit, { status: 201, statusText: "Created" });
     expect(await pending).toEqual(unit);
@@ -215,7 +226,7 @@ describe("HttpEnergyDataService AC units", () => {
     const pending = firstValueFrom(service.saveAcUnit(scope, input, unit.id));
     const request = http.expectOne(`${base}/ac-units/${unit.id}`);
     expect(request.request.method).toBe("PUT");
-    expect(request.request.body).toEqual({ name: "Reception AC", location: { label: "Pune Office", lat: 18.52, lng: 73.85 } });
+    expect(request.request.body).toEqual({ name: "Reception AC", location: { label: "Pune Office", lat: 18.52, lng: 73.85 }, details: input.details });
     request.flush(unit);
     expect(await pending).toEqual(unit);
   });
@@ -288,6 +299,40 @@ describe("HttpEnergyDataService sites", () => {
     const refused = firstValueFrom(service.removeSite(scope, "site-002"));
     http.expectOne(`${base}/sites/site-002`).flush({ error: "This site still has 1 AC unit(s). Remove them first." }, { status: 409, statusText: "Conflict" });
     await expectAsync(refused).toBeRejectedWithError(/still has 1 AC unit/);
+  });
+});
+
+describe("HttpEnergyDataService site energy", () => {
+  it("asks the API for one site's energy over a period", async () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), HttpEnergyDataService] });
+    const service = TestBed.inject(HttpEnergyDataService);
+    const http = TestBed.inject(HttpTestingController);
+    const pending = firstValueFrom(service.getSiteEnergy(scope, "site-001", "1m"));
+    const request = http.expectOne((candidate) => candidate.url === `${base}/sites/site-001/energy`);
+    expect(request.request.method).toBe("GET");
+    expect(request.request.params.get("period")).toBe("1m");
+    const body = { site: { id: "site-001", name: "A" }, period: "1m", labels: ["x"], kwh: [1], powerFactor: 0.9, frequencyHz: 50, voltages: [] };
+    request.flush(body);
+    expect(await pending).toEqual(body as never);
+    http.verify();
+  });
+});
+
+describe("HttpEnergyDataService comparison", () => {
+  it("asks the API to compare two stores over a period", async () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), HttpEnergyDataService] });
+    const service = TestBed.inject(HttpEnergyDataService);
+    const http = TestBed.inject(HttpTestingController);
+    const pending = firstValueFrom(service.getComparison(scope, "site-001", "site-002", "1w"));
+    const request = http.expectOne((candidate) => candidate.url === `${base}/analytics/comparison`);
+    expect(request.request.method).toBe("GET");
+    expect(request.request.params.get("siteA")).toBe("site-001");
+    expect(request.request.params.get("siteB")).toBe("site-002");
+    expect(request.request.params.get("period")).toBe("1w");
+    const body = { period: "1w", storeA: { id: "site-001", name: "A" }, storeB: { id: "site-002", name: "B" }, labels: ["x"], store1: [1], store2: [2] };
+    request.flush(body);
+    expect(await pending).toEqual(body as never);
+    http.verify();
   });
 });
 

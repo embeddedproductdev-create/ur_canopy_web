@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnInit, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { RouterLink } from "@angular/router";
 import { forkJoin } from "rxjs";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
@@ -27,7 +28,7 @@ const WRITER_ROLES: readonly string[] = ["platform_admin", "company_admin"];
 @Component({
   selector: "app-location",
   standalone: true,
-  imports: [MapEmbedComponent, SiteFormDialogComponent, ConfirmDialogComponent],
+  imports: [MapEmbedComponent, SiteFormDialogComponent, ConfirmDialogComponent, RouterLink],
   templateUrl: "./location.component.html",
   styleUrl: "./location.component.css",
   changeDetection: ChangeDetectionStrategy.OnPush

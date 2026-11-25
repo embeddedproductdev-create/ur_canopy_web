@@ -1,6 +1,6 @@
-import { acIsOn, acIsOnline } from "./ac-state.js";
+import { AC_ONLINE_WINDOW_MS, acIsOn, acIsOnline } from "./ac-state.js";
 import { ApiError } from "./meter-service.js";
-import type { EnergyGrain, InsightsStore, SiteInfo } from "./ports.js";
+import type { AcTemperatureDay, EnergyGrain, InsightsStore, SiteInfo } from "./ports.js";
 import type { AlertSeverity, Claims } from "./types.js";
 
 /** A meter counts as online when its last packet is newer than 3 publish periods (60 s default). */
@@ -37,6 +37,36 @@ export interface DashboardOverviewView {
   locations: LocationSummaryView[];
 }
 
+export const COMPARISON_PERIODS = ["1d", "1w", "1m", "3m", "6m", "1y"] as const;
+export type ComparisonPeriod = (typeof COMPARISON_PERIODS)[number];
+
+export interface ComparisonQuery {
+  siteA: string;
+  siteB: string;
+  period: string;
+}
+
+/** Energy of two stores over one period: hourly for a day, daily up to a month, monthly beyond. */
+export interface ComparisonView {
+  period: ComparisonPeriod;
+  storeA: { id: string; name: string };
+  storeB: { id: string; name: string };
+  labels: string[];
+  store1: number[];
+  store2: number[];
+}
+
+/** One site's energy page: trend for a period, plus the latest electrical values of its meters. */
+export interface SiteEnergyView {
+  site: { id: string; name: string };
+  period: ComparisonPeriod;
+  labels: string[];
+  kwh: number[];
+  powerFactor: number | null;
+  frequencyHz: number | null;
+  voltages: Array<{ meterId: string; label: string; voltage: number | null }>;
+}
+
 export interface AnalyticsQuery {
   startDate: string;
   endDate: string;
@@ -57,7 +87,7 @@ export interface AnalyticsView {
   today: { hours: string[]; totalKw: number; deltaKwh: number; today: number[]; yesterday: number[] };
   energySaved: null;
   co2: null;
-  temperature: null;
+  temperature: { labels: string[]; set: number[]; room: number[] } | null;
   efficacyRatioPct: null;
   siteBreakdown: Array<{ name: string; value: number }>;
   assetHealth: {
@@ -78,6 +108,8 @@ export interface InsightsDeps {
   now?: () => Date;
   timeZone?: string;
   onlineWindowMs?: number;
+  /** How long an AC may stay silent before it counts as offline (default six minutes). */
+  acOnlineWindowMs?: number;
 }
 
 const SEVERITY_BUCKET: Record<AlertSeverity, "severe" | "moderate" | "low"> = {
@@ -129,6 +161,37 @@ export function energyBucketKey(date: Date, grain: EnergyGrain, timeZone: string
 
 function isIsoDay(value: unknown): value is string {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+}
+
+/** "2026-11-20" as "20 Nov". */
+function dayLabel(bucket: string): string {
+  const [year, month, day] = bucket.split("-").map(Number) as [number, number, number];
+  const name = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, day)));
+  return `${day} ${name}`;
+}
+
+/** Days that reported both temperatures; null when no day did. */
+function temperatureView(days: readonly AcTemperatureDay[]): { labels: string[]; set: number[]; room: number[] } | null {
+  const complete = days.filter((day) => day.set !== null && day.room !== null);
+  if (complete.length === 0) return null;
+  const round1 = (value: number | null) => Math.round((value ?? 0) * 10) / 10;
+  return {
+    labels: complete.map((day) => dayLabel(day.bucket)),
+    set: complete.map((day) => round1(day.set)),
+    room: complete.map((day) => round1(day.room)),
+  };
+}
+
+function addDays(day: string, count: number): string {
+  const [year, month, date] = day.split("-").map(Number) as [number, number, number];
+  return new Date(Date.UTC(year, month - 1, date + count)).toISOString().slice(0, 10);
+}
+
+/** "2026-11" moved by `count` months. */
+function addMonths(yearMonth: string, count: number): string {
+  const [year, month] = yearMonth.split("-").map(Number) as [number, number];
+  const moved = new Date(Date.UTC(year, month - 1 + count, 1));
+  return `${moved.getUTCFullYear()}-${String(moved.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
 function monthLabel(bucket: string): string {
@@ -192,7 +255,7 @@ export function createInsightsService(deps: InsightsDeps) {
       store.listAlerts(claims, { status: "open", search: "" }),
       store.listAcUnits(claims.tenantId, siteIds),
     ]);
-    const onlineAcs = acUnits.filter((unit) => acIsOnline(unit, current, onlineWindowMs));
+    const onlineAcs = acUnits.filter((unit) => acIsOnline(unit, current, deps.acOnlineWindowMs ?? AC_ONLINE_WINDOW_MS));
     const activeIds = new Set(meters.map((meter) => meter.meterId));
     const onlineIds = new Set(
       statuses
@@ -288,11 +351,12 @@ export function createInsightsService(deps: InsightsDeps) {
     const todayStart = startOfZonedDay(todayDay, timeZone);
     const yesterdayStart = new Date(todayStart.getTime() - DAY_MS);
 
-    const [monthBuckets, hourBuckets] = siteIds.length === 0
-      ? [[], []]
+    const [monthBuckets, hourBuckets, temperatureDays] = siteIds.length === 0
+      ? [[], [], []]
       : await Promise.all([
           store.energyBuckets({ tenantId: claims.tenantId, siteIds, from, to, grain: "month", timeZone }),
           store.energyBuckets({ tenantId: claims.tenantId, siteIds, from: yesterdayStart, to: current, grain: "hour", timeZone }),
+          store.acTemperatureByDay({ tenantId: claims.tenantId, siteIds, from, to, timeZone }),
         ]);
 
     const monthly = bucketDeltas(monthBuckets.filter((row) => activeIds.has(row.meterId)));
@@ -335,7 +399,7 @@ export function createInsightsService(deps: InsightsDeps) {
       },
       energySaved: null,
       co2: null,
-      temperature: null,
+      temperature: temperatureView(temperatureDays),
       efficacyRatioPct: null,
       siteBreakdown: ranked,
       assetHealth: {
@@ -352,7 +416,121 @@ export function createInsightsService(deps: InsightsDeps) {
     };
   }
 
-  return { overview, analytics };
+  /** The buckets to show for a period, and the query window (one bucket earlier, so the first bar has a baseline). */
+  function comparisonWindow(period: ComparisonPeriod, current: Date) {
+    const today = zonedDay(current, timeZone);
+    if (period === "1d") {
+      const keys = Array.from({ length: 24 }, (_, hour) => `${today}T${String(hour).padStart(2, "0")}`);
+      const start = startOfZonedDay(today, timeZone);
+      return {
+        grain: "hour" as const,
+        keys,
+        labels: keys.map((key) => key.slice(-2)),
+        from: new Date(start.getTime() - 3_600_000),
+        to: new Date(start.getTime() + DAY_MS),
+      };
+    }
+    if (period === "1w" || period === "1m") {
+      const length = period === "1w" ? 7 : 30;
+      const keys = Array.from({ length }, (_, index) => addDays(today, index - (length - 1)));
+      return {
+        grain: "day" as const,
+        keys,
+        labels: keys.map(dayLabel),
+        from: new Date(startOfZonedDay(keys[0]!, timeZone).getTime() - DAY_MS),
+        to: new Date(startOfZonedDay(today, timeZone).getTime() + DAY_MS),
+      };
+    }
+    const length = period === "3m" ? 3 : period === "6m" ? 6 : 12;
+    const thisMonth = today.slice(0, 7);
+    const keys = Array.from({ length }, (_, index) => addMonths(thisMonth, index - (length - 1)));
+    return {
+      grain: "month" as const,
+      keys,
+      labels: keys.map(monthLabel),
+      from: startOfZonedDay(`${addMonths(keys[0]!, -1)}-01`, timeZone),
+      to: startOfZonedDay(`${addMonths(thisMonth, 1)}-01`, timeZone),
+    };
+  }
+
+  async function comparison(claims: Claims, query: ComparisonQuery): Promise<ComparisonView> {
+    if (!COMPARISON_PERIODS.includes(query.period as ComparisonPeriod)) {
+      throw new ApiError(400, "period must be one of 1d, 1w, 1m, 3m, 6m or 1y.");
+    }
+    if (!query.siteA || !query.siteB) throw new ApiError(400, "Choose two stores to compare (siteA and siteB).");
+    const period = query.period as ComparisonPeriod;
+    const sites = await store.listSites(claims);
+    const storeA = sites.find((site) => site.id === query.siteA);
+    const storeB = sites.find((site) => site.id === query.siteB);
+    if (!storeA || !storeB) throw new ApiError(404, "Store not found.");
+
+    const window = comparisonWindow(period, now());
+    const siteIds = [...new Set([storeA.id, storeB.id])];
+    const meters = await activeMeters(claims, siteIds);
+    const activeIds = new Set(meters.map((meter) => meter.meterId));
+    const buckets = await store.energyBuckets({
+      tenantId: claims.tenantId,
+      siteIds,
+      from: window.from,
+      to: window.to,
+      grain: window.grain,
+      timeZone,
+    });
+    const deltas = bucketDeltas(buckets.filter((row) => activeIds.has(row.meterId)));
+    const bySiteBucket = sumBy(deltas, (row) => `${row.siteId}|${row.bucket}`, (row) => row.kwh);
+    const series = (siteId: string) => window.keys.map((key) => round(bySiteBucket.get(`${siteId}|${key}`) ?? 0));
+    return {
+      period,
+      storeA: { id: storeA.id, name: storeA.name },
+      storeB: { id: storeB.id, name: storeB.name },
+      labels: window.labels,
+      store1: series(storeA.id),
+      store2: series(storeB.id),
+    };
+  }
+
+  async function siteEnergy(claims: Claims, siteId: string, periodText: string): Promise<SiteEnergyView> {
+    if (!COMPARISON_PERIODS.includes(periodText as ComparisonPeriod)) {
+      throw new ApiError(400, "period must be one of 1d, 1w, 1m, 3m, 6m or 1y.");
+    }
+    const period = periodText as ComparisonPeriod;
+    const site = (await store.listSites(claims)).find((candidate) => candidate.id === siteId);
+    if (!site) throw new ApiError(404, "Site not found.");
+
+    const window = comparisonWindow(period, now());
+    const meters = (await activeMeters(claims, [site.id])).sort((left, right) => left.meterId.localeCompare(right.meterId));
+    const activeIds = new Set(meters.map((meter) => meter.meterId));
+    const [buckets, latest] = await Promise.all([
+      store.energyBuckets({ tenantId: claims.tenantId, siteIds: [site.id], from: window.from, to: window.to, grain: window.grain, timeZone }),
+      store.latestMeterValues(claims.tenantId, [site.id]),
+    ]);
+    const deltas = bucketDeltas(buckets.filter((row) => activeIds.has(row.meterId)));
+    const byBucket = sumBy(deltas, (row) => row.bucket, (row) => row.kwh);
+
+    const valuesOf = new Map(latest.filter((row) => activeIds.has(row.meterId)).map((row) => [row.meterId, row.values]));
+    const average = (key: string, digits: number): number | null => {
+      const numbers = [...valuesOf.values()]
+        .map((values) => values[key])
+        .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+      if (numbers.length === 0) return null;
+      const factor = 10 ** digits;
+      return Math.round((numbers.reduce((sum, value) => sum + value, 0) / numbers.length) * factor) / factor;
+    };
+    return {
+      site: { id: site.id, name: site.name },
+      period,
+      labels: window.labels,
+      kwh: window.keys.map((key) => round(byBucket.get(key) ?? 0)),
+      powerFactor: average("power_factor", 2),
+      frequencyHz: average("frequency_hz", 2),
+      voltages: meters.map((meter) => {
+        const voltage = valuesOf.get(meter.meterId)?.voltage_v;
+        return { meterId: meter.meterId, label: meter.label ?? meter.meterId, voltage: typeof voltage === "number" ? voltage : null };
+      }),
+    };
+  }
+
+  return { overview, analytics, comparison, siteEnergy };
 }
 
 export type InsightsService = ReturnType<typeof createInsightsService>;

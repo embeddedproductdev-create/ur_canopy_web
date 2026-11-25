@@ -1,3 +1,4 @@
+import { Component } from "@angular/core";
 import { fakeAsync, flushMicrotasks, TestBed, tick } from "@angular/core/testing";
 import { provideAnimations } from "@angular/platform-browser/animations";
 import { provideRouter, Router } from "@angular/router";
@@ -227,6 +228,37 @@ describe("ShellComponent blocked screens and header", () => {
     expect(logo?.getAttribute("src")).toBe("assets/logo.png");
     expect(logo?.getAttribute("alt")).toBe("Unimation Robotics");
   });
+});
+
+@Component({ standalone: true, template: "" })
+class BlankPage {}
+
+describe("ShellComponent page heading for a site's energy page", () => {
+  afterEach(() => {
+    sessionStorage.clear();
+    TestBed.resetTestingModule();
+  });
+
+  it("titles /location/<site>/energy as Energy Consumption (kWh)", fakeAsync(() => {
+    TestBed.configureTestingModule({
+      imports: [ShellComponent],
+      providers: [
+        provideRouter([{ path: "**", component: BlankPage }]),
+        provideAnimations(),
+        { provide: ENERGY_DATA, useClass: MockEnergyDataService }
+      ]
+    });
+    TestBed.inject(AuthService).loginAs("company_admin");
+    const fixture = TestBed.createComponent(ShellComponent);
+    fixture.detectChanges();
+    void TestBed.inject(Router).navigateByUrl("/location/site-001/energy?period=1w");
+    tick();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.heading()).toEqual({
+      title: "Energy Consumption (kWh)",
+      subtitle: "Location > ENERGY CONSUMPTION (KWH)"
+    });
+  }));
 });
 
 describe("ShellComponent collapsible sidebar", () => {

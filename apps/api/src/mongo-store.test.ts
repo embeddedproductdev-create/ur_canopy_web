@@ -243,6 +243,90 @@ describe("MongoMeterStore sites", () => {
   });
 });
 
+describe("MongoMeterStore AC temperature history", () => {
+  function storeWithAcEvents(rows: Document[]) {
+    const pipelines: Document[][] = [];
+    const acEvents = {
+      aggregate: (pipeline: Document[]) => {
+        pipelines.push(pipeline);
+        return { toArray: async () => rows };
+      },
+    } as unknown as Collection<Document>;
+    const none = {} as unknown as Collection<Document>;
+    const Store = MongoMeterStore as unknown as new (...args: unknown[]) => MongoMeterStore;
+    return { store: new Store({} as MongoClient, none, none, none, none, none, none, none, none, none, none, acEvents), pipelines };
+  }
+  const query = {
+    tenantId: "tenant-001",
+    siteIds: ["site-001"],
+    from: new Date("2026-11-01T00:00:00.000Z"),
+    to: new Date("2026-11-22T00:00:00.000Z"),
+    timeZone: "Asia/Kolkata",
+  };
+
+  it("averages set and room temperature per day for the company's sites in the range", async () => {
+    const { store, pipelines } = storeWithAcEvents([
+      { _id: "2026-11-20", set: 23, room: 26 },
+      { _id: "2026-11-21", set: 22.5, room: null },
+    ]);
+    expect(await store.acTemperatureByDay(query)).toEqual([
+      { bucket: "2026-11-20", set: 23, room: 26 },
+      { bucket: "2026-11-21", set: 22.5, room: null },
+    ]);
+    const [match, group] = pipelines[0] ?? [];
+    expect(match).toEqual({
+      $match: { tenantId: "tenant-001", siteId: { $in: ["site-001"] }, receivedAt: { $gte: query.from, $lt: query.to } },
+    });
+    const grouped = JSON.stringify(group);
+    expect(grouped).toContain("$currACState.Temperature");
+    expect(grouped).toContain("AmbientTemperature(Analog)");
+    expect(grouped).toContain("$currACState.SetTemperature");
+    expect(grouped).toContain("$currACState.RoomTemperature");
+    expect(JSON.stringify(group)).toContain("Asia/Kolkata");
+  });
+
+  it("does not query when there are no sites", async () => {
+    const { store, pipelines } = storeWithAcEvents([]);
+    expect(await store.acTemperatureByDay({ ...query, siteIds: [] })).toEqual([]);
+    expect(pipelines).toHaveLength(0);
+  });
+});
+
+describe("MongoMeterStore latest meter values", () => {
+  function storeWithReadings(rows: Document[]) {
+    const pipelines: Document[][] = [];
+    const readings = {
+      aggregate: (pipeline: Document[]) => {
+        pipelines.push(pipeline);
+        return { toArray: async () => rows };
+      },
+    } as unknown as Collection<Document>;
+    const none = {} as unknown as Collection<Document>;
+    const Store = MongoMeterStore as unknown as new (...args: unknown[]) => MongoMeterStore;
+    return { store: new Store({} as MongoClient, none, none, none, none, none, none, none, readings), pipelines };
+  }
+
+  it("takes the newest reading of each meter at the company's sites", async () => {
+    const at = new Date("2026-11-21T06:00:00.000Z");
+    const { store, pipelines } = storeWithReadings([
+      { _id: "meter-a", siteId: "site-001", receivedAt: at, values: { voltage_v: 231, power_factor: 0.92 } },
+    ]);
+    expect(await store.latestMeterValues("tenant-001", ["site-001"])).toEqual([
+      { meterId: "meter-a", siteId: "site-001", receivedAt: at, values: { voltage_v: 231, power_factor: 0.92 } },
+    ]);
+    const [match, sort, group] = pipelines[0] ?? [];
+    expect(match).toEqual({ $match: { tenantId: "tenant-001", siteId: { $in: ["site-001"] } } });
+    expect(sort).toEqual({ $sort: { receivedAt: -1 } });
+    expect(group).toMatchObject({ $group: { _id: "$meterId", values: { $first: "$values" } } });
+  });
+
+  it("does not query when there are no sites", async () => {
+    const { store, pipelines } = storeWithReadings([]);
+    expect(await store.latestMeterValues("tenant-001", [])).toEqual([]);
+    expect(pipelines).toHaveLength(0);
+  });
+});
+
 describe("MongoMeterStore.applyAcknowledged", () => {
   it("never names a field in both $set and $setOnInsert", async () => {
     const { store, updates } = storeWithRecordedMeters();

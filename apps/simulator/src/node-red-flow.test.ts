@@ -111,8 +111,8 @@ describe("Node-RED monitor and test flow", () => {
       expect(registered(packetOf("AC state: ON, cool 23").packet)).toBe(true);
       expect(registered(packetOf("AC state: OFF").packet)).toBe(true);
       expect(registered(packetOf("AC state: unregistered unit (rejected)").packet)).toBe(false);
-      expect(packetOf("AC state: ON, cool 23").packet.currACState).toMatchObject({ Power: "ON", Mode: "COOL" });
-      expect(packetOf("AC state: OFF").packet.currACState).toMatchObject({ Power: "OFF" });
+      expect(packetOf("AC state: ON, cool 23").packet.currACState).toMatchObject({ Power: 1, Mode: "Cool", Temperature: 23, "AmbientTemperature(Analog)": 26 });
+      expect(packetOf("AC state: OFF").packet.currACState).toMatchObject({ Power: 0, "AmbientTemperature(Analog)": 27 });
     });
 
     it("publishes to the local broker", () => {

@@ -125,6 +125,41 @@
             @if (previewQuery()) {
               <div class="form-field wide location-preview"><app-map-embed [query]="previewQuery()" [label]="previewQuery()" [zoom]="15" /></div>
             }
+            <label class="form-field">AC make
+              <input type="text" formControlName="make" maxlength="60" placeholder="e.g. Samsung" />
+            </label>
+            <label class="form-field">AC type
+              <select formControlName="acType">
+                <option value="">Select type</option>
+                @for (type of acTypes; track type) { <option [value]="type">{{ type }}</option> }
+              </select>
+            </label>
+            <label class="form-field">AC tonnage
+              <input type="number" step="0.1" min="0.1" max="100" formControlName="tonnage" placeholder="e.g. 1.5" />
+              @if (form.controls.tonnage.invalid && form.controls.tonnage.touched) { <small class="validation-error">Tonnage is between 0.1 and 100.</small> }
+            </label>
+            <label class="form-field">Device type
+              <input type="text" formControlName="deviceType" maxlength="60" placeholder="e.g. Device 1" />
+            </label>
+            <label class="form-field">Hazard min temp (°C)
+              <select formControlName="hazardMinTemp">
+                <option value="">Not set</option>
+                @for (temperature of hazardTemperatures; track temperature) { <option [value]="temperature">{{ temperature }}°</option> }
+              </select>
+            </label>
+            <label class="form-field">Hazard max temp (°C)
+              <select formControlName="hazardMaxTemp">
+                <option value="">Not set</option>
+                @for (temperature of hazardTemperatures; track temperature) { <option [value]="temperature">{{ temperature }}°</option> }
+              </select>
+            </label>
+            <label class="form-field">Filter cleaning date
+              <input type="date" formControlName="filterCleaningDate" />
+            </label>
+            <label class="form-field temp-lock">
+              <span class="lock-row"><input type="checkbox" formControlName="tempLock" /> Temp lock</span>
+              <small class="form-hint">Recorded only. No command is sent to the AC.</small>
+            </label>
           </div>
           @if (editingId()) { <p class="form-hint">Site, gateway, node and slave address identify the device, so they cannot be changed. Remove the unit and add it again to move it.</p> }
           @if (formError()) { <p class="form-error" role="alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> {{ formError() }}</p> }

@@ -26,3 +26,5 @@ tbody th { font-weight: 600; }
 .cell-actions .site-remove:hover { color: #b3263a; border-color: #b3263a; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 600px) { .location-toolbar { flex-direction: column; align-items: flex-start; } }
+.site-energy { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--u-line); border-radius: 8px; color: var(--u-brand); font-size: 12px; font-weight: 600; text-decoration: none; }
+.site-energy:hover { border-color: var(--u-brand); }

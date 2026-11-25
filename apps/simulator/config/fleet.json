@@ -65,6 +65,7 @@
   ],
   "simulation": {
     "intervalSeconds": 60,
+    "acHeartbeatSeconds": 300,
     "metersPerDay": 1440,
     "randomSeed": 20261027,
     "siteTypes": {
@@ -108,12 +109,19 @@
       "minimumPowerKw": 0.2
     },
     "acState": {
-      "Power": "ON",
-      "Mode": "COOL",
-      "SetTemperature": 23,
-      "RoomTemperature": 26,
-      "FanSpeed": "AUTO",
-      "AmbientTemperature": 28.5
+      "Power": 1,
+      "Mode": "Cool",
+      "FanSpeed": 3,
+      "Temperature": 23,
+      "AmbientTemperature(Digital)": 109,
+      "AmbientTemperature(Analog)": 28,
+      "SwingH": 0,
+      "SwingV": 0,
+      "OnTimer": 0,
+      "OffTimer": 0,
+      "Locking": 0,
+      "TempLockUpLimit": 30,
+      "TempLockLowLimit": 18
     }
   },
   "commandResponder": {

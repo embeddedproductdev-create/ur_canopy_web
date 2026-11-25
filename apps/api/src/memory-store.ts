@@ -8,12 +8,15 @@ import { energyBucketKey } from "./insights.js";
 import { applyAcknowledgedToMeter } from "./meter-outcome.js";
 import type {
   AcStore,
+  AcTemperatureDay,
+  AcTemperatureQuery,
   AcUnitPatch,
   CommandWatcher,
   EnergyBucket,
   EnergyBucketQuery,
   GatewayRecord,
   InsightsStore,
+  MeterLatestValues,
   MeterStatusInfo,
   MeterStore,
   NewCommand,
@@ -43,11 +46,20 @@ interface MemoryReading {
   values: Record<string, number | null>;
 }
 
+interface MemoryAcTemperature {
+  tenantId: string;
+  siteId: string;
+  receivedAt: Date;
+  set: number | null;
+  room: number | null;
+}
+
 export class MemoryMeterStore implements MeterStore, CommandWatcher, InsightsStore, AcStore, SiteStore {
   readonly acUnits = new Map<string, AcUnitRecord>();
   private readonly sites: SiteInfo[] = [];
   private readonly statuses: Array<MeterStatusInfo & { tenantId: string }> = [];
   private readonly readings: MemoryReading[] = [];
+  private readonly acTemperatures: MemoryAcTemperature[] = [];
   readonly meters = new Map<string, MeterRecord>();
   readonly commands = new Map<string, CommandRecord>();
   readonly alerts: AlertRecord[] = [];
@@ -84,6 +96,43 @@ export class MemoryMeterStore implements MeterStore, CommandWatcher, InsightsSto
 
   seedMeterStatus(status: MeterStatusInfo & { tenantId: string }): void {
     this.statuses.push(status);
+  }
+
+  async latestMeterValues(tenantId: string, siteIds: readonly string[]): Promise<MeterLatestValues[]> {
+    const newest = new Map<string, MemoryReading>();
+    for (const reading of this.readings) {
+      if (reading.tenantId !== tenantId || !siteIds.includes(reading.siteId)) continue;
+      const current = newest.get(reading.meterId);
+      if (current === undefined || reading.receivedAt >= current.receivedAt) newest.set(reading.meterId, reading);
+    }
+    return [...newest.values()].map(({ meterId, siteId, receivedAt, values }) => ({ meterId, siteId, receivedAt, values }));
+  }
+
+  seedAcTemperature(sample: MemoryAcTemperature): void {
+    this.acTemperatures.push(sample);
+  }
+
+  async acTemperatureByDay(query: AcTemperatureQuery): Promise<AcTemperatureDay[]> {
+    const days = new Map<string, { set: number[]; room: number[] }>();
+    for (const sample of this.acTemperatures) {
+      if (
+        sample.tenantId !== query.tenantId ||
+        !query.siteIds.includes(sample.siteId) ||
+        sample.receivedAt < query.from ||
+        sample.receivedAt >= query.to
+      ) {
+        continue;
+      }
+      const bucket = energyBucketKey(sample.receivedAt, "day", query.timeZone);
+      const day = days.get(bucket) ?? { set: [], room: [] };
+      if (sample.set !== null) day.set.push(sample.set);
+      if (sample.room !== null) day.room.push(sample.room);
+      days.set(bucket, day);
+    }
+    const average = (values: number[]) => (values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0) / values.length);
+    return [...days.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([bucket, day]) => ({ bucket, set: average(day.set), room: average(day.room) }));
   }
 
   seedReading(reading: MemoryReading): void {

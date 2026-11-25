@@ -67,6 +67,11 @@ export const routes: Routes = [
           import("./features/location/location.component").then((module) => module.LocationComponent)
       },
       {
+        path: "location/:siteId/energy",
+        data: { roles: adminsAndManagers },
+        loadComponent: () => import("./features/energy/energy.component").then((module) => module.EnergyComponent)
+      },
+      {
         path: "users",
         data: { roles: admins },
         loadComponent: () =>

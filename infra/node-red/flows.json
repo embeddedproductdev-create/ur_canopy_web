@@ -531,7 +531,7 @@
     "id": "inject-ac-1",
     "name": "AC state: ON, cool 23",
     "topic": "GWY00013/message",
-    "payload": "{\"JsonPacketID\":4,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00021\",\"SlaveAddr\":1,\"currACState\":{\"Power\":\"ON\",\"Mode\":\"COOL\",\"SetTemperature\":23,\"RoomTemperature\":26,\"FanSpeed\":\"AUTO\",\"AmbientTemperature\":28.5}}",
+    "payload": "{\"JsonPacketID\":4,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00021\",\"SlaveAddr\":1,\"currACState\":{\"Power\":1,\"Mode\":\"Cool\",\"FanSpeed\":3,\"Temperature\":23,\"AmbientTemperature(Digital)\":109,\"AmbientTemperature(Analog)\":26,\"SwingH\":0,\"SwingV\":0,\"OnTimer\":0,\"OffTimer\":0,\"Locking\":0,\"TempLockUpLimit\":30,\"TempLockLowLimit\":18}}",
     "x": 200,
     "y": 100
   },
@@ -560,7 +560,7 @@
     "id": "inject-ac-2",
     "name": "AC state: OFF",
     "topic": "GWY00013/message",
-    "payload": "{\"JsonPacketID\":4,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00021\",\"SlaveAddr\":1,\"currACState\":{\"Power\":\"OFF\",\"Mode\":\"COOL\",\"SetTemperature\":23,\"RoomTemperature\":27,\"FanSpeed\":\"AUTO\",\"AmbientTemperature\":28.5}}",
+    "payload": "{\"JsonPacketID\":4,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00021\",\"SlaveAddr\":1,\"currACState\":{\"Power\":0,\"Mode\":\"Cool\",\"FanSpeed\":3,\"Temperature\":23,\"AmbientTemperature(Digital)\":109,\"AmbientTemperature(Analog)\":27,\"SwingH\":0,\"SwingV\":0,\"OnTimer\":0,\"OffTimer\":0,\"Locking\":0,\"TempLockUpLimit\":30,\"TempLockLowLimit\":18}}",
     "x": 200,
     "y": 160
   },
@@ -589,7 +589,7 @@
     "id": "inject-ac-3",
     "name": "AC state: unregistered unit (rejected)",
     "topic": "GWY00013/message",
-    "payload": "{\"JsonPacketID\":4,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE09999\",\"SlaveAddr\":9,\"currACState\":{\"Power\":\"ON\",\"Mode\":\"COOL\",\"SetTemperature\":23,\"RoomTemperature\":26,\"FanSpeed\":\"AUTO\",\"AmbientTemperature\":28.5}}",
+    "payload": "{\"JsonPacketID\":4,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE09999\",\"SlaveAddr\":9,\"currACState\":{\"Power\":1,\"Mode\":\"Cool\",\"FanSpeed\":3,\"Temperature\":23,\"AmbientTemperature(Digital)\":109,\"AmbientTemperature(Analog)\":26,\"SwingH\":0,\"SwingV\":0,\"OnTimer\":0,\"OffTimer\":0,\"Locking\":0,\"TempLockUpLimit\":30,\"TempLockLowLimit\":18}}",
     "x": 240,
     "y": 220
   },

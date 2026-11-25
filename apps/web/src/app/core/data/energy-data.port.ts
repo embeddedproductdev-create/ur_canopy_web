@@ -5,6 +5,7 @@ import type {
   AlertStatus,
   AnalyticsData,
   AnalyticsFilters,
+  ComparisonResult,
   AlertNotificationFeed,
   DashboardData,
   DashboardFilters,
@@ -16,8 +17,10 @@ import type {
   MeterCommandResult,
   MeterInput,
   Site,
+  SiteEnergy,
   SiteInput,
-  SystemHealth
+  SystemHealth,
+  TrendPeriod
 } from "../models";
 
 export interface AlertQuery {
@@ -37,6 +40,10 @@ export interface EnergyDataPort {
   ): Observable<DashboardData>;
   getDashboardOverview(scope: DataScope): Observable<DashboardOverview>;
   getAnalytics(scope: DataScope, filters: AnalyticsFilters): Observable<AnalyticsData>;
+  /** Energy of two stores over a period. Errors carry the API's message. */
+  getComparison(scope: DataScope, siteA: string, siteB: string, period: TrendPeriod): Observable<ComparisonResult>;
+  /** One site's energy trend and electrical values. Errors carry the API's message. */
+  getSiteEnergy(scope: DataScope, siteId: string, period: TrendPeriod): Observable<SiteEnergy>;
   getAlerts(scope: DataScope, query: AlertQuery): Observable<readonly EnergyAlert[]>;
   getNotifications(scope: DataScope): Observable<AlertNotificationFeed>;
   getMeters(scope: DataScope): Observable<readonly Meter[]>;

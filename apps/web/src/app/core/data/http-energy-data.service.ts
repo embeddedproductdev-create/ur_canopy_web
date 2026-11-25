@@ -6,6 +6,9 @@ import { SUPPRESS_ERROR_TOAST } from "../http-error.interceptor";
 import type {
   AcUnit,
   AcUnitInput,
+  ComparisonResult,
+  SiteEnergy,
+  TrendPeriod,
   SiteInput,
   AnalyticsData,
   AnalyticsFilters,
@@ -150,6 +153,24 @@ export class HttpEnergyDataService implements EnergyDataPort {
     });
   }
 
+  getSiteEnergy(_scope: DataScope, siteId: string, period: TrendPeriod): Observable<SiteEnergy> {
+    return this.http
+      .get<SiteEnergy>(`${this.baseUrl}/sites/${encodeURIComponent(siteId)}/energy`, {
+        params: new HttpParams().set("period", period),
+        context: QUIET_CONTEXT
+      })
+      .pipe(catchError(requestFailure));
+  }
+
+  getComparison(_scope: DataScope, siteA: string, siteB: string, period: TrendPeriod): Observable<ComparisonResult> {
+    return this.http
+      .get<ComparisonResult>(`${this.baseUrl}/analytics/comparison`, {
+        params: new HttpParams().set("siteA", siteA).set("siteB", siteB).set("period", period),
+        context: QUIET_CONTEXT
+      })
+      .pipe(catchError(requestFailure));
+  }
+
   getAlerts(
     _scope: DataScope,
     query: AlertQuery
@@ -222,13 +243,14 @@ export class HttpEnergyDataService implements EnergyDataPort {
               GwySerNo: input.gatewaySerial,
               NodeSerNo: input.nodeSerial,
               SlaveAddr: input.slaveAddress,
-              location
+              location,
+              details: input.details
             },
             { context: QUIET_CONTEXT }
           )
         : this.http.put<AcUnit>(
             `${this.baseUrl}/ac-units/${encodeURIComponent(acId)}`,
-            { name: input.name, location },
+            { name: input.name, location, details: input.details },
             { context: QUIET_CONTEXT }
           );
     return request$.pipe(catchError(requestFailure));

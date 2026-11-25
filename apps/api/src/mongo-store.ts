@@ -3,12 +3,15 @@ import type { RegisterDefinition } from "@energy/contracts";
 import { applyAcknowledgedToMeter } from "./meter-outcome.js";
 import type {
   AcStore,
+  AcTemperatureDay,
+  AcTemperatureQuery,
   AcUnitPatch,
   CommandWatcher,
   EnergyBucket,
   EnergyBucketQuery,
   GatewayRecord,
   InsightsStore,
+  MeterLatestValues,
   MeterStatusInfo,
   MeterStore,
   NewCommand,
@@ -19,6 +22,7 @@ import type {
 
 const BUCKET_FORMATS = { hour: "%Y-%m-%dT%H", day: "%Y-%m-%d", month: "%Y-%m" } as const;
 import type {
+  AcDetails,
   AcUnitRecord,
   AlertListQuery,
   AlertRecord,
@@ -75,6 +79,7 @@ function toAcUnit(doc: Document): AcUnitRecord {
       lat: coordinate(location.lat),
       lng: coordinate(location.lng),
     },
+    ...(typeof doc.details === "object" && doc.details !== null ? { details: doc.details as Partial<AcDetails> } : {}),
     enabled: doc.enabled !== false,
     state: hasState ? (doc.state as Record<string, unknown>) : null,
     lastSeenAt: doc.lastSeenAt instanceof Date ? doc.lastSeenAt : null,
@@ -168,6 +173,7 @@ export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStor
     private readonly readings: Collection,
     private readonly meterStatus: Collection,
     private readonly acUnits: Collection,
+    private readonly acEvents: Collection,
   ) {}
 
   static async connect(uri: string): Promise<MongoMeterStore> {
@@ -186,6 +192,7 @@ export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStor
       database.collection("readings_energy"),
       database.collection("meter_status"),
       database.collection("ac_units"),
+      database.collection("ac_state_events"),
     );
     await store.nodeSequences.createIndex(
       { GwySerNo: 1, NodeSerNo: 1 },
@@ -424,6 +431,63 @@ export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStor
       first: Number(doc.first),
       last: Number(doc.last),
     }));
+  }
+
+  async latestMeterValues(tenantId: string, siteIds: readonly string[]): Promise<MeterLatestValues[]> {
+    if (siteIds.length === 0) return [];
+    const documents = await this.readings
+      .aggregate([
+        { $match: { tenantId, siteId: { $in: [...siteIds] } } },
+        { $sort: { receivedAt: -1 } },
+        {
+          $group: {
+            _id: "$meterId",
+            siteId: { $first: "$siteId" },
+            receivedAt: { $first: "$receivedAt" },
+            values: { $first: "$values" },
+          },
+        },
+      ])
+      .toArray();
+    return documents.map((doc) => ({
+      meterId: String(doc._id),
+      siteId: String(doc.siteId),
+      receivedAt: doc.receivedAt as Date,
+      values: (doc.values ?? {}) as Record<string, number | null>,
+    }));
+  }
+
+  async acTemperatureByDay(query: AcTemperatureQuery): Promise<AcTemperatureDay[]> {
+    if (query.siteIds.length === 0) return [];
+    const documents = await this.acEvents
+      .aggregate([
+        {
+          $match: {
+            tenantId: query.tenantId,
+            siteId: { $in: [...query.siteIds] },
+            receivedAt: { $gte: query.from, $lt: query.to },
+          },
+        },
+        {
+          $group: {
+            _id: { $dateToString: { format: BUCKET_FORMATS.day, date: "$receivedAt", timezone: query.timeZone } },
+            // Official names first (Temperature, AmbientTemperature(Analog)); older rows used the simulator's names.
+            set: { $avg: { $ifNull: ["$currACState.Temperature", "$currACState.SetTemperature"] } },
+            room: {
+              $avg: {
+                $ifNull: [
+                  { $getField: { field: "AmbientTemperature(Analog)", input: "$currACState" } },
+                  "$currACState.RoomTemperature",
+                ],
+              },
+            },
+          },
+        },
+        { $sort: { _id: 1 } },
+      ])
+      .toArray();
+    const average = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+    return documents.map((doc) => ({ bucket: String(doc._id), set: average(doc.set), room: average(doc.room) }));
   }
 
   async getMeter(tenantId: string, meterId: string): Promise<MeterRecord | null> {

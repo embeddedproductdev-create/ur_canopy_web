@@ -392,6 +392,22 @@ describe("dashboard and analytics endpoints", () => {
     expect(bad.status).toBe(400);
   });
 
+  it("compares two stores for a period, and refuses bad or foreign requests", async () => {
+    const { handle } = setup();
+    const auth = { token: await token(adminClaims) };
+    const ok = await call(handle, "GET", "/analytics/comparison?siteA=site-001&siteB=site-002&period=1w", auth);
+    expect(ok.status).toBe(200);
+    const body = ok.body as { storeA: { name: string }; storeB: { name: string }; labels: string[]; store1: number[] };
+    expect(body.storeA.name).toBe("Sample Office");
+    expect(body.storeB.name).toBe("Sample Mall");
+    expect(body.labels).toHaveLength(7);
+    expect(body.store1).toHaveLength(7);
+    expect((await call(handle, "GET", "/analytics/comparison?siteA=site-001&siteB=site-002&period=9y", auth)).status).toBe(400);
+    expect((await call(handle, "GET", "/analytics/comparison?siteA=site-001", auth)).status).toBe(400);
+    expect((await call(handle, "GET", "/analytics/comparison?siteA=site-001&siteB=site-003&period=1d", auth)).status).toBe(404);
+    expect((await call(handle, "GET", "/analytics/comparison?siteA=site-001&siteB=site-002&period=1d")).status).toBe(401);
+  });
+
   it("requires a token for dashboard data", async () => {
     const { handle } = setup();
     expect((await call(handle, "GET", "/dashboard/overview")).status).toBe(401);
@@ -457,6 +473,29 @@ describe("AC unit endpoints", () => {
   it("requires a token", async () => {
     const { handle } = setup();
     expect((await call(handle, "GET", "/ac-units")).status).toBe(401);
+  });
+});
+
+describe("site energy endpoint", () => {
+  it("returns a site's energy trend and electrical values for a period", async () => {
+    const { handle } = setup();
+    const auth = { token: await token(adminClaims) };
+    const ok = await call(handle, "GET", "/sites/site-001/energy?period=1w", auth);
+    expect(ok.status).toBe(200);
+    const body = ok.body as { site: { name: string }; labels: string[]; kwh: number[]; voltages: unknown[] };
+    expect(body.site.name).toBe("Sample Office");
+    expect(body.labels).toHaveLength(7);
+    expect(body.kwh).toHaveLength(7);
+    expect(Array.isArray(body.voltages)).toBe(true);
+  });
+
+  it("defaults to today, refuses bad periods and other companies' sites, and needs a token", async () => {
+    const { handle } = setup();
+    const auth = { token: await token(adminClaims) };
+    expect(((await call(handle, "GET", "/sites/site-001/energy", auth)).body as { period: string }).period).toBe("1d");
+    expect((await call(handle, "GET", "/sites/site-001/energy?period=9y", auth)).status).toBe(400);
+    expect((await call(handle, "GET", "/sites/site-003/energy?period=1d", auth)).status).toBe(404);
+    expect((await call(handle, "GET", "/sites/site-001/energy?period=1d")).status).toBe(401);
   });
 });
 

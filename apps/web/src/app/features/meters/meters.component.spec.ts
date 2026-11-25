@@ -44,6 +44,8 @@ class FakeEnergyData implements EnergyDataPort {
   readonly removeAcUnit = (): Observable<void> => of(undefined);
   readonly saveSite = (): Observable<Site> => throwError(() => new Error("not used here"));
   readonly removeSite = (): Observable<void> => of(undefined);
+  readonly getComparison = (): Observable<never> => throwError(() => new Error("not used here"));
+  readonly getSiteEnergy = (): Observable<never> => throwError(() => new Error("not used here"));
   readonly getHealth = (): Observable<SystemHealth> =>
     of({ status: "ok", mongo: "up", mqtt: "connected", time: "2026-11-21T10:00:00.000Z" });
   readonly getAnalytics = (_scope: DataScope, _filters: AnalyticsFilters): Observable<AnalyticsData> =>

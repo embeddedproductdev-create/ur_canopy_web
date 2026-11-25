@@ -107,6 +107,23 @@ export interface AcLocation {
   readonly lng: number | null;
 }
 
+export const AC_TYPES = ["Split", "Window", "Ductable", "Cassette", "VRF"] as const;
+export type AcType = (typeof AC_TYPES)[number];
+
+/** Facts an administrator records about an AC unit. None of them is sent to the device. */
+export interface AcDetails {
+  readonly make: string | null;
+  readonly type: AcType | null;
+  /** Cooling capacity in tons. */
+  readonly tonnage: number | null;
+  readonly deviceType: string | null;
+  readonly hazardMinTemp: number | null;
+  readonly hazardMaxTemp: number | null;
+  readonly tempLock: boolean;
+  /** Last filter cleaning, YYYY-MM-DD. */
+  readonly filterCleaningDate: string | null;
+}
+
 /** Last state an AC unit reported. A value the API could not read is null. */
 export interface AcState {
   readonly power: string | null;
@@ -126,6 +143,8 @@ export interface AcUnit {
   readonly nodeSerial: string;
   readonly slaveAddress: number;
   readonly location: AcLocation;
+  /** Absent in older API answers. */
+  readonly details?: AcDetails;
   readonly online: boolean;
   readonly lastSeenAt: string | null;
   readonly state: AcState | null;
@@ -139,6 +158,7 @@ export interface AcUnitInput {
   readonly nodeSerial: string;
   readonly slaveAddress: number;
   readonly location: AcLocation;
+  readonly details: AcDetails;
 }
 
 export interface DashboardOverview {
@@ -187,6 +207,24 @@ export interface ComparisonSeries {
   readonly labels: readonly string[];
   readonly store1: readonly number[];
   readonly store2: readonly number[];
+}
+
+/** Two stores' energy over one period, as the API returns it. */
+export interface ComparisonResult extends ComparisonSeries {
+  readonly period: TrendPeriod;
+  readonly storeA: { readonly id: string; readonly name: string };
+  readonly storeB: { readonly id: string; readonly name: string };
+}
+
+/** One site's energy page: trend for a period and the latest electrical values of its meters. */
+export interface SiteEnergy {
+  readonly site: { readonly id: string; readonly name: string };
+  readonly period: TrendPeriod;
+  readonly labels: readonly string[];
+  readonly kwh: readonly number[];
+  readonly powerFactor: number | null;
+  readonly frequencyHz: number | null;
+  readonly voltages: readonly { readonly meterId: string; readonly label: string; readonly voltage: number | null }[];
 }
 
 export interface SummaryRow {

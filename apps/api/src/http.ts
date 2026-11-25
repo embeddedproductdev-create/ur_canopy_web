@@ -159,8 +159,26 @@ ${deps.devLoginEnabled ? "<p>For local testing, <code>POST /auth/dev-login</code
         return json(200, { id: siteId, removed: true });
       }
     }
+    const energyMatch = /^\/sites\/([^/]+)\/energy$/.exec(path);
+    if (method === "GET" && energyMatch?.[1]) {
+      return json(
+        200,
+        await deps.insights.siteEnergy(claims, decodeURIComponent(energyMatch[1]), request.query?.get("period") ?? "1d"),
+      );
+    }
     if (method === "GET" && path === "/dashboard/overview") {
       return json(200, await deps.insights.overview(claims));
+    }
+    if (method === "GET" && path === "/analytics/comparison") {
+      const query = request.query ?? new URLSearchParams();
+      return json(
+        200,
+        await deps.insights.comparison(claims, {
+          siteA: query.get("siteA") ?? "",
+          siteB: query.get("siteB") ?? "",
+          period: query.get("period") ?? "1d",
+        }),
+      );
     }
     if (method === "GET" && path === "/analytics") {
       const query = request.query ?? new URLSearchParams();

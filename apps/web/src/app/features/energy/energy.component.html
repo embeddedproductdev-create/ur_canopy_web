@@ -1,0 +1,56 @@
+<section class="energy-page">
+  <header class="energy-head">
+    <a class="back-link" routerLink="/location" aria-label="Back to Location"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></a>
+    <h2 class="energy-site">{{ data()?.site?.name ?? "" }}</h2>
+  </header>
+
+  @if (loading() && !data()) {
+    <div class="report-state"><span class="loading-spinner"></span> Loading energy data…</div>
+  } @else if (error()) {
+    <div class="report-state error-state" role="alert">
+      <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+      <span>{{ error() }}</span>
+      <button type="button" (click)="retry()">Try again</button>
+    </div>
+  } @else if (data(); as report) {
+    <article class="energy-card trend-card">
+      <h3>Energy Consumption Trend</h3>
+      <div class="pill-row" role="group" aria-label="Period">
+        @for (item of periods; track item.id) {
+          <button type="button" class="period-pill" [attr.aria-pressed]="period() === item.id" (click)="choosePeriod(item.id)">{{ item.label }}</button>
+        }
+      </div>
+      <app-apex-view [options]="trendOptions()" />
+    </article>
+
+    <div class="grid-two">
+      <article class="energy-card">
+        <h3>Power Factor</h3>
+        <div class="ring-wrap">
+          <app-apex-view [options]="powerFactorRing()" />
+          <strong class="ring-value power-factor-value">{{ powerFactorText() }}</strong>
+        </div>
+      </article>
+      <article class="energy-card">
+        <h3>Power Frequency</h3>
+        <div class="ring-wrap">
+          <app-apex-view [options]="frequencyGauge()" />
+          <strong class="ring-value frequency-value">{{ frequencyText() }}</strong>
+        </div>
+      </article>
+    </div>
+
+    @if (report.voltages.length === 0) {
+      <p class="voltage-empty">No meters at this site yet. Add one in Settings > Meters.</p>
+    } @else {
+      <div class="voltage-grid">
+        @for (meter of report.voltages; track meter.meterId; let index = $index) {
+          <article class="voltage-tile">
+            <span class="voltage-label">{{ meter.label }}</span>
+            <strong [class]="'voltage-value tint-' + (index % 4)">{{ voltageText(meter.voltage) }}</strong>
+          </article>
+        }
+      </div>
+    }
+  }
+</section>

@@ -108,8 +108,32 @@ export interface EnergyBucket {
   last: number;
 }
 
+/** The newest reading a meter sent: its electrical values (voltage_v, power_factor, frequency_hz, ...). */
+export interface MeterLatestValues {
+  meterId: string;
+  siteId: string;
+  receivedAt: Date;
+  values: Record<string, number | null>;
+}
+
+export interface AcTemperatureQuery {
+  tenantId: string;
+  siteIds: readonly string[];
+  from: Date;
+  /** Exclusive. */
+  to: Date;
+  timeZone: string;
+}
+
+/** Average temperatures reported by the ACs in one calendar day (`YYYY-MM-DD`, in the query time zone). */
+export interface AcTemperatureDay {
+  bucket: string;
+  set: number | null;
+  room: number | null;
+}
+
 /** Fields an administrator may change on a registered AC unit. */
-export type AcUnitPatch = Partial<Pick<AcUnitRecord, "name" | "location" | "enabled" | "siteId">>;
+export type AcUnitPatch = Partial<Pick<AcUnitRecord, "name" | "location" | "details" | "enabled" | "siteId">>;
 
 export interface AcStore {
   /** Enabled units of a company, oldest first. `siteIds` null means every site. */
@@ -133,6 +157,10 @@ export interface InsightsStore {
   listMeters(tenantId: string, siteIds: readonly string[] | null): Promise<MeterRecord[]>;
   listMeterStatuses(tenantId: string, siteIds: readonly string[]): Promise<MeterStatusInfo[]>;
   energyBuckets(query: EnergyBucketQuery): Promise<EnergyBucket[]>;
+  /** The newest reading of every meter at the given sites. */
+  latestMeterValues(tenantId: string, siteIds: readonly string[]): Promise<MeterLatestValues[]>;
+  /** Daily average set and room temperature from the AC report history, oldest day first. */
+  acTemperatureByDay(query: AcTemperatureQuery): Promise<AcTemperatureDay[]>;
   listAlerts(claims: Claims, query: AlertListQuery): Promise<AlertRecord[]>;
 }
 

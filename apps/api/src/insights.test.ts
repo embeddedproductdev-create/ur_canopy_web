@@ -161,6 +161,31 @@ describe("dashboard overview", () => {
     expect(overview.acs).toEqual({ total: 3, on: 1, online: 2, offline: 1 });
   });
 
+  it("counts an AC unit as online for six minutes (it sends a heartbeat every five), while meters keep three", async () => {
+    const store = new MemoryMeterStore();
+    store.seedSite({ id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West" });
+    const acUnit = (acId: string, minutesAgo: number) =>
+      store.seedAcUnit({
+        acId,
+        tenantId: "tenant-001",
+        siteId: "site-001",
+        name: acId,
+        GwySerNo: "GWY",
+        NodeSerNo: acId,
+        SlaveAddr: 1,
+        location: { label: "x", lat: null, lng: null },
+        enabled: true,
+        state: { Power: 1 },
+        lastSeenAt: new Date(NOW.getTime() - minutesAgo * 60_000),
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+    acUnit("five-minutes", 5);
+    acUnit("seven-minutes", 7);
+    const overview = await createInsightsService({ store, now: () => NOW, timeZone: "Asia/Kolkata" }).overview(admin);
+    expect(overview.acs).toEqual({ total: 2, on: 1, online: 1, offline: 1 });
+  });
+
   it("counts only the AC units a viewer's sites hold", async () => {
     const overview = await setup().overview(viewer);
     expect(overview.acs).toEqual({ total: 2, on: 1, online: 2, offline: 0 });
@@ -243,6 +268,46 @@ describe("analytics", () => {
     expect(data.sustainability).toBeNull();
   });
 
+  describe("average set and room temperature", () => {
+    function withAcReports() {
+      const store = new MemoryMeterStore();
+      store.seedSite({ id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West" });
+      store.seedSite({ id: "site-002", tenantId: "tenant-001", name: "Sample Mall", state: "Maharashtra", city: "Mumbai", zone: "West" });
+      const report = (siteId: string, at: string, set: number | null, room: number | null, tenantId = "tenant-001") =>
+        store.seedAcTemperature({ tenantId, siteId, receivedAt: ist(at), set, room });
+      report("site-001", "2026-11-20T10:00:00", 22, 25);
+      report("site-001", "2026-11-20T15:00:00", 24, 27);
+      report("site-001", "2026-11-21T09:00:00", 23, 24);
+      report("site-002", "2026-11-21T09:00:00", 21, 30);
+      report("site-001", "2026-10-01T09:00:00", 18, 18); // before the range
+      report("site-001", "2026-11-20T11:00:00", 30, 30, "tenant-002"); // another company
+      return createInsightsService({ store, now: () => NOW });
+    }
+
+    it("averages the AC reports of each day in the range", async () => {
+      const data = await withAcReports().analytics(admin, { ...range, siteId: "site-001" });
+      expect(data.temperature).toEqual({ labels: ["20 Nov", "21 Nov"], set: [23, 23], room: [26, 24] });
+    });
+
+    it("combines every site in scope and narrows to the chosen site", async () => {
+      const service = withAcReports();
+      const all = await service.analytics(admin, range);
+      expect(all.temperature).toEqual({ labels: ["20 Nov", "21 Nov"], set: [23, 22], room: [26, 27] });
+      const mall = await service.analytics(admin, { ...range, city: "Mumbai" });
+      expect(mall.temperature).toEqual({ labels: ["21 Nov"], set: [21], room: [30] });
+    });
+
+    it("stays null when there are no AC reports in the range", async () => {
+      const data = await withAcReports().analytics(admin, { startDate: "2026-11-01", endDate: "2026-11-10" });
+      expect(data.temperature).toBeNull();
+    });
+
+    it("never includes another company's reports", async () => {
+      const data = await withAcReports().analytics(admin, { ...range, siteId: "site-001" });
+      expect(data.temperature?.set).not.toContain(30);
+    });
+  });
+
   it("rejects missing, reversed or over-long date ranges", async () => {
     const service = setup();
     await expect(service.analytics(admin, { startDate: "", endDate: "2026-11-21" })).rejects.toBeInstanceOf(ApiError);
@@ -254,5 +319,134 @@ describe("analytics", () => {
     const data = await setup().analytics(admin, { ...range, siteId: "site-003" });
     expect(data.totals.consumptionKwh).toBe(0);
     expect(data.siteBreakdown).toEqual([]);
+  });
+});
+
+describe("store comparison", () => {
+  const request = (overrides: Record<string, string> = {}) => ({ siteA: "site-001", siteB: "site-002", period: "1d", ...overrides });
+
+  it("compares two stores hour by hour for today", async () => {
+    const data = await setup().comparison(admin, request());
+    expect(data.storeA).toEqual({ id: "site-001", name: "Sample Office" });
+    expect(data.storeB).toEqual({ id: "site-002", name: "Sample Mall" });
+    expect(data.labels).toHaveLength(24);
+    expect(data.labels[0]).toBe("00");
+    expect(data.store1.slice(0, 3)).toEqual([10, 0, 2]);
+    expect(data.store1[11]).toBe(12.5);
+    expect(data.store2[4]).toBe(3);
+    expect(data.store1).toHaveLength(24);
+  });
+
+  it("uses one value per day for a week", async () => {
+    const data = await setup().comparison(admin, request({ period: "1w" }));
+    expect(data.labels).toEqual(["15 Nov", "16 Nov", "17 Nov", "18 Nov", "19 Nov", "20 Nov", "21 Nov"]);
+    expect(data.store1.at(-1)).toBe(24.5);
+    expect(data.store2.at(-1)).toBe(3);
+  });
+
+  it("uses one value per month for a year, ending with this month", async () => {
+    const data = await setup().comparison(admin, request({ period: "1y" }));
+    expect(data.labels).toHaveLength(12);
+    expect(data.labels[0]).toBe("Dec 2025");
+    expect(data.labels.at(-1)).toBe("Nov 2026");
+    expect(data.store1.at(-1)).toBe(24.5);
+  });
+
+  it("covers the other periods with the right number of points", async () => {
+    const service = setup();
+    expect((await service.comparison(admin, request({ period: "1m" }))).labels).toHaveLength(30);
+    expect((await service.comparison(admin, request({ period: "3m" }))).labels).toEqual(["Sept 2026", "Oct 2026", "Nov 2026"]);
+    expect((await service.comparison(admin, request({ period: "6m" }))).labels).toHaveLength(6);
+  });
+
+  it("only compares stores the caller may see", async () => {
+    const service = setup();
+    await expect(service.comparison(viewer, request())).rejects.toMatchObject({ status: 404 }); // site-002 is not the viewer's
+    await expect(service.comparison(admin, request({ siteB: "site-003" }))).rejects.toMatchObject({ status: 404 }); // another company
+    const own = await service.comparison(viewer, request({ siteB: "site-001", period: "1w" }));
+    expect(own.store1.at(-1)).toBe(24.5);
+    expect(own.store2.at(-1)).toBe(24.5);
+  });
+
+  it("rejects a missing store or an unknown period", async () => {
+    const service = setup();
+    await expect(service.comparison(admin, request({ siteA: "" }))).rejects.toMatchObject({ status: 400 });
+    await expect(service.comparison(admin, request({ siteB: "" }))).rejects.toMatchObject({ status: 400 });
+    await expect(service.comparison(admin, request({ period: "5y" }))).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe("site energy detail", () => {
+  function withElectricalReadings(withReadings = true) {
+    const store = new MemoryMeterStore();
+    store.seedSite({ id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West" });
+    store.seedSite({ id: "site-002", tenantId: "tenant-001", name: "Sample Mall", state: "Maharashtra", city: "Mumbai", zone: "West" });
+    store.seedSite({ id: "site-003", tenantId: "tenant-002", name: "Other", state: "Karnataka", city: "Bengaluru", zone: "South" });
+    const meter = (meterId: string, siteId: string, label: string, enabled = true, tenantId = "tenant-001") =>
+      store.seedMeter({ meterId, tenantId, siteId, GwySerNo: "GWY", NodeSerNo: meterId, SlaveAddr: 1, label, registerTemplate: [], enabled });
+    meter("meter-a", "site-001", "Main incomer");
+    meter("meter-b", "site-001", "Chiller");
+    meter("meter-off", "site-001", "Removed", false);
+    meter("meter-c", "site-002", "Mall incomer");
+    meter("meter-x", "site-003", "Foreign", true, "tenant-002");
+    if (withReadings) {
+      const reading = (meterId: string, siteId: string, at: string, values: Record<string, number>, tenantId = "tenant-001") =>
+        store.seedReading({ tenantId, siteId, meterId, receivedAt: ist(at), values });
+      reading("meter-a", "site-001", "2026-11-21T09:00:00", { energy_kwh: 100, power_factor: 0.9, frequency_hz: 50, voltage_v: 230 });
+      reading("meter-a", "site-001", "2026-11-21T11:00:00", { energy_kwh: 112.5, power_factor: 0.92, frequency_hz: 49.9, voltage_v: 231 });
+      reading("meter-b", "site-001", "2026-11-21T10:00:00", { energy_kwh: 50, power_factor: 0.88, frequency_hz: 50.1, voltage_v: 229 });
+      reading("meter-off", "site-001", "2026-11-21T11:30:00", { energy_kwh: 5, power_factor: 0.1, frequency_hz: 10, voltage_v: 1 });
+      reading("meter-c", "site-002", "2026-11-21T11:00:00", { energy_kwh: 10, power_factor: 0.5, frequency_hz: 50, voltage_v: 400 });
+      reading("meter-x", "site-003", "2026-11-21T11:00:00", { energy_kwh: 9, power_factor: 0.7, frequency_hz: 50, voltage_v: 222 }, "tenant-002");
+    }
+    return createInsightsService({ store, now: () => NOW, timeZone: "Asia/Kolkata" });
+  }
+
+  it("names the site and averages the latest power factor and frequency of its active meters", async () => {
+    const data = await withElectricalReadings().siteEnergy(admin, "site-001", "1d");
+    expect(data.site).toEqual({ id: "site-001", name: "Sample Office" });
+    expect(data.period).toBe("1d");
+    expect(data.powerFactor).toBe(0.9); // (0.92 + 0.88) / 2: the latest reading of each meter, not the removed one
+    expect(data.frequencyHz).toBe(50); // (49.9 + 50.1) / 2
+  });
+
+  it("lists the latest voltage of each active meter", async () => {
+    const data = await withElectricalReadings().siteEnergy(admin, "site-001", "1d");
+    expect(data.voltages).toEqual([
+      { meterId: "meter-a", label: "Main incomer", voltage: 231 },
+      { meterId: "meter-b", label: "Chiller", voltage: 229 },
+    ]);
+  });
+
+  it("gives the energy trend of the whole site for the period", async () => {
+    const data = await withElectricalReadings().siteEnergy(admin, "site-001", "1d");
+    expect(data.labels).toHaveLength(24);
+    expect(data.kwh).toHaveLength(24);
+    expect(data.kwh[11]).toBe(12.5); // meter-a: 112.5 at 11:00 against 100 at 09:00
+    expect(data.kwh.reduce((sum, value) => sum + value, 0)).toBe(12.5);
+    expect((await withElectricalReadings().siteEnergy(admin, "site-001", "1y")).labels).toHaveLength(12);
+  });
+
+  it("shows meters without readings as having no voltage, and no averages", async () => {
+    const data = await withElectricalReadings(false).siteEnergy(admin, "site-001", "1d");
+    expect(data.powerFactor).toBeNull();
+    expect(data.frequencyHz).toBeNull();
+    expect(data.voltages).toEqual([
+      { meterId: "meter-a", label: "Main incomer", voltage: null },
+      { meterId: "meter-b", label: "Chiller", voltage: null },
+    ]);
+    expect(data.kwh.every((value) => value === 0)).toBe(true);
+  });
+
+  it("only opens sites the caller may see", async () => {
+    const service = withElectricalReadings();
+    await expect(service.siteEnergy(admin, "site-003", "1d")).rejects.toMatchObject({ status: 404 });
+    await expect(service.siteEnergy(viewer, "site-002", "1d")).rejects.toMatchObject({ status: 404 });
+    await expect(service.siteEnergy(admin, "nope", "1d")).rejects.toMatchObject({ status: 404 });
+    expect((await service.siteEnergy(viewer, "site-001", "1d")).site.name).toBe("Sample Office");
+  });
+
+  it("rejects an unknown period", async () => {
+    await expect(withElectricalReadings().siteEnergy(admin, "site-001", "5y")).rejects.toMatchObject({ status: 400 });
   });
 });
