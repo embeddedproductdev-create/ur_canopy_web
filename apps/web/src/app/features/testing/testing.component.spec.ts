@@ -1,4 +1,6 @@
 import { TestBed } from "@angular/core/testing";
+import { provideRouter } from "@angular/router";
+import { environment } from "../../../environments/environment";
 import { of } from "rxjs";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
@@ -38,7 +40,7 @@ describe("TestingComponent", () => {
     };
     TestBed.configureTestingModule({
       imports: [TestingComponent],
-      providers: [{ provide: ENERGY_DATA, useValue: port }]
+      providers: [{ provide: ENERGY_DATA, useValue: port }, provideRouter([])]
     });
     TestBed.inject(AuthService).loginAs("platform_admin");
     const fixture = TestBed.createComponent(TestingComponent);
@@ -57,13 +59,15 @@ describe("TestingComponent", () => {
     TestBed.resetTestingModule();
   });
 
-  it("shows API, MongoDB and MQTT as working when everything is up", () => {
+  it("shows each connection as working when everything is up", () => {
     const root: HTMLElement = render(HEALTHY).nativeElement;
     expect(rows(root)).toEqual([
       ["API", "Reachable"],
       ["MongoDB", "Up"],
-      ["MQTT broker", "Connected"]
+      ["MQTT broker", "Connected"],
+      ["Device data", "Receiving packets"]
     ]);
+    expect(root.querySelector(".health-log")).toBeNull();
     expect(root.querySelector(".health-summary")?.textContent).toContain("All systems working");
   });
 
@@ -79,9 +83,65 @@ describe("TestingComponent", () => {
     expect(rows(root)).toEqual([
       ["API", "Unreachable"],
       ["MongoDB", "Unknown"],
-      ["MQTT broker", "Unknown"]
+      ["MQTT broker", "Unknown"],
+      ["Device data", "Receiving packets"]
     ]);
     expect(root.querySelector(".health-summary")?.textContent).toContain("The API is not answering");
+  });
+
+  it("shows a log line under every connection that is not connected, and none under working ones", () => {
+    const root: HTMLElement = render({ ...HEALTHY, status: "degraded", mongo: "down", mqtt: "disconnected" }).nativeElement;
+    const logs = Array.from(root.querySelectorAll(".health-row")).map((row) => row.querySelector(".health-log")?.textContent?.trim() ?? null);
+    expect(logs[0]).toBeNull();
+    expect(logs[1]).toContain("MongoDB did not answer");
+    expect(logs[2]).toContain("not connected to the MQTT broker");
+    expect(logs[3]).toBeNull();
+  });
+
+  it("explains an unreachable API in the log", () => {
+    const root: HTMLElement = render({ status: "unreachable", mongo: "unknown", mqtt: "unknown", time: HEALTHY.time }).nativeElement;
+    expect(root.querySelector(".health-row .health-log")?.textContent).toContain("did not answer");
+  });
+
+  it("flags device data that has gone quiet, and says how long ago the last packet came", () => {
+    const root: HTMLElement = render(HEALTHY, overview(minutesAgo(45))).nativeElement;
+    expect(rows(root)[3]).toEqual(["Device data", "No recent packets"]);
+    const log = root.querySelectorAll(".health-row")[3]?.querySelector(".health-log")?.textContent ?? "";
+    expect(log).toContain("45 min ago");
+  });
+
+  it("flags device data when no packet has ever arrived", () => {
+    const root: HTMLElement = render(HEALTHY, overview(null)).nativeElement;
+    expect(rows(root)[3]).toEqual(["Device data", "No recent packets"]);
+    expect(root.querySelectorAll(".health-row")[3]?.querySelector(".health-log")?.textContent).toContain("No packet has been received yet");
+  });
+
+  it("links every row to the tool that shows more, each opening in a new tab", () => {
+    const root: HTMLElement = render(HEALTHY).nativeElement;
+    const links = Array.from(root.querySelectorAll(".health-row")).map((row) => {
+      const link = row.querySelector<HTMLAnchorElement>("a.health-link");
+      return { label: link?.textContent?.trim(), href: link?.getAttribute("href"), target: link?.getAttribute("target"), rel: link?.getAttribute("rel") ?? "" };
+    });
+    expect(links.map((link) => link.label)).toEqual(["Open health report", "Open MongoDB browser", "Open Node-RED", "Open Meters"]);
+    expect(links[0]?.href).toBe(`${environment.apiBaseUrl}/health`);
+    expect(links[1]?.href).toBe(environment.tools.mongoUi);
+    expect(links[2]?.href).toBe(environment.tools.nodeRed);
+    expect(links[3]?.href).toBe("/settings/meters");
+    for (const link of links) {
+      expect(link.target).toBe("_blank");
+      expect(link.rel).toContain("noopener");
+    }
+  });
+
+  it("points to the Node-RED explanation and names every test tab", () => {
+    const hint = (render(HEALTHY).nativeElement as HTMLElement).querySelector(".testing-hint")?.textContent ?? "";
+    expect(hint).toContain("docs/node-red-explained.md");
+    for (const tab of ["Doc sample tests", "AC samples", "Gateway responder"]) expect(hint).toContain(tab);
+  });
+
+  it("keeps the links visible when a service is down", () => {
+    const root: HTMLElement = render({ ...HEALTHY, status: "degraded", mongo: "down", mqtt: "disconnected" }).nativeElement;
+    expect(root.querySelectorAll("a.health-link")).toHaveSize(4);
   });
 
   it("shows how many meters are online and when the newest packet arrived", () => {

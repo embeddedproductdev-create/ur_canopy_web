@@ -59,6 +59,22 @@ export interface SiteInfo {
   state: string;
   city: string;
   zone: string;
+  /** Street address the map searches. Sites seeded before addresses existed have none. */
+  address?: string;
+  lat?: number | null;
+  lng?: number | null;
+}
+
+/** Fields an administrator may change on a site. */
+export type SitePatch = Pick<SiteInfo, "name" | "state" | "city" | "zone" | "address" | "lat" | "lng">;
+
+export interface SiteStore {
+  /** False when the site id already exists for the company. */
+  insertSite(site: SiteInfo): Promise<boolean>;
+  /** Null when the site does not exist. */
+  updateSite(tenantId: string, siteId: string, patch: SitePatch, at: Date): Promise<SiteInfo | null>;
+  /** False when the site does not exist. */
+  deleteSite(tenantId: string, siteId: string): Promise<boolean>;
 }
 
 export interface MeterStatusInfo {

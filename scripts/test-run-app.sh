@@ -230,6 +230,11 @@ t_mongo_browser_ui_runs_as_the_mongo_express_container() {
   [[ "$(compose_name mongoui)" == "mongo-express" ]]
 }
 
+t_mongo_browser_ui_asks_for_a_password() {
+  local compose="$ROOT/docker-compose.yml"
+  grep -q 'ME_CONFIG_BASICAUTH: "true"' "$compose"     && grep -q 'ME_CONFIG_BASICAUTH_USERNAME: ${MONGO_EXPRESS_USER:-' "$compose"     && grep -q 'ME_CONFIG_BASICAUTH_PASSWORD: ${MONGO_EXPRESS_PASSWORD:-' "$compose"     && ! grep -q 'ME_CONFIG_BASICAUTH: "false"' "$compose"     && grep -q '^MONGO_EXPRESS_USER=' "$ROOT/.env.example"     && grep -q '^MONGO_EXPRESS_PASSWORD=' "$ROOT/.env.example"
+}
+
 t_mongo_browser_ui_needs_docker() {
   reset
   DOCKER_STUB_RC=1
@@ -275,6 +280,7 @@ check "asking for mosquitto is refused" t_asking_for_mosquitto_is_refused
 check "usage does not mention mosquitto" t_usage_does_not_mention_mosquitto
 check "mongo browser UI is part of 'all' and 'docker'" t_mongo_browser_ui_is_part_of_all_and_docker
 check "mongo browser UI is the mongo-express container" t_mongo_browser_ui_runs_as_the_mongo_express_container
+check "mongo browser UI asks for a password" t_mongo_browser_ui_asks_for_a_password
 check "mongo browser UI needs Docker" t_mongo_browser_ui_needs_docker
 check "watchdog ignores a leftover mosquitto entry" t_watchdog_ignores_a_leftover_mosquitto_entry
 

@@ -170,6 +170,16 @@ describe("DashboardComponent", () => {
     expect(root.querySelector(".location-card.selected .location-name")?.textContent).toContain("Sample Factory");
   });
 
+  it("searches the map by the site's street address when it has one", () => {
+    const withAddress = {
+      ...OVERVIEW,
+      locations: OVERVIEW.locations.map((location, index) => (index === 0 ? { ...location, address: "Hinjewadi Phase 1, Pune" } : location))
+    };
+    const root: HTMLElement = render(withAddress).nativeElement;
+    const src = decodeURIComponent(root.querySelector(".map-card iframe")?.getAttribute("src") ?? "");
+    expect(src).toContain("q=Hinjewadi Phase 1, Pune&");
+  });
+
   it("shows no map when there are no locations", () => {
     const root: HTMLElement = render({ ...OVERVIEW, locations: [] }).nativeElement;
     expect(root.querySelector(".map-card iframe")).toBeNull();

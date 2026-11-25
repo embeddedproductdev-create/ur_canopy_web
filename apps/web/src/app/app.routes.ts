@@ -78,6 +78,7 @@ export const routes: Routes = [
         loadComponent: () =>
           import("./features/ac-list/ac-list.component").then((module) => module.AcListComponent)
       },
+      { path: "settings/sites", redirectTo: "location" },
       {
         path: "settings/meters",
         data: { roles: adminsAndManagers, title: "Meters", frame: "Settings / Meters" },

@@ -16,6 +16,7 @@ import type {
   MeterCommandResult,
   MeterInput,
   Site,
+  SiteInput,
   SystemHealth
 } from "../models";
 
@@ -26,6 +27,10 @@ export interface AlertQuery {
 
 export interface EnergyDataPort {
   getSites(scope: DataScope): Observable<readonly Site[]>;
+  /** Adds a site (no id) or changes one (with its id). Errors carry the API's message. */
+  saveSite(scope: DataScope, input: SiteInput, siteId?: string): Observable<Site>;
+  /** Refused with the API's message while the site still has AC units or meters. */
+  removeSite(scope: DataScope, siteId: string): Observable<void>;
   getDashboard(
     scope: DataScope,
     filters: DashboardFilters

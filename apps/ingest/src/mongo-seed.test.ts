@@ -54,6 +54,13 @@ function fakeDatabase(initial: Record<string, Row[]>) {
         rows.push(inserted);
       }
     },
+    updateOne: (filter: Row, update: { $setOnInsert?: Row }, options: { upsert?: boolean } = {}) => {
+      const rows = rowsOf(name);
+      if (rows.some((row) => matches(row, filter)) || !options.upsert) return;
+      const inserted = { ...filter, ...update.$setOnInsert };
+      assertUnique(name, inserted);
+      rows.push(inserted);
+    },
     deleteMany: (filter: Row) => {
       const rows = rowsOf(name);
       const kept = rows.filter((row) => !matches(row, filter));
@@ -109,5 +116,19 @@ describe("MongoDB seed script: parameter catalog", () => {
     const custom = { tenantId: "tenant-001", siteId: "site-001", key: "custom_param", ParamIdx: 20 };
     const fake = runSeed({ parameter_catalog: [custom] });
     expect(fake.rows("parameter_catalog")).toContainEqual(custom);
+  });
+});
+
+describe("MongoDB seed script: sites", () => {
+  it("gives every demo site an address for the map", () => {
+    const sites = runSeed().rows("sites");
+    expect(sites.length).toBeGreaterThan(0);
+    for (const site of sites) expect(String(site.address ?? "").length, String(site.siteId)).toBeGreaterThan(0);
+  });
+
+  it("does not overwrite a site an administrator has edited", () => {
+    const edited = { tenantId: "tenant-001", siteId: "site-001", name: "Renamed", address: "Edited address" };
+    const sites = runSeed({ sites: [edited] }).rows("sites");
+    expect(sites.find((site) => site.siteId === "site-001")).toEqual(edited);
   });
 });

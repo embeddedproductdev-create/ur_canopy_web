@@ -20,6 +20,21 @@ export interface Site {
   readonly state: string;
   readonly city: string;
   readonly zone: string;
+  /** Street address the map searches. Absent on sites created before addresses existed. */
+  readonly address?: string;
+  readonly lat?: number | null;
+  readonly lng?: number | null;
+}
+
+/** What the Sites form sends. Coordinates are both set or both null. */
+export interface SiteInput {
+  readonly name: string;
+  readonly state: string;
+  readonly city: string;
+  readonly zone: string;
+  readonly address: string;
+  readonly lat: number | null;
+  readonly lng: number | null;
 }
 
 export interface DataScope {
@@ -68,6 +83,8 @@ export interface LocationSummary {
   readonly name: string;
   readonly city: string;
   readonly state: string;
+  /** Street address the map searches; empty when the site has none. */
+  readonly address?: string;
   readonly meters: { readonly total: number; readonly online: number; readonly offline: number };
   readonly todayKwh: number;
   readonly openAlerts: number;

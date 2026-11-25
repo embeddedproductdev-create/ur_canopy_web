@@ -71,7 +71,7 @@ change its host-side published port and update the client URI accordingly.
 
 ## MongoDB in the browser
 
-Open <http://localhost:8081> (mongo-express, local-only, no password) and choose
+Open <http://localhost:8081> (mongo-express, local-only; sign in with `MONGO_EXPRESS_USER` / `MONGO_EXPRESS_PASSWORD` from `.env`, default `admin` / `change-me`) and choose
 the `energy` database to browse its collections. Set `MONGO_EXPRESS_PORT` in
 `.env` to change the port.
 

@@ -13,6 +13,8 @@ import type {
   MeterStore,
   NewCommand,
   SiteInfo,
+  SitePatch,
+  SiteStore,
 } from "./ports.js";
 
 const BUCKET_FORMATS = { hour: "%Y-%m-%dT%H", day: "%Y-%m-%d", month: "%Y-%m" } as const;
@@ -132,8 +134,24 @@ function toAlert(doc: Document, siteName: string | undefined): AlertRecord {
   };
 }
 
+function toSite(site: Document): SiteInfo {
+  const text = (value: unknown) => (typeof value === "string" ? value : "");
+  const coordinate = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+  return {
+    id: String(site.siteId),
+    tenantId: String(site.tenantId),
+    name: String(site.name ?? site.siteId),
+    state: text(site.state),
+    city: text(site.city),
+    zone: text(site.zone),
+    address: text(site.address),
+    lat: coordinate(site.lat),
+    lng: coordinate(site.lng),
+  };
+}
+
 /** MongoDB-backed MeterStore. Command resolution is watched through a change stream. */
-export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStore, AcStore {
+export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStore, AcStore, SiteStore {
   private readonly waiters = new Map<string, Waiter[]>();
   private stream: ChangeStream | undefined;
   private closed = false;
@@ -322,15 +340,32 @@ export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStor
       tenantId: claims.tenantId,
       ...(scoped ? { siteId: { $in: [...claims.siteIds] } } : {}),
     };
-    const text = (value: unknown) => (typeof value === "string" ? value : "");
-    return (await this.sites.find(filter).sort({ name: 1 }).toArray()).map((site) => ({
-      id: String(site.siteId),
-      tenantId: claims.tenantId,
-      name: String(site.name ?? site.siteId),
-      state: text(site.state),
-      city: text(site.city),
-      zone: text(site.zone),
-    }));
+    return (await this.sites.find(filter).sort({ name: 1 }).toArray()).map(toSite);
+  }
+
+  async insertSite(site: SiteInfo): Promise<boolean> {
+    const { id, ...fields } = site;
+    const now = new Date();
+    try {
+      await this.sites.insertOne({ ...fields, siteId: id, createdAt: now, updatedAt: now });
+      return true;
+    } catch (error) {
+      if (error instanceof MongoServerError && error.code === 11000) return false;
+      throw error;
+    }
+  }
+
+  async updateSite(tenantId: string, siteId: string, patch: SitePatch, at: Date): Promise<SiteInfo | null> {
+    const updated = await this.sites.findOneAndUpdate(
+      { tenantId, siteId },
+      { $set: { ...patch, updatedAt: at } },
+      { returnDocument: "after" },
+    );
+    return updated ? toSite(updated) : null;
+  }
+
+  async deleteSite(tenantId: string, siteId: string): Promise<boolean> {
+    return (await this.sites.deleteOne({ tenantId, siteId })).deletedCount > 0;
   }
 
   async listMeterStatuses(tenantId: string, siteIds: readonly string[]): Promise<MeterStatusInfo[]> {

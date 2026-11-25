@@ -12,6 +12,12 @@
         <li class="health-row" [class.good]="row.good" [class.bad]="!row.good">
           <span class="health-name">{{ row.name }}</span>
           <span class="health-state">{{ row.state }}</span>
+          @if (row.link.internal) {
+            <a class="health-link" [routerLink]="row.link.href" target="_blank" rel="noopener">{{ row.link.label }} <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+          } @else {
+            <a class="health-link" [href]="row.link.href" target="_blank" rel="noopener">{{ row.link.label }} <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+          }
+          @if (row.log) { <p class="health-log">{{ row.log }}</p> }
         </li>
       }
     </ul>
@@ -23,7 +29,8 @@
   </div>
 
   <p class="testing-hint">
-    To send test packets, use Node-RED at <a href="http://localhost:1880" target="_blank" rel="noopener">localhost:1880</a>
-    (tabs "Doc sample tests" and "Gateway responder"). Step-by-step checks are in docs/testing-guide.md.
+    Node-RED is the local MQTT broker and a panel of test buttons (open it at <a href="http://localhost:1880" target="_blank" rel="noopener">localhost:1880</a>).
+    Send test packets from its tabs "Doc sample tests", "AC samples" and "Gateway responder". What to click for each scenario,
+    and how real devices replace it, is explained in docs/node-red-explained.md.
   </p>
 </section>

@@ -25,10 +25,6 @@
       @else if (commandStatus() === "error" || commandStatus() === "timeout") { <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> }
       @else { <i class="fa-solid fa-circle-info" aria-hidden="true"></i> }
       <span>{{ commandMessage() }}</span>
-      @if (confirmingRemoveId()) {
-        <button type="button" class="confirm-remove" [disabled]="submitting()" (click)="confirmPendingRemoval()">Confirm remove</button>
-        <button type="button" class="cancel-remove" [disabled]="submitting()" (click)="cancelRemove()">Cancel</button>
-      }
     </div>
   }
 
@@ -67,32 +63,35 @@
   </section>
 
   @if (historyMeterId()) {
-    <section class="meter-table-card history-card" aria-label="Command history">
-      <header class="table-card-heading"><div><h2>Command history</h2><p>{{ historyMeterId() }} · newest first</p></div><button type="button" class="secondary-button" (click)="closeHistory()">Close</button></header>
-      @if (historyLoading()) {
-        <div class="list-state"><span class="loading-spinner"></span> Loading history…</div>
-      } @else if (historyError()) {
-        <div class="list-state error-state" role="alert"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>{{ historyError() }}</span></div>
-      } @else if (history().length === 0) {
-        <div class="list-state empty-state"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><strong>No commands yet</strong><span>Commands sent to this meter appear here.</span></div>
-      } @else {
-        <div class="table-scroll">
-          <table class="meters-table">
-            <thead><tr><th>TIME</th><th>ACTION</th><th>STATUS</th><th>RESULT</th></tr></thead>
-            <tbody>
-              @for (command of history(); track command.id) {
-                <tr>
-                  <td class="last-seen">{{ command.createdAt | date: "dd MMM, HH:mm:ss" }}</td>
-                  <td>{{ command.action }}</td>
-                  <td><app-status-badge [value]="command.status" /></td>
-                  <td>{{ command.message ?? "Waiting for acknowledgement" }}</td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      }
-    </section>
+    <app-modal title="Command history" [subtitle]="historyMeterId() + ' · newest first'" style="--modal-width: 820px" (closed)="closeHistory()">
+    @if (historyLoading()) {
+      <div class="list-state"><span class="loading-spinner"></span> Loading history…</div>
+    } @else if (historyError()) {
+      <div class="list-state error-state" role="alert"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>{{ historyError() }}</span></div>
+    } @else if (history().length === 0) {
+      <div class="list-state empty-state"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><strong>No commands yet</strong><span>Commands sent to this meter appear here.</span></div>
+    } @else {
+      <div class="table-scroll">
+        <table class="meters-table">
+          <thead><tr><th>TIME</th><th>ACTION</th><th>STATUS</th><th>RESULT</th></tr></thead>
+          <tbody>
+            @for (command of history(); track command.id) {
+              <tr>
+                <td class="last-seen">{{ command.createdAt | date: "dd MMM, HH:mm:ss" }}</td>
+                <td>{{ command.action }}</td>
+                <td><app-status-badge [value]="command.status" /></td>
+                <td>{{ command.message ?? "Waiting for acknowledgement" }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+    </app-modal>
+  }
+
+  @if (confirmingRemoveId()) {
+    <app-confirm-dialog title="Remove meter" [message]="'Remove ' + confirmingRemoveLabel() + '? The device is asked to remove it first.'" confirmLabel="Remove" [busy]="submitting()" (confirmed)="confirmPendingRemoval()" (cancelled)="cancelRemove()" />
   }
 
   @if (formVisible()) {

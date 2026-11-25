@@ -1,26 +1,19 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnInit, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import {
-  AbstractControl,
   FormControl,
   FormGroup,
   ReactiveFormsModule,
-  ValidationErrors,
   Validators
 } from "@angular/forms";
+import { ConfirmDialogComponent } from "../../shared/dialog/confirm-dialog.component";
+import { MapEmbedComponent } from "../../shared/map/map-embed.component";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
 import { toDataScope, type AcUnit, type AcUnitInput, type Site } from "../../core/models";
 import { relativeTimeLabel } from "../../core/relative-time";
 
 const WRITER_ROLES: readonly string[] = ["platform_admin", "company_admin"];
-
-/** Latitude and longitude only make sense as a pair. */
-function coordinatePair(group: AbstractControl): ValidationErrors | null {
-  const lat = group.get("lat")?.value as number | null | undefined;
-  const lng = group.get("lng")?.value as number | null | undefined;
-  return (lat ?? null) === null !== ((lng ?? null) === null) ? { coordinatePair: true } : null;
-}
 
 interface AcRow {
   readonly unit: AcUnit;
@@ -49,7 +42,7 @@ function temperatureLabel(unit: AcUnit): string {
 @Component({
   selector: "app-ac-list",
   standalone: true,
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, MapEmbedComponent, ConfirmDialogComponent],
   templateUrl: "./ac-list.component.html",
   styleUrl: "./ac-list.component.css",
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -69,6 +62,9 @@ export class AcListComponent implements OnInit {
   readonly formError = signal("");
   readonly message = signal<{ readonly kind: "success" | "error"; readonly text: string } | null>(null);
   readonly confirmingId = signal<string | null>(null);
+  /** The address the form's map preview is showing. */
+  readonly previewQuery = signal("");
+  private readonly keptCoordinates = signal<{ lat: number | null; lng: number | null }>({ lat: null, lng: null });
 
   readonly canChange = computed(() => WRITER_ROLES.includes(this.auth.claims()?.role ?? ""));
   readonly rows = computed<readonly AcRow[]>(() => {
@@ -88,8 +84,7 @@ export class AcListComponent implements OnInit {
     () => this.units().find((unit) => unit.id === this.confirmingId())?.name ?? ""
   );
 
-  readonly form = new FormGroup(
-    {
+  readonly form = new FormGroup({
       name: new FormControl("", { nonNullable: true, validators: [Validators.required, Validators.maxLength(60)] }),
       siteId: new FormControl("", { nonNullable: true, validators: [Validators.required] }),
       gatewaySerial: new FormControl("", { nonNullable: true, validators: [Validators.required] }),
@@ -97,12 +92,8 @@ export class AcListComponent implements OnInit {
       slaveAddress: new FormControl<number | null>(1, {
         validators: [Validators.required, Validators.min(1), Validators.max(247)]
       }),
-      locationLabel: new FormControl("", { nonNullable: true, validators: [Validators.required, Validators.maxLength(120)] }),
-      lat: new FormControl<number | null>(null, { validators: [Validators.min(-90), Validators.max(90)] }),
-      lng: new FormControl<number | null>(null, { validators: [Validators.min(-180), Validators.max(180)] })
-    },
-    { validators: [coordinatePair] }
-  );
+      locationLabel: new FormControl("", { nonNullable: true, validators: [Validators.required, Validators.maxLength(120)] })
+    });
 
   ngOnInit(): void {
     const claims = this.auth.claims();
@@ -132,10 +123,10 @@ export class AcListComponent implements OnInit {
       gatewaySerial: "",
       nodeSerial: "",
       slaveAddress: 1,
-      locationLabel: "",
-      lat: null,
-      lng: null
+      locationLabel: ""
     });
+    this.previewQuery.set("");
+    this.keptCoordinates.set({ lat: null, lng: null });
     this.formVisible.set(true);
   }
 
@@ -148,13 +139,17 @@ export class AcListComponent implements OnInit {
       gatewaySerial: unit.gatewaySerial,
       nodeSerial: unit.nodeSerial,
       slaveAddress: unit.slaveAddress,
-      locationLabel: unit.location.label,
-      lat: unit.location.lat,
-      lng: unit.location.lng
+      locationLabel: unit.location.label
     });
+    this.previewQuery.set(unit.location.label);
+    this.keptCoordinates.set({ lat: unit.location.lat, lng: unit.location.lng });
     // The device identity is what its packets are matched on; it cannot be edited.
     this.setLocked(true);
     this.formVisible.set(true);
+  }
+
+  showOnMap(): void {
+    this.previewQuery.set(this.form.controls.locationLabel.value.trim());
   }
 
   closeForm(): void {
@@ -164,11 +159,7 @@ export class AcListComponent implements OnInit {
   submit(): void {
     if (this.form.invalid) {
       this.form.markAllAsTouched();
-      this.formError.set(
-        this.form.hasError("coordinatePair")
-          ? "Enter both latitude and longitude, or leave both empty."
-          : "Check the highlighted fields."
-      );
+      this.formError.set("Check the highlighted fields.");
       return;
     }
     const claims = this.auth.claims();
@@ -183,7 +174,7 @@ export class AcListComponent implements OnInit {
       gatewaySerial: value.gatewaySerial.trim(),
       nodeSerial: value.nodeSerial.trim(),
       slaveAddress: value.slaveAddress ?? 1,
-      location: { label: value.locationLabel.trim(), lat: value.lat, lng: value.lng }
+      location: { label: value.locationLabel.trim(), ...this.keptCoordinates() }
     };
     const editing = this.editingId();
     this.saving.set(true);

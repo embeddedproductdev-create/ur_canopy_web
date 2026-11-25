@@ -23,6 +23,12 @@ describe("app routes", () => {
     });
   }
 
+  it("sends the old /settings/sites address to Location, where sites are managed now", () => {
+    const route = childRoute("settings/sites");
+    expect(route?.redirectTo).toBe("location");
+    expect(route?.loadComponent).toBeUndefined();
+  });
+
   it("no longer shows the 'feature preview' placeholder for the enabled menu items", async () => {
     const { PlaceholderComponent } = await import("./features/placeholder/placeholder.component");
     for (const [path] of screens) {

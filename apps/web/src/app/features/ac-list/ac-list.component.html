@@ -18,14 +18,6 @@
     </div>
   }
 
-  @if (confirmingId()) {
-    <div class="ac-confirm" role="alertdialog" aria-label="Confirm removal">
-      <span class="ac-confirm-text">Remove {{ confirmingName() }}? Its history is kept.</span>
-      <button class="ac-confirm-remove danger-button" type="button" (click)="confirmRemove()">Remove</button>
-      <button class="ac-cancel-remove secondary-button" type="button" (click)="cancelRemove()">Cancel</button>
-    </div>
-  }
-
   <section class="table-card">
     @if (loading()) {
       <div class="list-state"><span class="loading-spinner"></span> Loading AC units…</div>
@@ -85,6 +77,10 @@
     }
   </section>
 
+  @if (confirmingId()) {
+    <app-confirm-dialog title="Remove AC unit" [message]="'Remove ' + confirmingName() + '? Its history is kept.'" confirmLabel="Remove" (confirmed)="confirmRemove()" (cancelled)="cancelRemove()" />
+  }
+
   @if (formVisible()) {
     <div class="modal-backdrop" role="presentation" (click)="closeForm()">
       <section class="ac-modal" role="dialog" aria-modal="true" aria-labelledby="ac-form-title" (click)="$event.stopPropagation()">
@@ -96,41 +92,39 @@
         </header>
         <form class="ac-form" [formGroup]="form" (ngSubmit)="submit()">
           <div class="form-grid">
-            <label class="form-field">Name <span class="required">*</span>
+            <label class="form-field"><span class="field-label">Name <span class="required">*</span></span>
               <input type="text" formControlName="name" maxlength="60" placeholder="e.g. Meeting room AC" />
               @if (form.controls.name.invalid && form.controls.name.touched) { <small class="validation-error">A name of up to 60 characters is required.</small> }
             </label>
-            <label class="form-field">Site <span class="required">*</span>
+            <label class="form-field"><span class="field-label">Site <span class="required">*</span></span>
               <select formControlName="siteId">
                 <option value="" disabled>Select site</option>
                 @for (site of sites(); track site.id) { <option [value]="site.id">{{ site.name }}</option> }
               </select>
               @if (form.controls.siteId.invalid && form.controls.siteId.touched) { <small class="validation-error">Choose a site.</small> }
             </label>
-            <label class="form-field">Gateway serial number <span class="required">*</span>
+            <label class="form-field"><span class="field-label">Gateway serial number <span class="required">*</span></span>
               <input type="text" formControlName="gatewaySerial" placeholder="e.g. GWY00013" />
               @if (form.controls.gatewaySerial.invalid && form.controls.gatewaySerial.touched) { <small class="validation-error">The gateway serial is required.</small> }
             </label>
-            <label class="form-field">Node serial number <span class="required">*</span>
+            <label class="form-field"><span class="field-label">Node serial number <span class="required">*</span></span>
               <input type="text" formControlName="nodeSerial" placeholder="e.g. NODE00021" />
               @if (form.controls.nodeSerial.invalid && form.controls.nodeSerial.touched) { <small class="validation-error">The node serial is required.</small> }
             </label>
-            <label class="form-field">Slave address <span class="required">*</span>
+            <label class="form-field"><span class="field-label">Slave address <span class="required">*</span></span>
               <input type="number" min="1" max="247" formControlName="slaveAddress" />
               @if (form.controls.slaveAddress.invalid && form.controls.slaveAddress.touched) { <small class="validation-error">Use a whole number from 1 to 247.</small> }
             </label>
-            <label class="form-field">Location <span class="required">*</span>
-              <input type="text" formControlName="locationLabel" maxlength="120" placeholder="e.g. Pune Office, 2nd floor" />
-              @if (form.controls.locationLabel.invalid && form.controls.locationLabel.touched) { <small class="validation-error">Describe where the unit is (up to 120 characters).</small> }
+            <label class="form-field wide"><span class="field-label">Location <span class="required">*</span></span>
+              <span class="location-row">
+                <input type="text" formControlName="locationLabel" maxlength="120" placeholder="e.g. Pune Office, 2nd floor, or a street address" />
+                <button type="button" class="show-on-map secondary-button" (click)="showOnMap()"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Show on map</button>
+              </span>
+              @if (form.controls.locationLabel.invalid && form.controls.locationLabel.touched) { <small class="validation-error">Enter where the unit is (up to 120 characters).</small> }
             </label>
-            <label class="form-field">Latitude
-              <input type="number" step="any" formControlName="lat" placeholder="e.g. 18.5204" />
-              @if (form.controls.lat.invalid && form.controls.lat.touched) { <small class="validation-error">Latitude is between -90 and 90.</small> }
-            </label>
-            <label class="form-field">Longitude
-              <input type="number" step="any" formControlName="lng" placeholder="e.g. 73.8567" />
-              @if (form.controls.lng.invalid && form.controls.lng.touched) { <small class="validation-error">Longitude is between -180 and 180.</small> }
-            </label>
+            @if (previewQuery()) {
+              <div class="form-field wide location-preview"><app-map-embed [query]="previewQuery()" [label]="previewQuery()" [zoom]="15" /></div>
+            }
           </div>
           @if (editingId()) { <p class="form-hint">Site, gateway, node and slave address identify the device, so they cannot be changed. Remove the unit and add it again to move it.</p> }
           @if (formError()) { <p class="form-error" role="alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> {{ formError() }}</p> }

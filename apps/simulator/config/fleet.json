@@ -4,9 +4,9 @@
     { "tenantId": "tenant-002", "siteId": null, "slug": "sample-tenant-two", "name": "Sample Tenant Two" }
   ],
   "sites": [
-    { "tenantId": "tenant-001", "siteId": "site-001", "name": "Sample Office", "siteType": "office", "state": "Maharashtra", "city": "Pune", "zone": "West" },
-    { "tenantId": "tenant-001", "siteId": "site-002", "name": "Sample Mall", "siteType": "mall", "state": "Maharashtra", "city": "Mumbai", "zone": "West" },
-    { "tenantId": "tenant-002", "siteId": "site-003", "name": "Sample Factory", "siteType": "factory", "state": "Karnataka", "city": "Bengaluru", "zone": "South" }
+    { "tenantId": "tenant-001", "siteId": "site-001", "name": "Sample Office", "siteType": "office", "state": "Maharashtra", "city": "Pune", "zone": "West", "address": "Hinjewadi Phase 1, Pune, Maharashtra" },
+    { "tenantId": "tenant-001", "siteId": "site-002", "name": "Sample Mall", "siteType": "mall", "state": "Maharashtra", "city": "Mumbai", "zone": "West", "address": "Phoenix Marketcity, Kurla West, Mumbai, Maharashtra" },
+    { "tenantId": "tenant-002", "siteId": "site-003", "name": "Sample Factory", "siteType": "factory", "state": "Karnataka", "city": "Bengaluru", "zone": "South", "address": "Peenya Industrial Area, Bengaluru, Karnataka" }
   ],
   "gateways": [
     { "tenantId": "tenant-001", "siteId": "site-001", "GwySerNo": "GWY00013" },

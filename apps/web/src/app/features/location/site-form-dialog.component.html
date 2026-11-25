@@ -1,0 +1,47 @@
+<app-modal [title]="site() ? 'Edit site' : 'Add site'" [busy]="saving()" style="--modal-width: 640px" (closed)="closed.emit()">
+  <form class="site-form" [formGroup]="form" (ngSubmit)="submit()">
+    <div class="form-grid">
+      <label class="form-field wide"><span class="field-label">Site name <span class="required">*</span></span>
+        <input type="text" formControlName="name" maxlength="60" placeholder="e.g. Pune Technology Park" />
+        @if (form.controls.name.invalid && form.controls.name.touched) { <small class="validation-error">A name of up to 60 characters is required.</small> }
+      </label>
+      <label class="form-field"><span class="field-label">State <span class="required">*</span></span>
+        <input type="text" formControlName="state" maxlength="60" placeholder="e.g. Maharashtra" />
+        @if (form.controls.state.invalid && form.controls.state.touched) { <small class="validation-error">The state is required.</small> }
+      </label>
+      <label class="form-field"><span class="field-label">City <span class="required">*</span></span>
+        <input type="text" formControlName="city" maxlength="60" placeholder="e.g. Pune" />
+        @if (form.controls.city.invalid && form.controls.city.touched) { <small class="validation-error">The city is required.</small> }
+      </label>
+      <label class="form-field"><span class="field-label">Zone <span class="required">*</span></span>
+        <input type="text" formControlName="zone" maxlength="60" placeholder="e.g. West" />
+        @if (form.controls.zone.invalid && form.controls.zone.touched) { <small class="validation-error">The zone is required.</small> }
+      </label>
+      <label class="form-field wide"><span class="field-label">Address <span class="required">*</span></span>
+        <span class="address-row">
+          <input type="text" formControlName="address" maxlength="200" placeholder="Street address, area, city" />
+          <button type="button" class="show-on-map secondary-button" (click)="showOnMap()"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Show on map</button>
+        </span>
+        @if (form.controls.address.invalid && form.controls.address.touched) { <small class="validation-error">Enter the site's address (up to 200 characters).</small> }
+      </label>
+      @if (previewQuery()) {
+        <div class="form-field wide address-preview"><app-map-embed [query]="previewQuery()" [label]="previewQuery()" [zoom]="15" /></div>
+      }
+      <label class="form-field">Latitude (optional)
+        <input type="number" step="any" formControlName="lat" placeholder="e.g. 18.5204" />
+        @if (form.controls.lat.invalid && form.controls.lat.touched) { <small class="validation-error">Latitude is between -90 and 90.</small> }
+      </label>
+      <label class="form-field">Longitude (optional)
+        <input type="number" step="any" formControlName="lng" placeholder="e.g. 73.8567" />
+        @if (form.controls.lng.invalid && form.controls.lng.touched) { <small class="validation-error">Longitude is between -180 and 180.</small> }
+      </label>
+    </div>
+    @if (formError()) { <p class="form-error" role="alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> {{ formError() }}</p> }
+    <footer class="modal-actions">
+      <button type="button" class="cancel-site secondary-button" [disabled]="saving()" (click)="closed.emit()">Cancel</button>
+      <button type="submit" class="primary-button" [disabled]="saving()">
+        @if (saving()) { <span class="loading-spinner"></span> Saving… } @else { {{ site() ? "Save changes" : "Add site" }} }
+      </button>
+    </footer>
+  </form>
+</app-modal>

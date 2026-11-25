@@ -104,7 +104,9 @@ export class DashboardComponent implements OnInit {
 
   readonly mapQuery = computed(() => {
     const place = this.selected();
-    return place === null ? "" : [place.name, place.city, place.state].filter((part) => part.length > 0).join(", ");
+    if (place === null) return "";
+    const address = place.address?.trim() ?? "";
+    return address.length > 0 ? address : [place.name, place.city, place.state].filter((part) => part.length > 0).join(", ");
   });
 
   readonly caption = computed(() => {

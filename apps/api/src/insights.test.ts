@@ -126,6 +126,7 @@ describe("dashboard overview", () => {
         name: "Sample Mall",
         city: "Mumbai",
         state: "Maharashtra",
+        address: "",
         meters: { total: 1, online: 0, offline: 1 },
         todayKwh: 3,
         openAlerts: 1,
@@ -137,6 +138,7 @@ describe("dashboard overview", () => {
         name: "Sample Office",
         city: "Pune",
         state: "Maharashtra",
+        address: "",
         meters: { total: 2, online: 1, offline: 1 },
         todayKwh: 14.5,
         openAlerts: 2,
@@ -144,6 +146,13 @@ describe("dashboard overview", () => {
         acs: { total: 2, online: 2 },
       },
     ]);
+  });
+
+  it("gives each location its street address when the site has one", async () => {
+    const store = new MemoryMeterStore();
+    store.seedSite({ id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West", address: "Hinjewadi, Pune" });
+    const overview = await createInsightsService({ store, now: () => new Date("2026-11-21T06:30:00.000Z") }).overview(admin);
+    expect(overview.locations[0]?.address).toBe("Hinjewadi, Pune");
   });
 
   it("counts AC units: total, online (heard from in the last 3 minutes) and switched on", async () => {

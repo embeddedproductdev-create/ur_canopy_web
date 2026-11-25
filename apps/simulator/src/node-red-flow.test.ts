@@ -12,6 +12,7 @@ const repoFile = (path: string) =>
 const flows = JSON.parse(repoFile("infra/node-red/flows.json")) as FlowNode[];
 const fleet = JSON.parse(repoFile("apps/simulator/config/fleet.json")) as {
   nodes: Array<{ GwySerNo: string; NodeSerNo: string; ElementAddr: number; SlaveAddr: number }>;
+  acUnits: Array<{ GwySerNo: string; NodeSerNo: string; SlaveAddr: number }>;
 };
 
 const tab = (label: string) => flows.find((node) => node.type === "tab" && node.label === label);
@@ -76,6 +77,48 @@ describe("Node-RED monitor and test flow", () => {
       .map((node) => JSON.parse(String(node.payload)) as { JsonPacketID: number; Readings?: Array<{ Raw: number }> })
       .find((packet) => packet.JsonPacketID === 152 && (packet.Readings?.length ?? 0) > 0);
     expect(readings?.Readings?.map((reading) => reading.Raw)).toEqual([1150631936, 1095037018, 1060320051]);
+  });
+
+  describe("AC samples", () => {
+    const injects = () => onTab("AC samples").filter((node) => node.type === "inject");
+    const packetOf = (name: string) => {
+      const inject = injects().find((node) => node.name === name);
+      return { inject, packet: JSON.parse(String(inject?.payload)) as Record<string, unknown> };
+    };
+    const registered = (packet: Record<string, unknown>) =>
+      fleet.acUnits.some(
+        (unit) => unit.GwySerNo === packet.GwySerNo && unit.NodeSerNo === packet.NodeSerNo && unit.SlaveAddr === packet.SlaveAddr,
+      );
+
+    it("has buttons for a unit switching on, switching off, and an unregistered unit", () => {
+      expect(injects().map((node) => node.name)).toEqual([
+        "AC state: ON, cool 23",
+        "AC state: OFF",
+        "AC state: unregistered unit (rejected)",
+      ]);
+    });
+
+    it("publishes AC state packets that pass the contract validator, on the gateway's message topic", () => {
+      for (const inject of injects()) {
+        const packet = JSON.parse(String(inject.payload)) as Record<string, unknown>;
+        expect(validatePacket(packet).errors, String(inject.name)).toEqual([]);
+        expect(packet.currACState, String(inject.name)).toBeTypeOf("object");
+        expect(inject.topic).toBe(`${String(packet.GwySerNo)}/message`);
+      }
+    });
+
+    it("targets a seeded AC unit for ON and OFF, and an unknown one for the rejected sample", () => {
+      expect(registered(packetOf("AC state: ON, cool 23").packet)).toBe(true);
+      expect(registered(packetOf("AC state: OFF").packet)).toBe(true);
+      expect(registered(packetOf("AC state: unregistered unit (rejected)").packet)).toBe(false);
+      expect(packetOf("AC state: ON, cool 23").packet.currACState).toMatchObject({ Power: "ON", Mode: "COOL" });
+      expect(packetOf("AC state: OFF").packet.currACState).toMatchObject({ Power: "OFF" });
+    });
+
+    it("publishes to the local broker", () => {
+      const out = onTab("AC samples").find((node) => node.type === "mqtt out");
+      expect(out?.broker).toBe("broker-local");
+    });
   });
 
   describe("gateway responder", () => {

@@ -135,6 +135,48 @@ describe("MockEnergyDataService AC units", () => {
   });
 });
 
+describe("MockEnergyDataService sites", () => {
+  const input = {
+    name: "Goa Depot",
+    state: "Goa",
+    city: "Panaji",
+    zone: "West",
+    address: "MG Road, Panaji, Goa",
+    lat: null,
+    lng: null
+  };
+
+  it("adds a site that the company then sees, with its address", async () => {
+    const service = new MockEnergyDataService();
+    const created = await firstValueFrom(service.saveSite(company, input));
+    expect(created).toEqual(jasmine.objectContaining({ name: "Goa Depot", address: "MG Road, Panaji, Goa", tenantId: "tenant-northstar" }));
+    const sites = await firstValueFrom(service.getSites(company));
+    expect(sites.map((site) => site.id)).toContain(created.id);
+  });
+
+  it("changes the details of a site", async () => {
+    const service = new MockEnergyDataService();
+    const updated = await firstValueFrom(service.saveSite(company, { ...input, name: "Pune HQ", lat: 18.5, lng: 73.8 }, "site-pune"));
+    expect(updated).toEqual(jasmine.objectContaining({ id: "site-pune", name: "Pune HQ", address: "MG Road, Panaji, Goa", lat: 18.5, lng: 73.8 }));
+    expect((await firstValueFrom(service.getSites(company))).find((site) => site.id === "site-pune")?.name).toBe("Pune HQ");
+  });
+
+  it("removes an empty site but refuses one that still has AC units", async () => {
+    const service = new MockEnergyDataService();
+    const created = await firstValueFrom(service.saveSite(company, input));
+    await firstValueFrom(service.removeSite(company, created.id));
+    expect((await firstValueFrom(service.getSites(company))).map((site) => site.id)).not.toContain(created.id);
+    await expectAsync(firstValueFrom(service.removeSite(company, "site-pune"))).toBeRejectedWithError(/AC unit/);
+  });
+
+  it("only lets administrators change sites, inside their own company", async () => {
+    const service = new MockEnergyDataService();
+    await expectAsync(firstValueFrom(service.saveSite(viewer, input))).toBeRejectedWithError(/cannot change sites/);
+    await expectAsync(firstValueFrom(service.saveSite(company, input, "site-bengaluru"))).toBeRejectedWithError(/not found/);
+    await expectAsync(firstValueFrom(service.removeSite(viewer, "site-pune"))).toBeRejectedWithError(/cannot change sites/);
+  });
+});
+
 describe("MockEnergyDataService notifications", () => {
   it("counts all visible open alerts and returns only those alerts", async () => {
     const feed = await firstValueFrom(new MockEnergyDataService().getNotifications(viewer));

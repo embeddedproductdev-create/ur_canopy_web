@@ -42,6 +42,8 @@ class FakeEnergyData implements EnergyDataPort {
   readonly getAcUnits = (): Observable<readonly AcUnit[]> => of([]);
   readonly saveAcUnit = (): Observable<AcUnit> => throwError(() => new Error("not used here"));
   readonly removeAcUnit = (): Observable<void> => of(undefined);
+  readonly saveSite = (): Observable<Site> => throwError(() => new Error("not used here"));
+  readonly removeSite = (): Observable<void> => of(undefined);
   readonly getHealth = (): Observable<SystemHealth> =>
     of({ status: "ok", mongo: "up", mqtt: "connected", time: "2026-11-21T10:00:00.000Z" });
   readonly getAnalytics = (_scope: DataScope, _filters: AnalyticsFilters): Observable<AnalyticsData> =>
@@ -229,6 +231,66 @@ describe("MetersComponent", () => {
     tick(900);
     expect(component.commandStatus()).toBe("success");
     expect(component.confirmingRemoveId()).toBeNull();
+    fixture.destroy();
+  }));
+
+  it("asks in a popup before removing, and leaves the meter alone when cancelled", fakeAsync(() => {
+    TestBed.inject(AuthService).loginAs("company_admin");
+    const fixture = TestBed.createComponent(MetersComponent);
+    fixture.detectChanges();
+    tick();
+    const root: HTMLElement = fixture.nativeElement;
+    const component = fixture.componentInstance;
+    root.querySelector<HTMLElement>(".remove-action")!.click();
+    fixture.detectChanges();
+    expect(root.querySelector("[role='alertdialog']")?.textContent).toContain(SAMPLE_METER.label);
+    expect(root.querySelector(".confirm-remove")).toBeNull();
+    root.querySelector<HTMLElement>(".confirm-no")!.click();
+    fixture.detectChanges();
+    expect(root.querySelector("[role='alertdialog']")).toBeNull();
+    expect(component.confirmingRemoveId()).toBeNull();
+    expect(component.commandStatus()).toBeNull();
+    fixture.destroy();
+  }));
+
+  it("removes from the popup and closes it when the device answers", fakeAsync(() => {
+    TestBed.inject(AuthService).loginAs("company_admin");
+    const fixture = TestBed.createComponent(MetersComponent);
+    fixture.detectChanges();
+    tick();
+    const root: HTMLElement = fixture.nativeElement;
+    root.querySelector<HTMLElement>(".remove-action")!.click();
+    fixture.detectChanges();
+    root.querySelector<HTMLElement>(".confirm-yes")!.click();
+    fixture.detectChanges();
+    expect(root.querySelector<HTMLButtonElement>(".confirm-yes")?.disabled).toBeTrue();
+    tick(900);
+    fixture.detectChanges();
+    expect(root.querySelector("[role='alertdialog']")).toBeNull();
+    expect(fixture.componentInstance.commandStatus()).toBe("success");
+    fixture.destroy();
+  }));
+
+  it("shows the command history in a popup, not as a section of the page", fakeAsync(() => {
+    TestBed.inject(AuthService).loginAs("company_admin");
+    const fixture = TestBed.createComponent(MetersComponent);
+    fixture.detectChanges();
+    tick();
+    data.history = [
+      { id: "cmd-1", meterId: SAMPLE_METER.id, action: "UPDATE", status: "error", message: "The meter was not found.", msgSeqNo: 4, createdAt: "2026-10-29T00:00:00.000Z", acknowledgedAt: null, errorSource: "NODE", errorCode: "X" }
+    ];
+    const root: HTMLElement = fixture.nativeElement;
+    root.querySelector<HTMLElement>("[aria-label='Command history']")!.click();
+    tick();
+    fixture.detectChanges();
+    const dialog = root.querySelector("[role='dialog']");
+    expect(dialog?.textContent).toContain("Command history");
+    expect(dialog?.textContent).toContain("The meter was not found.");
+    expect(root.querySelector(".history-card")).toBeNull();
+    root.querySelector<HTMLElement>(".modal-close")!.click();
+    fixture.detectChanges();
+    expect(root.querySelector("[role='dialog']")).toBeNull();
+    expect(fixture.componentInstance.historyMeterId()).toBeNull();
     fixture.destroy();
   }));
 

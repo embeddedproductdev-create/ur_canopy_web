@@ -18,6 +18,8 @@ import {
   type Site
 } from "../../core/models";
 import { StatusBadgeComponent } from "../../shared/components/status-badge.component";
+import { ConfirmDialogComponent } from "../../shared/dialog/confirm-dialog.component";
+import { ModalComponent } from "../../shared/dialog/modal.component";
 
 type RegisterControls = {
   ParamIdx: FormControl<number>;
@@ -52,7 +54,7 @@ function createRegisterForm(values?: MeterRegister): RegisterForm {
 @Component({
   selector: "app-meters",
   standalone: true,
-  imports: [DatePipe, ReactiveFormsModule, StatusBadgeComponent],
+  imports: [DatePipe, ReactiveFormsModule, StatusBadgeComponent, ConfirmDialogComponent, ModalComponent],
   templateUrl: "./meters.component.html",
   styleUrl: "./meters.component.css",
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -74,6 +76,9 @@ export class MetersComponent implements OnInit {
   readonly commandMessage = signal("");
   readonly confirmingRemoveId = signal<string | null>(null);
   readonly historyMeterId = signal<string | null>(null);
+  readonly confirmingRemoveLabel = computed(
+    () => this.meters().find((meter) => meter.id === this.confirmingRemoveId())?.label ?? "this meter"
+  );
   readonly history = signal<readonly MeterCommandRecord[]>([]);
   readonly historyLoading = signal(false);
   readonly historyError = signal("");
@@ -232,9 +237,8 @@ export class MetersComponent implements OnInit {
 
   requestRemove(meter: Meter): void {
     this.confirmingRemoveId.set(meter.id);
-    this.commandAction.set("REMOVE");
     this.commandStatus.set(null);
-    this.commandMessage.set(`Confirm removal of ${meter.label}.`);
+    this.commandMessage.set("");
   }
 
   cancelRemove(): void {
@@ -258,11 +262,11 @@ export class MetersComponent implements OnInit {
       .subscribe({
         next: (result) => {
           this.applyCommandResult(result);
-          if (result.status === "success") {
-            this.confirmingRemoveId.set(null);
-          }
+          // The result (success or the device's error) shows in the message bar, so the popup always closes.
+          this.confirmingRemoveId.set(null);
         },
         error: (error: unknown) => {
+          this.confirmingRemoveId.set(null);
           this.commandStatus.set("error");
           this.commandMessage.set(error instanceof Error ? error.message : "The device did not acknowledge the command.");
           this.toastr.error(this.commandMessage(), "Meter command failed");

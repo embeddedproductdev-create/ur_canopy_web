@@ -25,9 +25,6 @@
 .command-error { border-color: #f0d9d7; background: #fffafa; color: #bd5b54; }
 .loading-spinner { width: 14px; height: 14px; flex: none; border: 2px solid #e4eee8; border-top-color: #39866b; border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.confirm-remove, .cancel-remove { min-height: 26px; padding: 0 8px; border: 0; border-radius: 5px; font-size: 12px; font-weight: 700; }
-.confirm-remove { margin-left: auto; background: #bf5e57; color: #fff; }
-.cancel-remove { background: #f1f3f4; color: #687986; }
 .meter-table-card { overflow: hidden; border: 1px solid #e9edf0; border-radius: 10px; background: #fff; }
 .table-card-heading { display: flex; align-items: center; justify-content: space-between; padding: 15px 17px; border-bottom: 1px solid #edf0f2; }
 .table-card-heading h2 { margin: 0; color: #31485c; font-size: 16px; font-weight: 700; }

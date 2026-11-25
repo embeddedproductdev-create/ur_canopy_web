@@ -1,4 +1,20 @@
 <section class="location-page">
+  @if (canChange()) {
+    <header class="location-toolbar">
+      <p>Add, change or remove the sites your meters and AC units belong to.</p>
+      <button class="add-site" type="button" (click)="openAdd()">
+        <i class="fa-solid fa-plus" aria-hidden="true"></i> Add site
+      </button>
+    </header>
+  }
+
+  @if (message(); as note) {
+    <div class="location-message" [class.success]="note.kind === 'success'" [class.error]="note.kind === 'error'" role="status">
+      <i [class]="'fa-solid ' + (note.kind === 'success' ? 'fa-circle-check' : 'fa-circle-exclamation')" aria-hidden="true"></i>
+      <span>{{ note.text }}</span>
+    </div>
+  }
+
   @if (loading()) {
     <div class="page-state"><span class="loading-spinner"></span> Loading locations…</div>
   } @else if (error()) {
@@ -21,6 +37,7 @@
             <th scope="col">Meters</th>
             <th scope="col">Today</th>
             <th scope="col">Last packet</th>
+            @if (canChange()) { <th scope="col"><span class="sr-only">Actions</span></th> }
           </tr>
         </thead>
         <tbody>
@@ -33,6 +50,16 @@
               <td class="cell-meters" [class.has-offline]="row.hasOffline">{{ row.meters }}</td>
               <td class="cell-kwh">{{ row.kwh }}</td>
               <td class="cell-seen">{{ row.seen }}</td>
+              @if (canChange()) {
+                <td class="cell-actions">
+                  <button class="site-edit" type="button" [attr.aria-label]="'Edit ' + row.name" title="Edit" (click)="$event.stopPropagation(); openEdit(row.id)" (keydown.enter)="$event.stopPropagation()">
+                    <i class="fa-regular fa-pen-to-square" aria-hidden="true"></i>
+                  </button>
+                  <button class="site-remove" type="button" [attr.aria-label]="'Remove ' + row.name" title="Remove" (click)="$event.stopPropagation(); requestRemove(row.id)" (keydown.enter)="$event.stopPropagation()">
+                    <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
+                  </button>
+                </td>
+              }
             </tr>
           }
         </tbody>
@@ -41,5 +68,13 @@
     <div class="location-map">
       <app-map-embed [query]="mapQuery()" [label]="selected()?.name ?? 'the selected location'" />
     </div>
+  }
+
+  @if (formSite(); as target) {
+    <app-site-form-dialog [site]="target === 'new' ? null : target" (saved)="onSaved($event, target === 'new')" (closed)="closeForm()" />
+  }
+
+  @if (confirmingId()) {
+    <app-confirm-dialog title="Remove site" [message]="'Remove ' + confirmingName() + '? A site that still has meters or AC units cannot be removed.'" confirmLabel="Remove" [busy]="removing()" (confirmed)="confirmRemove()" (cancelled)="cancelRemove()" />
   }
 </section>

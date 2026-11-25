@@ -6,7 +6,7 @@
 .refresh { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--u-ink); border-radius: 10px; background: transparent; padding: 8px 14px; font-size: 13px; cursor: pointer; }
 .refresh:disabled { opacity: .5; cursor: progress; }
 .health-list { margin: 0; padding: 0; list-style: none; }
-.health-row { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; font-size: 14px; }
+.health-row { display: grid; grid-template-columns: 130px 1fr auto; align-items: center; column-gap: 12px; padding: 14px 20px; font-size: 14px; }
 .health-row + .health-row { border-top: 1px solid #f0f2f4; }
 .health-name { font-weight: 600; }
 .health-state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #9aa1a8; }
@@ -18,3 +18,7 @@
 .live-card p + p { margin-top: 4px; color: var(--u-muted); }
 .testing-hint { margin: 0; color: var(--u-muted); font-size: 13px; line-height: 1.6; }
 .testing-hint a { color: var(--u-brand); }
+.health-log { grid-column: 1 / -1; margin: 8px 0 0; padding: 8px 12px; border-radius: 8px; background: #fdecee; color: #a02335; font-size: 13px; line-height: 1.5; }
+.health-link { color: var(--u-brand); font-size: 13px; font-weight: 600; text-decoration: none; }
+.health-link:hover { text-decoration: underline; }
+.health-link i { font-size: 11px; }

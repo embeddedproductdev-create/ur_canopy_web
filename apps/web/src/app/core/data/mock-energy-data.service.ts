@@ -4,6 +4,7 @@ import {
   SAMPLE_SITES,
   type AcUnit,
   type AcUnitInput,
+  type SiteInput,
   type AnalyticsData,
   type AnalyticsFilters,
   type AlertNotificationFeed,
@@ -260,9 +261,47 @@ export class MockEnergyDataService implements EnergyDataPort {
   private nextMeterId = 1;
   private readonly commandHistory: MeterCommandRecord[] = [];
   private acUnits: AcUnit[] = sampleAcUnits();
+  private sites: Site[] = [...SAMPLE_SITES];
+  private nextSiteNumber = 1;
 
   getSites(scope: DataScope): Observable<readonly Site[]> {
     return of(this.scopeSites(scope)).pipe(delay(180));
+  }
+
+  saveSite(scope: DataScope, input: SiteInput, siteId?: string): Observable<Site> {
+    if (!AC_WRITER_ROLES.includes(scope.role)) {
+      return throwError(() => new Error("Your role cannot change sites."));
+    }
+    const clean = { ...input, name: input.name.trim(), address: input.address.trim() };
+    if (siteId !== undefined) {
+      const existing = this.scopeSites(scope).find((site) => site.id === siteId);
+      if (existing === undefined) return throwError(() => new Error("Site not found."));
+      const updated: Site = { ...existing, ...clean };
+      this.sites = this.sites.map((site) => (site.id === siteId ? updated : site));
+      return of(updated).pipe(delay(150));
+    }
+    const created: Site = {
+      id: `site-new${this.nextSiteNumber++}`,
+      tenantId: scope.tenantId === "platform" ? (SAMPLE_SITES[0]?.tenantId ?? scope.tenantId) : scope.tenantId,
+      ...clean
+    };
+    this.sites = [...this.sites, created];
+    return of(created).pipe(delay(150));
+  }
+
+  removeSite(scope: DataScope, siteId: string): Observable<void> {
+    if (!AC_WRITER_ROLES.includes(scope.role)) {
+      return throwError(() => new Error("Your role cannot change sites."));
+    }
+    if (!this.scopeSites(scope).some((site) => site.id === siteId)) {
+      return throwError(() => new Error("Site not found."));
+    }
+    const units = this.acUnits.filter((unit) => unit.siteId === siteId).length;
+    if (units > 0) {
+      return throwError(() => new Error(`This site still has ${units} AC unit(s). Remove them first.`));
+    }
+    this.sites = this.sites.filter((site) => site.id !== siteId);
+    return of(undefined).pipe(delay(150));
   }
 
   getAcUnits(scope: DataScope): Observable<readonly AcUnit[]> {
@@ -499,7 +538,7 @@ export class MockEnergyDataService implements EnergyDataPort {
   }
 
   private scopeSites(scope: DataScope): readonly Site[] {
-    return SAMPLE_SITES.filter((site) => this.isInScope(scope, site.tenantId, site.id));
+    return this.sites.filter((site) => this.isInScope(scope, site.tenantId, site.id));
   }
 
   private filterSites(sites: readonly Site[], filters: DashboardFilters): readonly Site[] {
@@ -513,7 +552,7 @@ export class MockEnergyDataService implements EnergyDataPort {
   private isInScope(scope: DataScope, tenantId: string, siteId: string): boolean {
     return (
       (scope.tenantId === "platform" || scope.tenantId === tenantId) &&
-      scope.siteIds.includes(siteId)
+      (AC_WRITER_ROLES.includes(scope.role) || scope.siteIds.includes(siteId))
     );
   }
 }

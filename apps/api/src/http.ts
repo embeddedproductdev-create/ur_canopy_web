@@ -2,7 +2,7 @@ import type { AcService } from "./ac-service.js";
 import { DEV_USERS, signDevToken, verifyToken } from "./auth.js";
 import type { InsightsService } from "./insights.js";
 import { ApiError, type MeterService } from "./meter-service.js";
-import type { SiteInfo } from "./ports.js";
+import type { SiteService } from "./site-service.js";
 import type {
   AlertListQuery,
   AlertRecord,
@@ -35,9 +35,9 @@ export interface HandlerDeps {
   service: MeterService;
   insights: InsightsService;
   acUnits: AcService;
+  sites: SiteService;
   /** Public liveness check; never needs a token. */
   health: () => Promise<HealthProbe>;
-  listSites: (claims: Claims) => Promise<SiteInfo[]>;
   listAlerts: (claims: Claims, query: AlertListQuery) => Promise<AlertRecord[]>;
   countOpenAlerts: (claims: Claims) => Promise<number>;
   jwtSecret: string;
@@ -146,7 +146,19 @@ ${deps.devLoginEnabled ? "<p>For local testing, <code>POST /auth/dev-login</code
     }
 
     const claims = await authenticate(request);
-    if (method === "GET" && path === "/sites") return json(200, await deps.listSites(claims));
+    if (method === "GET" && path === "/sites") return json(200, await deps.sites.list(claims));
+    if (method === "POST" && path === "/sites") {
+      return json(201, await deps.sites.create(claims, parseBody(request.body)));
+    }
+    const siteMatch = /^\/sites\/([^/]+)$/.exec(path);
+    if (siteMatch?.[1]) {
+      const siteId = decodeURIComponent(siteMatch[1]);
+      if (method === "PUT") return json(200, await deps.sites.update(claims, siteId, parseBody(request.body)));
+      if (method === "DELETE") {
+        await deps.sites.remove(claims, siteId);
+        return json(200, { id: siteId, removed: true });
+      }
+    }
     if (method === "GET" && path === "/dashboard/overview") {
       return json(200, await deps.insights.overview(claims));
     }

@@ -103,6 +103,16 @@ describe("ShellComponent blocked screens and header", () => {
     ]);
   });
 
+  it("no longer lists Sites in Settings, because sites are managed on Location", () => {
+    TestBed.inject(AuthService).loginAs("platform_admin");
+    const fixture = TestBed.createComponent(ShellComponent);
+    fixture.detectChanges();
+    const hrefs = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>("nav a[href]")
+    ).map((item) => item.getAttribute("href"));
+    expect(hrefs).not.toContain("/settings/sites");
+  });
+
   it("does not offer the AC list sub-link to a site manager", () => {
     TestBed.inject(AuthService).loginAs("site_manager");
     const fixture = TestBed.createComponent(ShellComponent);

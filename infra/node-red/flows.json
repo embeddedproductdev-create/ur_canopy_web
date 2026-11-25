@@ -498,5 +498,117 @@
         "fn-set-mode"
       ]
     ]
+  },
+  {
+    "id": "tab-ac",
+    "type": "tab",
+    "label": "AC samples",
+    "disabled": false,
+    "info": "Click a button to publish one AC state report, as the AC's gateway would.\n\nThe first two target 'Reception AC' (GWY00013 / NODE00021 / slave 1), which the demo data registers. Open Settings > AC list in the web app to see Power and temperatures change.\n\nThe third targets a unit nobody registered, so ingest rejects it into dead_letters ('No AC unit matches...')."
+  },
+  {
+    "type": "inject",
+    "z": "tab-ac",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "payloadType": "json",
+    "wires": [
+      [
+        "out-ac"
+      ]
+    ],
+    "id": "inject-ac-1",
+    "name": "AC state: ON, cool 23",
+    "topic": "GWY00013/message",
+    "payload": "{\"JsonPacketID\":4,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00021\",\"SlaveAddr\":1,\"currACState\":{\"Power\":\"ON\",\"Mode\":\"COOL\",\"SetTemperature\":23,\"RoomTemperature\":26,\"FanSpeed\":\"AUTO\",\"AmbientTemperature\":28.5}}",
+    "x": 200,
+    "y": 100
+  },
+  {
+    "type": "inject",
+    "z": "tab-ac",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "payloadType": "json",
+    "wires": [
+      [
+        "out-ac"
+      ]
+    ],
+    "id": "inject-ac-2",
+    "name": "AC state: OFF",
+    "topic": "GWY00013/message",
+    "payload": "{\"JsonPacketID\":4,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00021\",\"SlaveAddr\":1,\"currACState\":{\"Power\":\"OFF\",\"Mode\":\"COOL\",\"SetTemperature\":23,\"RoomTemperature\":27,\"FanSpeed\":\"AUTO\",\"AmbientTemperature\":28.5}}",
+    "x": 200,
+    "y": 160
+  },
+  {
+    "type": "inject",
+    "z": "tab-ac",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "payloadType": "json",
+    "wires": [
+      [
+        "out-ac"
+      ]
+    ],
+    "id": "inject-ac-3",
+    "name": "AC state: unregistered unit (rejected)",
+    "topic": "GWY00013/message",
+    "payload": "{\"JsonPacketID\":4,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE09999\",\"SlaveAddr\":9,\"currACState\":{\"Power\":\"ON\",\"Mode\":\"COOL\",\"SetTemperature\":23,\"RoomTemperature\":26,\"FanSpeed\":\"AUTO\",\"AmbientTemperature\":28.5}}",
+    "x": 240,
+    "y": 220
+  },
+  {
+    "id": "out-ac",
+    "type": "mqtt out",
+    "z": "tab-ac",
+    "name": "publish to local broker",
+    "topic": "",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "broker-local",
+    "x": 600,
+    "y": 160,
+    "wires": []
   }
 ]

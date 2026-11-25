@@ -8,6 +8,7 @@ import { createHandler, type HttpResponse } from "./http.js";
 import { createInsightsService } from "./insights.js";
 import { MemoryMeterStore } from "./memory-store.js";
 import { createMeterService } from "./meter-service.js";
+import { createSiteService } from "./site-service.js";
 import type { AlertRecord } from "./types.js";
 
 const SECRET = "test-dev-secret-test-dev-secret-1234";
@@ -98,6 +99,7 @@ function setup(
     listSites: (claims) => store.listSites(claims),
     insights: createInsightsService({ store, now: () => new Date("2026-11-21T06:30:00.000Z") }),
     acUnits: createAcService({ store, now: () => new Date("2026-11-21T06:30:00.000Z") }),
+    sites: createSiteService({ store, newId: () => "site-new1" }),
     health: async () => options.health ?? { mongo: true, mqtt: true },
     listAlerts: (claims, query) => store.listAlerts(claims, query),
     countOpenAlerts: (claims) => store.countOpenAlerts(claims),
@@ -357,8 +359,8 @@ describe("meter endpoints", () => {
     const response = await call(handle, "GET", "/sites", { token: await token(adminClaims) });
     expect(response.status).toBe(200);
     expect(response.body).toEqual([
-      { id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West" },
-      { id: "site-002", tenantId: "tenant-001", name: "Sample Mall", state: "Maharashtra", city: "Mumbai", zone: "West" },
+      { id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West", address: "", lat: null, lng: null },
+      { id: "site-002", tenantId: "tenant-001", name: "Sample Mall", state: "Maharashtra", city: "Mumbai", zone: "West", address: "", lat: null, lng: null },
     ]);
     const viewer = await token({ tenantId: "tenant-001", role: "viewer", siteIds: ["site-001"] });
     const scoped = await call(handle, "GET", "/sites", { token: viewer });
@@ -455,6 +457,54 @@ describe("AC unit endpoints", () => {
   it("requires a token", async () => {
     const { handle } = setup();
     expect((await call(handle, "GET", "/ac-units")).status).toBe(401);
+  });
+});
+
+describe("site endpoints", () => {
+  const newSite = (overrides: Record<string, unknown> = {}) => ({
+    name: "Sample Depot",
+    state: "Goa",
+    city: "Panaji",
+    zone: "West",
+    address: "MG Road, Panaji, Goa",
+    ...overrides,
+  });
+
+  it("adds a site with 201 and lists it back with its address", async () => {
+    const { handle } = setup();
+    const auth = { token: await token(adminClaims) };
+    const created = await call(handle, "POST", "/sites", { ...auth, body: newSite() });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ id: "site-new1", address: "MG Road, Panaji, Goa", lat: null, lng: null });
+    const list = (await call(handle, "GET", "/sites", auth)).body as Array<{ id: string; address: string }>;
+    expect(list.find((site) => site.id === "site-new1")?.address).toBe("MG Road, Panaji, Goa");
+    expect(list.find((site) => site.id === "site-001")?.address).toBe("");
+  });
+
+  it("rejects bad input with 400 and a viewer with 403", async () => {
+    const { handle } = setup();
+    const auth = { token: await token(adminClaims) };
+    expect((await call(handle, "POST", "/sites", { ...auth, body: newSite({ address: "" }) })).status).toBe(400);
+    const viewer = { token: await token({ tenantId: "tenant-001", role: "viewer", siteIds: ["site-001"] }) };
+    expect((await call(handle, "POST", "/sites", { ...viewer, body: newSite() })).status).toBe(403);
+  });
+
+  it("updates a site and removes an empty one, but refuses to remove one that has meters", async () => {
+    const { handle } = setup();
+    const auth = { token: await token(adminClaims) };
+    const updated = await call(handle, "PUT", "/sites/site-002", { ...auth, body: newSite({ name: "Mall" }) });
+    expect(updated.status).toBe(200);
+    expect(updated.body).toMatchObject({ id: "site-002", name: "Mall" });
+    await call(handle, "POST", "/sites", { ...auth, body: newSite() });
+    expect((await call(handle, "DELETE", "/sites/site-new1", auth)).status).toBe(200);
+    expect((await call(handle, "DELETE", "/sites/site-new1", auth)).status).toBe(404);
+    const inUse = await call(handle, "DELETE", "/sites/site-001", auth);
+    expect(inUse.status).toBe(409);
+  });
+
+  it("needs a token", async () => {
+    const { handle } = setup();
+    expect((await call(handle, "POST", "/sites", { body: newSite() })).status).toBe(401);
   });
 });
 

@@ -44,7 +44,12 @@ for (const tenant of tenantRows) {
   upsertBy("tenants", { tenantId: tenant.tenantId }, tenant);
 }
 for (const site of siteRows) {
-  upsertBy("sites", { tenantId: site.tenantId, siteId: site.siteId }, site);
+  // Insert only: sites are editable in the app, so a re-seed must not undo an administrator's changes.
+  database.sites.updateOne(
+    { tenantId: site.tenantId, siteId: site.siteId },
+    { $setOnInsert: { ...site, createdAt: now, updatedAt: now } },
+    { upsert: true }
+  );
 }
 for (const gateway of gatewayRows) {
   upsertBy(

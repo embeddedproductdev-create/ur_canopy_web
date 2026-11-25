@@ -6,6 +6,7 @@ import { createInsightsService } from "./insights.js";
 import { createMeterService } from "./meter-service.js";
 import { connectCommandBus } from "./mqtt-bus.js";
 import { MongoMeterStore } from "./mongo-store.js";
+import { createSiteService } from "./site-service.js";
 
 export const applicationName = "energy-api";
 
@@ -24,8 +25,8 @@ async function start(): Promise<void> {
     service,
     insights: createInsightsService({ store, timeZone: config.timeZone }),
     acUnits: createAcService({ store }),
+    sites: createSiteService({ store }),
     health: async () => ({ mongo: await store.ping(), mqtt: bus.connected() }),
-    listSites: (claims) => store.listSites(claims),
     listAlerts: (claims, query) => store.listAlerts(claims, query),
     countOpenAlerts: (claims) => store.countOpenAlerts(claims),
     jwtSecret: config.jwtSecret,

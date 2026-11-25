@@ -44,14 +44,16 @@ services:
       - ./apps/simulator/config/fleet.json:/scripts/fleet.json:ro
     restart: "no"
 
-  # MongoDB in the browser: http://localhost:8081 (local only, no password).
+  # MongoDB in the browser: http://localhost:8081 (local only; asks for the user and password from .env).
   mongo-express:
     image: mongo-express:1.0.2
     ports:
       - "127.0.0.1:${MONGO_EXPRESS_PORT:-8081}:8081"
     environment:
       ME_CONFIG_MONGODB_URL: mongodb://mongo:27017/?directConnection=true
-      ME_CONFIG_BASICAUTH: "false"
+      ME_CONFIG_BASICAUTH: "true"
+      ME_CONFIG_BASICAUTH_USERNAME: ${MONGO_EXPRESS_USER:-admin}
+      ME_CONFIG_BASICAUTH_PASSWORD: ${MONGO_EXPRESS_PASSWORD:-change-me}
       ME_CONFIG_MONGODB_ENABLE_ADMIN: "true"
     depends_on:
       mongo:

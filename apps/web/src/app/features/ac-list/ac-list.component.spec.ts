@@ -92,8 +92,6 @@ describe("AcListComponent", () => {
     type(root, "nodeSerial", "NODE00099");
     type(root, "slaveAddress", "7");
     type(root, "locationLabel", "Mumbai Mall, server room");
-    type(root, "lat", "19.07");
-    type(root, "lng", "72.87");
   }
 
   beforeEach(() => {
@@ -205,17 +203,58 @@ describe("AcListComponent", () => {
       expect(port.saved).toHaveSize(0);
     });
 
-    it("needs latitude and longitude together or not at all", () => {
+    it("requires every field: each one left empty blocks the save", () => {
+      for (const field of ["name", "siteId", "gatewaySerial", "nodeSerial", "slaveAddress", "locationLabel"]) {
+        TestBed.resetTestingModule();
+        port = new FakePort();
+        const { fixture, root } = render();
+        click(root, ".add-ac");
+        fixture.detectChanges();
+        fillValidForm(root);
+        type(root, field, "");
+        fixture.detectChanges();
+        click(root, "button[type='submit']");
+        fixture.detectChanges();
+        expect(port.saved).withContext(field).toHaveSize(0);
+      }
+    });
+
+    it("uses text inputs for the names and location, and a number input for the slave address", () => {
       const { fixture, root } = render();
       click(root, ".add-ac");
       fixture.detectChanges();
-      fillValidForm(root);
-      type(root, "lng", "");
+      for (const field of ["name", "gatewaySerial", "nodeSerial", "locationLabel"]) {
+        expect(root.querySelector<HTMLInputElement>(`[formControlName='${field}']`)?.type).withContext(field).toBe("text");
+      }
+      expect(root.querySelector<HTMLInputElement>("[formControlName='slaveAddress']")?.type).toBe("number");
+      expect(root.querySelector("[formControlName='lat']")).toBeNull();
+      expect(root.querySelector("[formControlName='lng']")).toBeNull();
+    });
+
+    it("puts the required asterisk beside the label text, not on its own line", () => {
+      const { fixture, root } = render();
+      click(root, ".add-ac");
       fixture.detectChanges();
-      click(root, "button[type='submit']");
+      const labels = Array.from(root.querySelectorAll(".ac-form .field-label"));
+      expect(labels).toHaveSize(6);
+      for (const label of labels) {
+        expect(label.querySelector(".required")).withContext(label.textContent ?? "").not.toBeNull();
+        expect(getComputedStyle(label).display).toBe("flex");
+        expect(getComputedStyle(label).flexDirection).toBe("row");
+      }
+    });
+
+    it("previews the typed location on the map when asked", () => {
+      const { fixture, root } = render();
+      click(root, ".add-ac");
       fixture.detectChanges();
-      expect(port.saved).toHaveSize(0);
-      expect(root.querySelector(".form-error")?.textContent).toContain("both latitude and longitude");
+      expect(root.querySelector(".ac-form iframe")).toBeNull();
+      type(root, "locationLabel", "Mumbai Mall, server room");
+      click(root, ".show-on-map");
+      fixture.detectChanges();
+      const src = root.querySelector<HTMLIFrameElement>(".ac-form iframe")?.getAttribute("src") ?? "";
+      expect(src).toContain("output=embed");
+      expect(decodeURIComponent(src)).toContain("Mumbai Mall, server room");
     });
 
     it("sends the entered values, then closes the form, reloads the list and confirms", () => {
@@ -235,25 +274,13 @@ describe("AcListComponent", () => {
             gatewaySerial: "GWY00014",
             nodeSerial: "NODE00099",
             slaveAddress: 7,
-            location: { label: "Mumbai Mall, server room", lat: 19.07, lng: 72.87 }
+            location: { label: "Mumbai Mall, server room", lat: null, lng: null }
           }
         }
       ]);
       expect(root.querySelector("form.ac-form")).toBeNull();
       expect(port.loads).toBe(2);
       expect(root.querySelector(".ac-message.success")?.textContent).toContain("Server room AC");
-    });
-
-    it("sends no coordinates when both are left empty", () => {
-      const { fixture, root } = render();
-      click(root, ".add-ac");
-      fixture.detectChanges();
-      fillValidForm(root);
-      type(root, "lat", "");
-      type(root, "lng", "");
-      fixture.detectChanges();
-      click(root, "button[type='submit']");
-      expect(port.saved[0]?.input.location).toEqual({ label: "Mumbai Mall, server room", lat: null, lng: null });
     });
 
     it("keeps the form open and shows the API's message when registration fails", () => {
@@ -278,7 +305,6 @@ describe("AcListComponent", () => {
       fixture.detectChanges();
       expect(root.querySelector<HTMLInputElement>("[formControlName='name']")?.value).toBe("Reception AC");
       expect(root.querySelector<HTMLInputElement>("[formControlName='locationLabel']")?.value).toBe("Pune Office, ground floor");
-      expect(root.querySelector<HTMLInputElement>("[formControlName='lat']")?.value).toBe("18.5204");
       for (const locked of ["siteId", "gatewaySerial", "nodeSerial", "slaveAddress"]) {
         expect(root.querySelector<HTMLInputElement>(`[formControlName='${locked}']`)?.disabled).withContext(locked).toBeTrue();
       }
@@ -307,18 +333,18 @@ describe("AcListComponent", () => {
       const { fixture, root } = render();
       click(root, ".ac-remove");
       fixture.detectChanges();
-      expect(root.querySelector(".ac-confirm-text")?.textContent).toContain("Remove Reception AC?");
-      click(root, ".ac-cancel-remove");
+      expect(root.querySelector("[role='alertdialog']")?.textContent).toContain("Remove Reception AC?");
+      click(root, ".confirm-no");
       fixture.detectChanges();
       expect(port.removed).toEqual([]);
-      expect(root.querySelector(".ac-confirm-text")).toBeNull();
+      expect(root.querySelector("[role='alertdialog']")).toBeNull();
     });
 
     it("removes the unit after confirmation, reloads the list and says so", () => {
       const { fixture, root } = render();
       click(root, ".ac-remove");
       fixture.detectChanges();
-      click(root, ".ac-confirm-remove");
+      click(root, ".confirm-yes");
       fixture.detectChanges();
       expect(port.removed).toEqual([RECEPTION.id]);
       expect(port.loads).toBe(2);

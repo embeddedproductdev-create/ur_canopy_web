@@ -244,6 +244,53 @@ describe("HttpEnergyDataService AC units", () => {
   });
 });
 
+describe("HttpEnergyDataService sites", () => {
+  let service: HttpEnergyDataService;
+  let http: HttpTestingController;
+  const site = { name: "Goa Depot", state: "Goa", city: "Panaji", zone: "West", address: "MG Road, Panaji", lat: null, lng: null };
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), HttpEnergyDataService]
+    });
+    service = TestBed.inject(HttpEnergyDataService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => http.verify());
+
+  it("adds a site with POST, leaving the coordinates out when none were entered", async () => {
+    const pending = firstValueFrom(service.saveSite(scope, site));
+    const request = http.expectOne(`${base}/sites`);
+    expect(request.request.method).toBe("POST");
+    expect(request.request.context.get(SUPPRESS_ERROR_TOAST)).toBeTrue();
+    expect(request.request.body).toEqual({ name: "Goa Depot", state: "Goa", city: "Panaji", zone: "West", address: "MG Road, Panaji" });
+    request.flush({ id: "site-new1", tenantId: "tenant-001", ...site }, { status: 201, statusText: "Created" });
+    expect((await pending).id).toBe("site-new1");
+  });
+
+  it("changes a site with PUT and sends coordinates as a pair", async () => {
+    const pending = firstValueFrom(service.saveSite(scope, { ...site, lat: 15.49, lng: 73.83 }, "site-001"));
+    const request = http.expectOne(`${base}/sites/site-001`);
+    expect(request.request.method).toBe("PUT");
+    expect(request.request.body).toEqual(jasmine.objectContaining({ lat: 15.49, lng: 73.83 }));
+    request.flush({ id: "site-001", tenantId: "tenant-001", ...site });
+    await pending;
+  });
+
+  it("removes a site with DELETE and shows the API's refusal message", async () => {
+    const done = firstValueFrom(service.removeSite(scope, "site-001"));
+    const request = http.expectOne(`${base}/sites/site-001`);
+    expect(request.request.method).toBe("DELETE");
+    request.flush({ id: "site-001", removed: true });
+    expect(await done).toBeUndefined();
+
+    const refused = firstValueFrom(service.removeSite(scope, "site-002"));
+    http.expectOne(`${base}/sites/site-002`).flush({ error: "This site still has 1 AC unit(s). Remove them first." }, { status: 409, statusText: "Conflict" });
+    await expectAsync(refused).toBeRejectedWithError(/still has 1 AC unit/);
+  });
+});
+
 describe("HttpEnergyDataService dashboard and analytics", () => {
   let service: HttpEnergyDataService;
   let http: HttpTestingController;

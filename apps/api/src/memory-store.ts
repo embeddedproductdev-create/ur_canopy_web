@@ -18,6 +18,8 @@ import type {
   MeterStore,
   NewCommand,
   SiteInfo,
+  SitePatch,
+  SiteStore,
 } from "./ports.js";
 import type {
   AcUnitRecord,
@@ -41,7 +43,7 @@ interface MemoryReading {
   values: Record<string, number | null>;
 }
 
-export class MemoryMeterStore implements MeterStore, CommandWatcher, InsightsStore, AcStore {
+export class MemoryMeterStore implements MeterStore, CommandWatcher, InsightsStore, AcStore, SiteStore {
   readonly acUnits = new Map<string, AcUnitRecord>();
   private readonly sites: SiteInfo[] = [];
   private readonly statuses: Array<MeterStatusInfo & { tenantId: string }> = [];
@@ -90,6 +92,28 @@ export class MemoryMeterStore implements MeterStore, CommandWatcher, InsightsSto
 
   async listSites(claims: Claims): Promise<SiteInfo[]> {
     return this.sites.filter((site) => this.canViewSite(claims, site.tenantId, site.id));
+  }
+
+  async insertSite(site: SiteInfo): Promise<boolean> {
+    if (this.sites.some((entry) => entry.tenantId === site.tenantId && entry.id === site.id)) return false;
+    this.sites.push(site);
+    return true;
+  }
+
+  async updateSite(tenantId: string, siteId: string, patch: SitePatch, _at: Date): Promise<SiteInfo | null> {
+    const index = this.sites.findIndex((entry) => entry.tenantId === tenantId && entry.id === siteId);
+    const current = this.sites[index];
+    if (current === undefined) return null;
+    const updated = { ...current, ...patch };
+    this.sites[index] = updated;
+    return updated;
+  }
+
+  async deleteSite(tenantId: string, siteId: string): Promise<boolean> {
+    const index = this.sites.findIndex((entry) => entry.tenantId === tenantId && entry.id === siteId);
+    if (index < 0) return false;
+    this.sites.splice(index, 1);
+    return true;
   }
 
   seedAcUnit(unit: AcUnitRecord): void {

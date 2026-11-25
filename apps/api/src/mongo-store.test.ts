@@ -156,6 +156,93 @@ describe("MongoMeterStore AC units", () => {
   });
 });
 
+// Records the queries MongoMeterStore sends for sites; the sites collection is the 7th argument.
+function storeWithSitesCollection(overrides: Record<string, unknown> = {}) {
+  const calls = { find: [] as Document[], insert: [] as Document[], update: [] as Array<{ filter: Document; update: Document }>, delete: [] as Document[] };
+  const stored: Document[] = [];
+  const sites = {
+    find: (filter: Document) => {
+      calls.find.push(filter);
+      return { sort: () => ({ toArray: async () => stored }) };
+    },
+    insertOne: async (doc: Document) => {
+      calls.insert.push(doc);
+      return { acknowledged: true };
+    },
+    findOneAndUpdate: async (filter: Document, update: Document) => {
+      calls.update.push({ filter, update });
+      return stored[0] ?? null;
+    },
+    deleteOne: async (filter: Document) => {
+      calls.delete.push(filter);
+      return { deletedCount: stored.length };
+    },
+    ...overrides,
+  } as unknown as Collection<Document>;
+  const none = {} as unknown as Collection<Document>;
+  const Store = MongoMeterStore as unknown as new (...args: unknown[]) => MongoMeterStore;
+  return { store: new Store({} as MongoClient, none, none, none, none, none, sites, none, none, none, none), calls, stored };
+}
+
+const siteDocument = {
+  tenantId: "tenant-001",
+  siteId: "site-001",
+  name: "Sample Office",
+  state: "Maharashtra",
+  city: "Pune",
+  zone: "West",
+  address: "Hinjewadi, Pune",
+  lat: 18.59,
+  lng: 73.73,
+};
+
+describe("MongoMeterStore sites", () => {
+  const claims = { tenantId: "tenant-001", role: "company_admin" as const, siteIds: [] };
+
+  it("lists sites with their address and coordinates, defaulting both for older sites", async () => {
+    const { store, stored } = storeWithSitesCollection();
+    stored.push(siteDocument, { tenantId: "tenant-001", siteId: "site-002", name: "Old", state: "S", city: "C", zone: "Z" });
+    const [first, second] = await store.listSites(claims);
+    expect(first).toMatchObject({ id: "site-001", address: "Hinjewadi, Pune", lat: 18.59, lng: 73.73 });
+    expect(second).toMatchObject({ id: "site-002", address: "", lat: null, lng: null });
+  });
+
+  it("inserts a site and reports false instead of throwing when its id already exists", async () => {
+    const site = { id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "M", city: "P", zone: "W", address: "A", lat: null, lng: null };
+    const first = storeWithSitesCollection();
+    expect(await first.store.insertSite(site)).toBe(true);
+    expect(first.calls.insert[0]).toMatchObject({ tenantId: "tenant-001", siteId: "site-001", name: "Sample Office", address: "A", lat: null, lng: null });
+    const duplicate = storeWithSitesCollection({
+      insertOne: async () => {
+        throw new MongoServerError({ message: "E11000 duplicate key", code: 11000 });
+      },
+    });
+    expect(await duplicate.store.insertSite(site)).toBe(false);
+  });
+
+  it("updates the editable fields, stamps updatedAt and returns null for an unknown site", async () => {
+    const { store, calls, stored } = storeWithSitesCollection();
+    stored.push(siteDocument);
+    const at = new Date("2026-11-23T07:00:00.000Z");
+    const patch = { name: "HQ", state: "M", city: "Pune", zone: "West", address: "New address", lat: null, lng: null };
+    const updated = await store.updateSite("tenant-001", "site-001", patch, at);
+    expect(calls.update[0]?.filter).toEqual({ tenantId: "tenant-001", siteId: "site-001" });
+    expect(calls.update[0]?.update).toEqual({ $set: { ...patch, updatedAt: at } });
+    expect(updated?.id).toBe("site-001");
+    stored.length = 0;
+    expect(await store.updateSite("tenant-001", "site-x", patch, at)).toBeNull();
+  });
+
+  it("deletes a site of the company and says whether anything was removed", async () => {
+    const { store, calls, stored } = storeWithSitesCollection();
+    stored.push(siteDocument);
+    expect(await store.deleteSite("tenant-001", "site-001")).toBe(true);
+    expect(calls.delete[0]).toEqual({ tenantId: "tenant-001", siteId: "site-001" });
+    stored.length = 0;
+    expect(await store.deleteSite("tenant-001", "site-x")).toBe(false);
+  });
+});
+
 describe("MongoMeterStore.applyAcknowledged", () => {
   it("never names a field in both $set and $setOnInsert", async () => {
     const { store, updates } = storeWithRecordedMeters();

@@ -14,6 +14,8 @@ export interface LocationSummaryView {
   name: string;
   city: string;
   state: string;
+  /** Street address the map searches; empty for a site that has none. */
+  address: string;
   meters: { total: number; online: number; offline: number };
   todayKwh: number;
   openAlerts: number;
@@ -224,6 +226,7 @@ export function createInsightsService(deps: InsightsDeps) {
           name: site.name,
           city: site.city,
           state: site.state,
+          address: site.address ?? "",
           meters: { total: siteMeters.length, online, offline: siteMeters.length - online },
           todayKwh: round(todayBySite.get(site.id) ?? 0),
           openAlerts: visibleAlerts.filter((alert) => alert.siteId === site.id).length,

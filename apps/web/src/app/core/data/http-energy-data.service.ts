@@ -6,6 +6,7 @@ import { SUPPRESS_ERROR_TOAST } from "../http-error.interceptor";
 import type {
   AcUnit,
   AcUnitInput,
+  SiteInput,
   AnalyticsData,
   AnalyticsFilters,
   AlertNotificationFeed,
@@ -93,6 +94,31 @@ export class HttpEnergyDataService implements EnergyDataPort {
     return this.http
       .get<ReadonlyArray<Partial<Site> & Pick<Site, "id" | "tenantId" | "name">>>(`${this.baseUrl}/sites`)
       .pipe(map((sites) => sites.map((site) => ({ state: "", city: "", zone: "", ...site }))));
+  }
+
+  saveSite(_scope: DataScope, input: SiteInput, siteId?: string): Observable<Site> {
+    const body = {
+      name: input.name,
+      state: input.state,
+      city: input.city,
+      zone: input.zone,
+      address: input.address,
+      ...(input.lat !== null && input.lng !== null ? { lat: input.lat, lng: input.lng } : {})
+    };
+    const request$ =
+      siteId === undefined
+        ? this.http.post<Site>(`${this.baseUrl}/sites`, body, { context: QUIET_CONTEXT })
+        : this.http.put<Site>(`${this.baseUrl}/sites/${encodeURIComponent(siteId)}`, body, { context: QUIET_CONTEXT });
+    return request$.pipe(catchError(requestFailure));
+  }
+
+  removeSite(_scope: DataScope, siteId: string): Observable<void> {
+    return this.http
+      .delete(`${this.baseUrl}/sites/${encodeURIComponent(siteId)}`, { context: QUIET_CONTEXT })
+      .pipe(
+        map(() => undefined),
+        catchError(requestFailure)
+      );
   }
 
   getDashboard(
