@@ -1,3 +1,4 @@
+import type { AcReportService } from "./ac-report.js";
 import type { AcService } from "./ac-service.js";
 import { DEV_USERS, signDevToken, verifyToken } from "./auth.js";
 import type { InsightsService } from "./insights.js";
@@ -35,11 +36,14 @@ export interface HandlerDeps {
   service: MeterService;
   insights: InsightsService;
   acUnits: AcService;
+  acReports: AcReportService;
   sites: SiteService;
   /** Public liveness check; never needs a token. */
   health: () => Promise<HealthProbe>;
   listAlerts: (claims: Claims, query: AlertListQuery) => Promise<AlertRecord[]>;
   countOpenAlerts: (claims: Claims) => Promise<number>;
+  /** Null when the alert is not in the caller's scope. */
+  updateAlertStatus: (claims: Claims, alertId: string, status: "acknowledged" | "resolved") => Promise<AlertRecord | null>;
   jwtSecret: string;
   devLoginEnabled: boolean;
   corsOrigin: string;
@@ -53,6 +57,8 @@ function alertView(alert: AlertRecord) {
   return {
     ...alert,
     createdAt: alert.createdAt.toISOString(),
+    ...(alert.acknowledgedAt ? { acknowledgedAt: alert.acknowledgedAt.toISOString() } : {}),
+    ...(alert.resolvedAt ? { resolvedAt: alert.resolvedAt.toISOString() } : {}),
   };
 }
 
@@ -60,7 +66,7 @@ export function createHandler(deps: HandlerDeps) {
   const corsHeaders: Record<string, string> = {
     "access-control-allow-origin": deps.corsOrigin,
     "access-control-allow-headers": "authorization, content-type",
-    "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     vary: "Origin",
   };
 
@@ -207,6 +213,17 @@ ${deps.devLoginEnabled ? "<p>For local testing, <code>POST /auth/dev-login</code
       });
       return json(200, alerts.map(alertView));
     }
+    const alertMatch = /^\/alerts\/([^/]+)$/.exec(path);
+    if (method === "PATCH" && alertMatch?.[1]) {
+      if (claims.role === "viewer") throw new ApiError(403, "You may not change alerts.");
+      const status = (parseBody(request.body) as { status?: unknown } | undefined)?.status;
+      if (status !== "acknowledged" && status !== "resolved") {
+        throw new ApiError(400, "Alert status must be acknowledged or resolved.");
+      }
+      const updated = await deps.updateAlertStatus(claims, decodeURIComponent(alertMatch[1]), status);
+      if (updated === null) throw new ApiError(404, "Alert not found.");
+      return json(200, alertView(updated));
+    }
     if (method === "GET" && path === "/notifications") {
       const [count, alerts] = await Promise.all([
         deps.countOpenAlerts(claims),
@@ -214,9 +231,15 @@ ${deps.devLoginEnabled ? "<p>For local testing, <code>POST /auth/dev-login</code
       ]);
       return json(200, { count, items: alerts.map(alertView) });
     }
+    if (method === "GET" && path === "/ac-nodes/available") return json(200, await deps.acUnits.availableNodes(claims));
     if (method === "GET" && path === "/ac-units") return json(200, await deps.acUnits.list(claims));
     if (method === "POST" && path === "/ac-units") {
       return json(201, await deps.acUnits.create(claims, parseBody(request.body)));
+    }
+    const reportMatch = /^\/ac-units\/([^/]+)\/report$/.exec(path);
+    if (method === "GET" && reportMatch?.[1]) {
+      const query = request.query ?? new URLSearchParams();
+      return json(200, await deps.acReports.report(claims, decodeURIComponent(reportMatch[1]), query.get("period") ?? "1d"));
     }
     const acMatch = /^\/ac-units\/([^/]+)$/.exec(path);
     if (acMatch?.[1]) {

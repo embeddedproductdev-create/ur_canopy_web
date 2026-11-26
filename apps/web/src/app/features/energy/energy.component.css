@@ -15,8 +15,12 @@
 .voltage-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .voltage-tile { display: grid; gap: 14px; padding: 18px 20px; border: 1px solid var(--u-line); border-radius: 18px; background: var(--u-card); }
 .voltage-label { justify-self: start; padding: 6px 14px; border-radius: 999px; background: #e5eefa; font-size: 13px; font-weight: 500; }
+.voltage-row { display: flex; align-items: center; gap: 8px; }
+.voltage-plug { font-size: 20px; }
 .voltage-value { font-size: 26px; font-weight: 700; }
-.tint-0 { color: #e8751a; } .tint-1 { color: #5aa820; } .tint-2 { color: #1b7ef0; } .tint-3 { color: #7a54a0; }
+.voltage-unit { margin-left: auto; color: #e53946; font-size: 18px; }
+.voltage-meter { color: var(--u-muted); font-size: 12px; }
+.tint-0, .tint-2 { color: #e8751a; } .tint-1 { color: #5aa820; } .tint-3 { color: #1b9bf0; }
 .voltage-empty { margin: 0; padding: 32px; border: 1px dashed #d5dadd; border-radius: 16px; color: var(--u-muted); text-align: center; }
 .report-state { display: flex; min-height: 280px; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--u-muted); font-size: 14px; }
 .error-state { color: #c56760; }

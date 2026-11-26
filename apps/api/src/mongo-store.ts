@@ -7,6 +7,9 @@ import type {
   AcTemperatureQuery,
   AcUnitPatch,
   CommandWatcher,
+  AcHistoryQuery,
+  AcHistorySample,
+  AcNodeOption,
   EnergyBucket,
   EnergyBucketQuery,
   GatewayRecord,
@@ -18,6 +21,7 @@ import type {
   SiteInfo,
   SitePatch,
   SiteStore,
+  AlertStore,
 } from "./ports.js";
 
 const BUCKET_FORMATS = { hour: "%Y-%m-%dT%H", day: "%Y-%m-%d", month: "%Y-%m" } as const;
@@ -26,6 +30,7 @@ import type {
   AcUnitRecord,
   AlertListQuery,
   AlertRecord,
+  AlertRuleKey,
   AlertSeverity,
   AlertStatus,
   Claims,
@@ -136,6 +141,10 @@ function toAlert(doc: Document, siteName: string | undefined): AlertRecord {
     severity: doc.severity,
     status: doc.status,
     createdAt,
+    ...(typeof doc.ruleKey === "string" ? { ruleKey: doc.ruleKey as AlertRuleKey } : {}),
+    ...(typeof doc.deviceId === "string" ? { deviceId: doc.deviceId } : {}),
+    ...(doc.acknowledgedAt instanceof Date ? { acknowledgedAt: doc.acknowledgedAt } : {}),
+    ...(doc.resolvedAt instanceof Date ? { resolvedAt: doc.resolvedAt } : {}),
   };
 }
 
@@ -156,7 +165,7 @@ function toSite(site: Document): SiteInfo {
 }
 
 /** MongoDB-backed MeterStore. Command resolution is watched through a change stream. */
-export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStore, AcStore, SiteStore {
+export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStore, AcStore, SiteStore, AlertStore {
   private readonly waiters = new Map<string, Waiter[]>();
   private stream: ChangeStream | undefined;
   private closed = false;
@@ -262,6 +271,60 @@ export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStor
           : undefined,
       ),
     );
+  }
+
+  async listTenantIds(): Promise<string[]> {
+    return (await this.sites.distinct("tenantId")).filter((id): id is string => typeof id === "string");
+  }
+
+  async insertAlert(alert: AlertRecord): Promise<void> {
+    await this.alerts.insertOne({
+      alertId: alert.id,
+      tenantId: alert.tenantId,
+      siteId: alert.siteId,
+      siteName: alert.siteName,
+      deviceName: alert.deviceName,
+      deviceType: alert.deviceType,
+      category: alert.category,
+      message: alert.message,
+      severity: alert.severity,
+      status: alert.status,
+      createdAt: alert.createdAt,
+      ...(alert.ruleKey === undefined ? {} : { ruleKey: alert.ruleKey }),
+      ...(alert.deviceId === undefined ? {} : { deviceId: alert.deviceId }),
+    });
+  }
+
+  async setAlertStatus(
+    tenantId: string,
+    siteIds: readonly string[] | null,
+    alertId: string,
+    status: "acknowledged" | "resolved",
+    at: Date,
+  ): Promise<AlertRecord | null> {
+    const byId: Document[] = [{ alertId }];
+    if (ObjectId.isValid(alertId)) byId.push({ _id: new ObjectId(alertId) });
+    const filter: Document = { tenantId, $or: byId, ...(siteIds === null ? {} : { siteId: { $in: [...siteIds] } }) };
+    const document = await this.alerts.findOneAndUpdate(
+      filter,
+      { $set: { status, ...(status === "acknowledged" ? { acknowledgedAt: at } : { resolvedAt: at }) } },
+      { returnDocument: "after" },
+    );
+    if (document === null) return null;
+    const site = await this.sites.findOne({ tenantId, siteId: document.siteId }, { projection: { name: 1 } });
+    return toAlert(document, site ? String(site.name) : undefined);
+  }
+
+  async listUnalertedFailedCommands(tenantId: string): Promise<CommandRecord[]> {
+    const documents = await this.commands
+      .find({ tenantId, status: { $in: ["failed", "timeout"] }, alertId: { $exists: false } })
+      .limit(200)
+      .toArray();
+    return documents.map((document) => toCommand(document));
+  }
+
+  async markCommandAlerted(commandId: string, alertId: string): Promise<void> {
+    await this.commands.updateOne({ _id: new ObjectId(commandId) }, { $set: { alertId } });
   }
 
   async countOpenAlerts(claims: Claims): Promise<number> {
@@ -488,6 +551,41 @@ export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStor
       .toArray();
     const average = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
     return documents.map((doc) => ({ bucket: String(doc._id), set: average(doc.set), room: average(doc.room) }));
+  }
+
+  async acHistory(query: AcHistoryQuery): Promise<AcHistorySample[]> {
+    const documents = await this.acEvents
+      .find({ tenantId: query.tenantId, acId: query.acId, receivedAt: { $gte: query.from, $lt: query.to } })
+      .sort({ receivedAt: 1 })
+      .toArray();
+    return documents.map((doc) => ({
+      receivedAt: doc.receivedAt as Date,
+      state: (doc.currACState ?? {}) as Record<string, unknown>,
+    }));
+  }
+
+  async listAvailableAcNodes(tenantId: string, siteIds: readonly string[] | null): Promise<AcNodeOption[]> {
+    const nodeFilter: Document = {
+      tenantId,
+      NodeType: { $in: [0, 1] },
+      provisioned: true,
+      ...(siteIds === null ? {} : { siteId: { $in: [...siteIds] } }),
+    };
+    const [nodes, units] = await Promise.all([
+      this.nodes.find(nodeFilter).sort({ GwySerNo: 1, NodeSerNo: 1 }).toArray(),
+      this.acUnits.find({ tenantId, enabled: true }).toArray(),
+    ]);
+    const used = new Set(units.map((unit) => `${unit.GwySerNo}|${unit.NodeSerNo}`));
+    return nodes
+      // An RS485 node stays on offer: several devices share it, told apart by slave address.
+      .filter((node) => node.NodeType === 1 || !used.has(`${node.GwySerNo}|${node.NodeSerNo}`))
+      .map((node) => ({
+        GwySerNo: String(node.GwySerNo),
+        NodeSerNo: String(node.NodeSerNo),
+        ElementAddr: typeof node.ElementAddr === "number" ? node.ElementAddr : null,
+        NodeType: node.NodeType === 1 ? (1 as const) : (0 as const),
+        siteId: String(node.siteId),
+      }));
   }
 
   async getMeter(tenantId: string, meterId: string): Promise<MeterRecord | null> {

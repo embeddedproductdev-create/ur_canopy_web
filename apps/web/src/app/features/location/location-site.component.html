@@ -1,0 +1,134 @@
+<section class="site-page">
+  <a class="back-link" [routerLink]="backLink" (click)="goBack($event)" aria-label="Back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></a>
+  @if (loading() && !site()) {
+    <div class="page-state"><span class="loading-spinner"></span> Loading the site…</div>
+  } @else if (error()) {
+    <div class="page-state error-state" role="alert">
+      <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+      <span>{{ error() }}</span>
+      <button type="button" (click)="retry()">Try again</button>
+    </div>
+  } @else if (site(); as current) {
+    <div class="top-row">
+      <article class="card site-card">
+        <header class="site-head">
+          <span class="site-logo" aria-hidden="true"><i class="fa-solid fa-building"></i></span>
+          <div>
+            <h2 class="site-name">{{ current.name }}</h2>
+            <p class="site-city">{{ current.city }}</p>
+          </div>
+        </header>
+        <div class="count-row">
+          <div class="count count-on"><small>AC's ON:</small><strong class="count-value">{{ counts().on }}</strong></div>
+          <div class="count count-off"><small>AC's OFF</small><strong class="count-value">{{ counts().off }}</strong></div>
+          <div class="count count-total"><small>TOTAL AC's</small><strong class="count-value">{{ counts().total }}</strong></div>
+        </div>
+      </article>
+
+      <a class="card energy-card" [routerLink]="['/location', siteId, 'energy']" aria-label="Open Energy Consumption (kwh)">
+        <h3>Energy Consumption (kwh)</h3>
+        <div class="energy-row">
+          <div class="energy-tile tile-today"><i class="fa-solid fa-bolt" aria-hidden="true"></i><span><strong>{{ totals().today }}</strong><small>TODAY</small></span></div>
+          <div class="energy-tile tile-yesterday"><i class="fa-solid fa-bolt" aria-hidden="true"></i><span><strong>{{ totals().yesterday }}</strong><small>YESTERDAY</small></span></div>
+          <div class="energy-tile tile-month"><i class="fa-solid fa-bolt" aria-hidden="true"></i><span><strong>{{ totals().month }}</strong><small>THIS MONTH</small></span></div>
+        </div>
+      </a>
+
+      <article class="card weather-card">
+        <h3>Weather</h3>
+        <i class="fa-solid fa-cloud-sun weather-icon" aria-hidden="true"></i>
+        <p class="weather-none">Not available</p>
+      </article>
+    </div>
+
+    <div class="mid-row">
+      <div class="tile tile-schedule" aria-disabled="true" [attr.title]="outOfScope"><i class="fa-regular fa-calendar-check" aria-hidden="true"></i><span>Schedule</span></div>
+      <a class="tile tile-analytics" routerLink="/analytics"><i class="fa-solid fa-chart-column" aria-hidden="true"></i><span>Analytics</span></a>
+      <a class="tile tile-alerts" routerLink="/alerts">
+        <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>Alerts</span>
+        @if (openAlerts() > 0) { <span class="tile-badge">{{ alertBadge() }}</span> }
+      </a>
+      <div class="tile tile-maintenance" aria-disabled="true" [attr.title]="outOfScope"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i><span>Maintenance Mode</span></div>
+      @if (canOpenSettings()) {
+        <a class="tile tile-settings" routerLink="/settings/ac"><i class="fa-solid fa-gear" aria-hidden="true"></i><span>AC Settings</span></a>
+      } @else {
+        <div class="tile tile-settings" aria-disabled="true" title="Only administrators change AC settings"><i class="fa-solid fa-gear" aria-hidden="true"></i><span>AC Settings</span></div>
+      }
+      <article class="card temps">
+        <div class="avg avg-room"><i class="fa-solid fa-house" aria-hidden="true"></i><span>AVG. ROOM TEMP</span><strong class="avg-value">{{ avgRoom() }}</strong></div>
+        <div class="avg avg-set"><i class="fa-solid fa-temperature-half" aria-hidden="true"></i><span>AVG. SET TEMP.</span><strong class="avg-value">{{ avgSet() }}</strong></div>
+      </article>
+    </div>
+
+    <article class="card details-card">
+      <h2 class="details-title">Deals Details</h2>
+      <div class="toolbar">
+        <div class="toolbar-left">
+          @if (canOpenSettings()) {
+            <a class="tool toolbar-add-ac" routerLink="/settings/ac/new"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add New AC</a>
+          }
+          <button type="button" class="tool toolbar-all" [attr.aria-pressed]="!filtersActive()" (click)="showAll()"><i class="fa-solid fa-wind" aria-hidden="true"></i> All ACs</button>
+          <button type="button" class="tool toolbar-groups" disabled [attr.title]="outOfScope"><i class="fa-solid fa-people-group" aria-hidden="true"></i> Groups</button>
+          <button type="button" class="tool toolbar-select-on" disabled [attr.title]="outOfScope"><i class="fa-solid fa-power-off" aria-hidden="true"></i> Select ON AC's</button>
+          <button type="button" class="tool toolbar-select-all" disabled [attr.title]="outOfScope">Select All</button>
+        </div>
+        <div class="toolbar-filters">
+          <select class="filter-select filter-temperature" aria-label="Set temperature filter" [value]="filters().temperature" (change)="choose('temperature', $any($event.target).value)">
+            <option value="">Temp</option>
+            @for (value of options().temperature; track value) { <option [value]="value">{{ value }}°</option> }
+          </select>
+          <select class="filter-select filter-fan" aria-label="Fan speed filter" [value]="filters().fan" (change)="choose('fan', $any($event.target).value)">
+            <option value="">Fan</option>
+            @for (value of options().fan; track value) { <option [value]="value">Fan {{ value }}</option> }
+          </select>
+          <select class="filter-select filter-mode" aria-label="Mode filter" [value]="filters().mode" (change)="choose('mode', $any($event.target).value)">
+            <option value="">Mode</option>
+            @for (value of options().mode; track value) { <option [value]="value">{{ value }}</option> }
+          </select>
+          <select class="filter-select filter-power" aria-label="Power filter" [value]="filters().power" (change)="choose('power', $any($event.target).value)">
+            <option value="">Power</option>
+            @for (value of options().power; track value) { <option [value]="value">{{ value }}</option> }
+          </select>
+          <select class="filter-select filter-type" aria-label="AC type filter" [value]="filters().type" (change)="choose('type', $any($event.target).value)">
+            <option value="">Type</option>
+            @for (value of options().type; track value) { <option [value]="value">{{ value }}</option> }
+          </select>
+        </div>
+      </div>
+
+      @if (cards().length === 0) {
+        <p class="ac-empty">{{ filtersActive() ? "No AC matches these filters." : "No AC units are registered at this site yet." }}</p>
+      } @else {
+        <div class="ac-grid">
+          @for (card of cards(); track card.id) {
+            <article class="ac-card" [class]="'ac-card ' + card.modeClass">
+              <header class="ac-head"><a class="ac-link ac-name" [routerLink]="['/location', siteId, 'report', card.id]">{{ card.name }}</a></header>
+              @if (card.ready) {
+                <div class="ac-body ready-body">
+                  <div class="ready-temp"><app-seven-segment class="set-temp" [value]="card.set" /><span class="home" aria-hidden="true"><i class="fa-solid fa-house"></i></span></div>
+                  <strong class="ready-text">Ready</strong>
+                  <span class="power-pill pill-off"><span class="knob"></span>OFF</span>
+                </div>
+              } @else {
+                <div class="ac-body">
+                  <div class="big-row">
+                    <span class="temp-block"><app-seven-segment class="set-temp big" [value]="card.set" /><span class="deg">°C</span></span>
+                    <span class="power-pill pill-on">ON<span class="knob"></span></span>
+                  </div>
+                  <div class="small-row">
+                    <span class="room-wrap"><app-seven-segment class="room-temp" [value]="card.room" /><span class="deg small">°C</span><span class="home" aria-hidden="true"><i class="fa-solid fa-house"></i></span></span>
+                    <span class="mode-icons">
+                      @if (card.modeIcon) { <i [class]="'fa-solid ' + card.modeIcon + ' mode-icon'" aria-hidden="true"></i> }
+                      @if (card.modeLetter) { <span class="mode-icon mode-letter">{{ card.modeLetter }}</span> }
+                      @if (card.fan !== null) { <span class="mode-icon fan-icon" [attr.title]="'Fan speed ' + card.fan"><i class="fa-solid fa-fan" aria-hidden="true"></i></span> }
+                    </span>
+                  </div>
+                </div>
+              }
+            </article>
+          }
+        </div>
+      }
+    </article>
+  }
+</section>

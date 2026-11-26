@@ -3,6 +3,7 @@ import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
 import { toDataScope, type DashboardOverview } from "../../core/models";
 import { relativeTimeLabel } from "../../core/relative-time";
+import { RouterLink } from "@angular/router";
 import { MapEmbedComponent } from "../../shared/map/map-embed.component";
 
 /** Meters report every minute; ten silent minutes means the data on screen is not live. */
@@ -27,7 +28,7 @@ function twoDigits(value: number): string {
 @Component({
   selector: "app-dashboard",
   standalone: true,
-  imports: [MapEmbedComponent],
+  imports: [MapEmbedComponent, RouterLink],
   templateUrl: "./dashboard.component.html",
   styleUrl: "./dashboard.component.css",
   changeDetection: ChangeDetectionStrategy.OnPush

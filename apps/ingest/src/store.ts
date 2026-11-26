@@ -69,11 +69,15 @@ export interface DuplicatePacket extends TenantSiteScope, MeterIdentity {
   firstSeenAt: Date;
 }
 
-/** How an AC packet names its unit: the same three fields that identify a meter slot. */
+/**
+ * How an AC packet names its unit. The MQTT AC control PDF identifies an AC by gateway serial (an AC on
+ * the gateway itself) or by gateway and node serial; it has no slave address. A slave address is used
+ * only when a packet carries one (older simulator packets).
+ */
 export interface AcUnitIdentity {
   GwySerNo: string;
   NodeSerNo: string;
-  SlaveAddr: number | string;
+  SlaveAddr?: number | string;
 }
 
 /** An AC unit an administrator registered (collection `ac_units`). */
@@ -81,13 +85,17 @@ export interface AcUnitRecord extends AcUnitIdentity {
   tenantId: string;
   siteId: string;
   acId: string;
+  SlaveAddr: number | string;
 }
 
 export interface AcStateUpdate {
   unit: AcUnitRecord;
   JsonPacketID: number;
-  /** "command_ack": reply to a command (13/113). "manual_remote": changed at the unit or remote (4/104). */
-  source: "command_ack" | "manual_remote";
+  /**
+   * "command_ack": reply to a command (13/113). "manual_remote": changed at the unit or remote (4/104).
+   * "periodic": the status a Suman AC controller pushes every publish period (157).
+   */
+  source: "command_ack" | "manual_remote" | "periodic";
   currACState: Record<string, unknown>;
   receivedAt: Date;
 }

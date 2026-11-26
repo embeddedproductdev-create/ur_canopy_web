@@ -18,6 +18,7 @@ const knownHandlerNames: readonly PacketHandlerName[] = [
   "acCommandAck",
   "acManualRemoteEvent",
   "groupCommandAck",
+  "sumanAcStatus",
 ];
 
 const configuredRoutes: Record<number, PacketHandlerName> = {};

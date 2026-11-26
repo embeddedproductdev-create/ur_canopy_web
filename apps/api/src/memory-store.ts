@@ -12,6 +12,9 @@ import type {
   AcTemperatureQuery,
   AcUnitPatch,
   CommandWatcher,
+  AcHistoryQuery,
+  AcHistorySample,
+  AcNodeOption,
   EnergyBucket,
   EnergyBucketQuery,
   GatewayRecord,
@@ -23,6 +26,7 @@ import type {
   SiteInfo,
   SitePatch,
   SiteStore,
+  AlertStore,
 } from "./ports.js";
 import type {
   AcUnitRecord,
@@ -54,7 +58,7 @@ interface MemoryAcTemperature {
   room: number | null;
 }
 
-export class MemoryMeterStore implements MeterStore, CommandWatcher, InsightsStore, AcStore, SiteStore {
+export class MemoryMeterStore implements MeterStore, CommandWatcher, InsightsStore, AcStore, SiteStore, AlertStore {
   readonly acUnits = new Map<string, AcUnitRecord>();
   private readonly sites: SiteInfo[] = [];
   private readonly statuses: Array<MeterStatusInfo & { tenantId: string }> = [];
@@ -88,6 +92,42 @@ export class MemoryMeterStore implements MeterStore, CommandWatcher, InsightsSto
 
   seedAlert(alert: AlertRecord): void {
     this.alerts.push(alert);
+  }
+
+  async listTenantIds(): Promise<string[]> {
+    return [...new Set(this.sites.map((site) => site.tenantId))];
+  }
+
+  async insertAlert(alert: AlertRecord): Promise<void> {
+    this.alerts.push(alert);
+  }
+
+  async setAlertStatus(
+    tenantId: string,
+    siteIds: readonly string[] | null,
+    alertId: string,
+    status: "acknowledged" | "resolved",
+    at: Date,
+  ): Promise<AlertRecord | null> {
+    const alert = this.alerts.find(
+      (entry) => entry.id === alertId && entry.tenantId === tenantId && (siteIds === null || siteIds.includes(entry.siteId)),
+    );
+    if (alert === undefined) return null;
+    alert.status = status;
+    if (status === "acknowledged") alert.acknowledgedAt = at;
+    else alert.resolvedAt = at;
+    return alert;
+  }
+
+  async listUnalertedFailedCommands(tenantId: string): Promise<CommandRecord[]> {
+    return [...this.commands.values()].filter(
+      (command) => command.tenantId === tenantId && (command.status === "failed" || command.status === "timeout") && command.alertId === undefined,
+    );
+  }
+
+  async markCommandAlerted(commandId: string, alertId: string): Promise<void> {
+    const command = this.commands.get(commandId);
+    if (command !== undefined) command.alertId = alertId;
   }
 
   seedSite(site: SiteInfo): void {
@@ -163,6 +203,42 @@ export class MemoryMeterStore implements MeterStore, CommandWatcher, InsightsSto
     if (index < 0) return false;
     this.sites.splice(index, 1);
     return true;
+  }
+
+  private readonly acNodes: Array<AcNodeOption & { tenantId: string; provisioned: boolean }> = [];
+
+  /** Stands in for a node the ingest service stored from its provisioning packet. */
+  seedAcNode(node: AcNodeOption & { tenantId: string; provisioned: boolean }): void {
+    this.acNodes.push(node);
+  }
+
+  async listAvailableAcNodes(tenantId: string, siteIds: readonly string[] | null): Promise<AcNodeOption[]> {
+    const used = new Set(
+      [...this.acUnits.values()]
+        .filter((unit) => unit.tenantId === tenantId && unit.enabled)
+        .map((unit) => `${unit.GwySerNo}|${unit.NodeSerNo}`),
+    );
+    return this.acNodes
+      .filter((node) => node.tenantId === tenantId && node.provisioned)
+      .filter((node) => siteIds === null || siteIds.includes(node.siteId))
+      .filter((node) => node.NodeType === 1 || !used.has(`${node.GwySerNo}|${node.NodeSerNo}`))
+      .map(({ GwySerNo, NodeSerNo, ElementAddr, NodeType, siteId }) => ({ GwySerNo, NodeSerNo, ElementAddr, NodeType, siteId }))
+      .sort((a, b) => a.GwySerNo.localeCompare(b.GwySerNo) || a.NodeSerNo.localeCompare(b.NodeSerNo));
+  }
+
+  private readonly acEvents: Array<{ tenantId: string; acId: string; receivedAt: Date; state: Record<string, unknown> }> = [];
+
+  /** Stands in for a report ingest stored in the AC history. */
+  seedAcEvent(event: { tenantId: string; acId: string; receivedAt: Date; state: Record<string, unknown> }): void {
+    this.acEvents.push(event);
+  }
+
+  async acHistory(query: AcHistoryQuery): Promise<AcHistorySample[]> {
+    return this.acEvents
+      .filter((event) => event.tenantId === query.tenantId && event.acId === query.acId)
+      .filter((event) => event.receivedAt >= query.from && event.receivedAt < query.to)
+      .sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime())
+      .map(({ receivedAt, state }) => ({ receivedAt, state }));
   }
 
   seedAcUnit(unit: AcUnitRecord): void {

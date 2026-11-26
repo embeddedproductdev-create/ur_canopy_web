@@ -6,6 +6,7 @@ import { AC_TYPES, NO_AC_DETAILS, type AcDetails, type AcLocation, type AcUnitRe
 const MAX_NAME_LENGTH = 60;
 const MAX_LOCATION_LABEL_LENGTH = 120;
 const WRITE_ROLES = new Set(["platform_admin", "company_admin"]);
+const DEFAULT_SLAVE_ADDR = 1;
 
 /** What the API returns for one AC unit. */
 export interface AcUnitView {
@@ -36,6 +37,7 @@ interface AcRegistration {
   siteId: string;
   GwySerNo: string;
   NodeSerNo: string;
+  /** Real AC packets carry no slave address, so it is optional and stored as 1 when left out. */
   SlaveAddr: number;
   location: AcLocation;
   details: AcDetails | undefined;
@@ -153,7 +155,7 @@ function parseRegistration(body: unknown, today: Date): AcRegistration {
   if (!nonEmptyString(body.siteId)) errors.push("siteId is required.");
   if (!nonEmptyString(body.GwySerNo)) errors.push("GwySerNo is required.");
   if (!nonEmptyString(body.NodeSerNo)) errors.push("NodeSerNo is required.");
-  const slave = body.SlaveAddr;
+  const slave = body.SlaveAddr === undefined || body.SlaveAddr === null ? DEFAULT_SLAVE_ADDR : body.SlaveAddr;
   if (typeof slave !== "number" || !Number.isInteger(slave) || slave < 1 || slave > 247) {
     errors.push("SlaveAddr must be an integer from 1 to 247.");
   }
@@ -241,6 +243,13 @@ export function createAcService(deps: AcServiceDeps) {
     return toView(unit, await siteNames(claims));
   }
 
+  /** The Serial No dropdown: provisioned AC nodes no enabled AC uses yet. */
+  async function availableNodes(claims: Claims) {
+    requireWriter(claims);
+    const [nodes, names] = await Promise.all([store.listAvailableAcNodes(claims.tenantId, siteScope(claims)), siteNames(claims)]);
+    return nodes.map((node) => ({ ...node, siteName: names.get(node.siteId) ?? node.siteId }));
+  }
+
   async function create(claims: Claims, body: unknown): Promise<AcUnitView> {
     requireWriter(claims);
     const input = parseRegistration(body, now());
@@ -307,7 +316,7 @@ export function createAcService(deps: AcServiceDeps) {
     await store.updateAcUnit(claims.tenantId, acId, { enabled: false }, now());
   }
 
-  return { list, get, create, update, remove };
+  return { list, get, create, update, remove, availableNodes };
 }
 
 export type AcService = ReturnType<typeof createAcService>;

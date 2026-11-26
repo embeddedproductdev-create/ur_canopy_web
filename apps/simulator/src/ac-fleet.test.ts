@@ -93,10 +93,10 @@ describe("streaming AC state", () => {
   const startAt = Date.parse("2026-11-23T09:00:00.000Z");
   const endAt = startAt + 10 * 60_000;
 
-  it("publishes a heartbeat per unit every five minutes, on that unit's gateway topic", () => {
-    expect(config.simulation.acHeartbeatSeconds).toBe(300);
+  it("publishes a status per unit every publish period (60 s by default), on that unit's gateway topic", () => {
+    expect(config.simulation.intervalSeconds).toBe(60);
     const events = createAcEvents(units, startAt, endAt, false);
-    const intervalMs = config.simulation.acHeartbeatSeconds * 1000;
+    const intervalMs = config.simulation.intervalSeconds * 1000;
     const perUnit = Math.ceil((endAt - startAt) / intervalMs);
     expect(events.length).toBeGreaterThanOrEqual(units.length * perUnit);
     for (const unit of units) {
@@ -121,7 +121,10 @@ describe("streaming AC state", () => {
     const events = createAcEvents([unit], flipAt - 30 * minute, flipAt + 30 * minute, false);
     const atFlip = events.filter((event) => event.deliverAt === flipAt);
     expect(atFlip).toHaveLength(1);
-    expect(JSON.parse(atFlip[0]!.payloadText).currACState.Power).toBe(acStateAt(unit, new Date(flipAt)).Power);
+    const power = acStateAt(unit, new Date(flipAt)).Power;
+    const packet = JSON.parse(atFlip[0]!.payloadText);
+    expect(packet.FanStatus).toBe(power);
+    expect(packet.CompressorStatus).toBe(power);
   });
 
   it("staggers the units so they do not all publish in the same instant", () => {
@@ -135,12 +138,38 @@ describe("streaming AC state", () => {
     const result = validatePacket(parsed);
     expect(result.valid).toBe(true);
     expect(parsed).toMatchObject({
-      JsonPacketID: 4,
+      JsonPacketID: 157,
+      NodeType: 1,
       GwySerNo: expect.any(String),
       NodeSerNo: expect.any(String),
+      ElementAddr: expect.any(Number),
       SlaveAddr: expect.any(Number),
-      currACState: expect.objectContaining({ Power: expect.any(Number) }),
+      Label: expect.any(String),
+      IsEventDriven: expect.any(Boolean),
+      CtrlSetTemp: expect.any(Number),
+      ReturnAirTemp: expect.any(Number),
+      CompressorStatus: expect.any(Number),
+      FanStatus: expect.any(Number),
+      Comp1RunHours: expect.any(Number),
+      ErrorCode: 0,
     });
+    expect(parsed.currACState).toBeUndefined();
+  });
+
+  it("reports temperatures the way a Suman controller does: tenths of a degree Celsius", () => {
+    const unit = units[0]!;
+    const [event] = createAcEvents([unit], startAt, startAt + 60_000, false);
+    const packet = JSON.parse(event!.payloadText);
+    const state = acStateAt(unit, new Date(event!.deliverAt));
+    expect(packet.CtrlSetTemp).toBe(Math.round(state.Temperature * 10));
+    expect(packet.ReturnAirTemp).toBe(Math.round(state["AmbientTemperature(Analog)"] * 10));
+  });
+
+  it("keeps the label within the 19 characters the device allows", () => {
+    for (const unit of units) {
+      const [event] = createAcEvents([unit], startAt, startAt + 60_000, false);
+      expect(JSON.parse(event!.payloadText).Label.length).toBeLessThanOrEqual(19);
+    }
   });
 
   it("adds the simulated timestamp only when the simulated clock is on", () => {

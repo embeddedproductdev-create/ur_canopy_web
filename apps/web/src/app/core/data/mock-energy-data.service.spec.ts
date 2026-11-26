@@ -100,6 +100,39 @@ describe("MockEnergyDataService AC units", () => {
     expect(units.every((unit) => unit.state !== null)).toBeTrue();
   });
 
+  it("offers unassigned AC nodes to administrators and stops offering one once it is registered", async () => {
+    const service = new MockEnergyDataService();
+    const before = await firstValueFrom(service.getAvailableAcNodes(company));
+    expect(before.length).toBeGreaterThan(0);
+    const node = before[0]!;
+    await firstValueFrom(
+      service.saveAcUnit(company, { ...input, siteId: node.siteId, gatewaySerial: node.gatewaySerial, nodeSerial: node.nodeSerial })
+    );
+    const after = await firstValueFrom(service.getAvailableAcNodes(company));
+    expect(after.map((entry) => entry.nodeSerial)).not.toContain(node.nodeSerial);
+  });
+
+  it("does not list AC nodes for a viewer", async () => {
+    await expectAsync(firstValueFrom(new MockEnergyDataService().getAvailableAcNodes(viewer))).toBeRejectedWithError(/cannot/);
+  });
+
+  it("builds an AC report: the unit, a trend with one point per bucket, running hours and the AC's alerts", async () => {
+    const service = new MockEnergyDataService();
+    const [first] = await firstValueFrom(service.getAcUnits(company));
+    const report = await firstValueFrom(service.getAcReport(company, first!.id, "1w"));
+    expect(report.period).toBe("1w");
+    expect(report.unit).toEqual(jasmine.objectContaining({ id: first!.id, name: first!.name }));
+    expect(report.temperature.labels).toHaveSize(7);
+    expect(report.temperature.set).toHaveSize(7);
+    expect(report.runningHours.hours).toHaveSize(7);
+    expect(report.alertCount.total).toBe(report.alerts.length);
+  });
+
+  it("does not build a report for an AC the user cannot see", async () => {
+    const service = new MockEnergyDataService();
+    await expectAsync(firstValueFrom(service.getAcReport(company, "ac-missing", "1d"))).toBeRejectedWithError(/not found/);
+  });
+
   it("limits a viewer to the units of their own site", async () => {
     const units = await firstValueFrom(new MockEnergyDataService().getAcUnits(viewer));
     expect(units.map((unit) => unit.siteId)).toEqual(["site-pune", "site-pune"]);
@@ -200,6 +233,36 @@ describe("MockEnergyDataService site energy", () => {
 
   it("refuses a site outside the user's scope", async () => {
     await expectAsync(firstValueFrom(new MockEnergyDataService().getSiteEnergy(viewer, "site-mumbai", "1d"))).toBeRejectedWithError(/not found/i);
+  });
+});
+
+describe("MockEnergyDataService site energy totals and long periods", () => {
+  it("gives today, yesterday and month totals", async () => {
+    const result = await firstValueFrom(new MockEnergyDataService().getSiteEnergy(platform, "site-pune", "1d"));
+    expect(result.totals.todayKwh).toBeGreaterThan(0);
+    expect(result.totals.monthKwh).toBeGreaterThan(result.totals.todayKwh);
+  });
+
+  it("offers 2 and 3 year periods in months", async () => {
+    const service = new MockEnergyDataService();
+    expect((await firstValueFrom(service.getSiteEnergy(platform, "site-pune", "2y"))).labels).toHaveSize(24);
+    expect((await firstValueFrom(service.getSiteEnergy(platform, "site-pune", "3y"))).kwh).toHaveSize(36);
+  });
+});
+
+describe("MockEnergyDataService alert status", () => {
+  it("acknowledges an alert, which then leaves the open count", async () => {
+    const service = new MockEnergyDataService();
+    const before = await firstValueFrom(service.getNotifications(platform));
+    const target = before.items[0];
+    const updated = await firstValueFrom(service.updateAlertStatus(platform, target?.id ?? "", "acknowledged"));
+    expect(updated.status).toBe("acknowledged");
+    expect(updated.acknowledgedAt).toBeDefined();
+    expect((await firstValueFrom(service.getNotifications(platform))).count).toBe(before.count - 1);
+  });
+
+  it("refuses an alert outside the user's scope", async () => {
+    await expectAsync(firstValueFrom(new MockEnergyDataService().updateAlertStatus(viewer, "ALT-1048-none", "resolved"))).toBeRejectedWithError(/not found/i);
   });
 });
 

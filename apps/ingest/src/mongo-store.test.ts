@@ -35,7 +35,7 @@ const heartbeat = (Provisioned: 0 | 1) => ({
 });
 
 // Records what MongoIngestStore writes for AC units, per collection.
-function storeWithRecordedAc(existingUnit: Document | null = null) {
+function storeWithRecordedAc(existingUnit: Document | null = null, matching: Document[] = existingUnit ? [existingUnit] : []) {
   const inserted: Document[] = [];
   const updates: Array<{ filter: Document; update: Document }> = [];
   const finds: Document[] = [];
@@ -49,6 +49,10 @@ function storeWithRecordedAc(existingUnit: Document | null = null) {
     findOne: async (filter: Document) => {
       finds.push(filter);
       return existingUnit;
+    },
+    find: (filter: Document) => {
+      finds.push(filter);
+      return { limit: () => ({ toArray: async () => matching }) };
     },
     updateOne: async (filter: Document, update: Document) => {
       updates.push({ filter, update });
@@ -78,6 +82,19 @@ describe("MongoIngestStore AC units", () => {
     const unit = await store.findAcUnit({ GwySerNo: "GWY00013", NodeSerNo: "NODE00001", SlaveAddr: 3 });
     expect(finds[0]).toEqual({ GwySerNo: "GWY00013", NodeSerNo: "NODE00001", SlaveAddr: 3, enabled: true });
     expect(unit).toEqual(acUnit);
+  });
+
+  it("matches on gateway and node alone when the packet has no slave address", async () => {
+    const { store, finds } = storeWithRecordedAc({ ...acUnit, enabled: true });
+    const unit = await store.findAcUnit({ GwySerNo: "GWY00013", NodeSerNo: "NODE00001" });
+    expect(finds[0]).toEqual({ GwySerNo: "GWY00013", NodeSerNo: "NODE00001", enabled: true });
+    expect(unit).toEqual(acUnit);
+  });
+
+  it("does not guess when two units share a gateway and node and the packet has no slave address", async () => {
+    const other = { ...acUnit, acId: "ac-GWY00013-NODE00001-4", SlaveAddr: 4, enabled: true };
+    const { store } = storeWithRecordedAc(null, [{ ...acUnit, enabled: true }, other]);
+    expect(await store.findAcUnit({ GwySerNo: "GWY00013", NodeSerNo: "NODE00001" })).toBeNull();
   });
 
   it("returns null when no enabled unit matches", async () => {

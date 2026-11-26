@@ -1,5 +1,5 @@
 import { TestBed } from "@angular/core/testing";
-import { provideRouter } from "@angular/router";
+import { provideRouter, Router } from "@angular/router";
 import { of, throwError } from "rxjs";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
@@ -83,9 +83,22 @@ describe("LocationComponent", () => {
       text(row, ".cell-seen")
     ]);
     expect(rows).toEqual([
-      ["Sample Office", "Pune", "Maharashtra", "West", "1/2 online", "14.5 kWh", "5 min ago"],
-      ["Sample Mall", "Mumbai", "Maharashtra", "West", "0/1 online", "3 kWh", "No packets yet"]
+      ["Sample Mall", "Mumbai", "Maharashtra", "West", "0/1 online", "3 kWh", "No packets yet"],
+      ["Sample Office", "Pune", "Maharashtra", "West", "1/2 online", "14.5 kWh", "5 min ago"]
     ]);
+  });
+
+  it("opens the site page when a card is clicked", () => {
+    const fixture = render(working);
+    const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
+    fixture.nativeElement.querySelector(".location-row").click();
+    expect(navigate).toHaveBeenCalledWith(["/location", "site-002"]);
+  });
+
+  it("groups the sites by state and city (the proposal's hierarchy), and has no embedded map", () => {
+    const root: HTMLElement = render(working).nativeElement;
+    expect(Array.from(root.querySelectorAll(".state-heading, .city-heading")).map((heading) => heading.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Maharashtra", "Mumbai", "Pune"]);
+    expect(root.querySelector("app-map-embed, iframe, .location-map")).toBeNull();
   });
 
   it("says so when the user has no sites", () => {
@@ -105,27 +118,6 @@ describe("LocationComponent", () => {
     const root: HTMLElement = fixture.nativeElement;
     expect(root.querySelector("[role='alert']")?.textContent).toContain("could not be loaded");
     expect(root.querySelector(".error-state button")?.textContent).toContain("Try again");
-  });
-
-  it("searches the map by the site's street address when it has one", () => {
-    const withAddress = {
-      ...OVERVIEW,
-      locations: OVERVIEW.locations.map((location, index) => (index === 0 ? { ...location, address: "Hinjewadi Phase 1, Pune" } : location))
-    };
-    const fixture = render({ getDashboardOverview: () => of(withAddress), getSites: () => of(SITES) });
-    const src = decodeURIComponent(fixture.nativeElement.querySelector(".location-map iframe")?.getAttribute("src") ?? "");
-    expect(src).toContain("q=Hinjewadi Phase 1, Pune&");
-  });
-
-  it("shows a Google map of the first site and moves it when another row is clicked", () => {
-    const fixture = render({ getDashboardOverview: () => of(OVERVIEW), getSites: () => of(SITES) });
-    const root: HTMLElement = fixture.nativeElement;
-    const frameSrc = () => decodeURIComponent(root.querySelector(".location-map iframe")?.getAttribute("src") ?? "");
-    expect(frameSrc()).toContain("Sample Office, Pune, Maharashtra");
-    root.querySelectorAll<HTMLElement>(".location-row")[1]?.click();
-    fixture.detectChanges();
-    expect(frameSrc()).toContain("Sample Mall, Mumbai, Maharashtra");
-    expect(root.querySelector(".location-row.selected .cell-site")?.textContent).toContain("Sample Mall");
   });
 });
 
@@ -179,11 +171,32 @@ describe("LocationComponent site management", () => {
     TestBed.resetTestingModule();
   });
 
+  it("opens a site's Location page (the Figma Location screen) from its name or its card", () => {
+    const root = render().root;
+    expect(Array.from(root.querySelectorAll<HTMLAnchorElement>("a.site-link")).map((link) => [link.textContent?.trim(), link.getAttribute("href")])).toEqual([
+      ["Sample Mall", "/location/site-002"],
+      ["Sample Office", "/location/site-001"]
+    ]);
+  });
+
+  it("filters the list by site, city, state or zone as the search box is typed in", () => {
+    const { fixture, root } = render();
+    const box = root.querySelector<HTMLInputElement>(".location-search")!;
+    box.value = "mum";
+    box.dispatchEvent(new Event("input"));
+    fixture.detectChanges();
+    expect(Array.from(root.querySelectorAll(".location-row .cell-site")).map((cell) => cell.textContent?.trim())).toEqual(["Sample Mall"]);
+    box.value = "nothing like this";
+    box.dispatchEvent(new Event("input"));
+    fixture.detectChanges();
+    expect(root.querySelector(".location-empty")?.textContent).toContain("No sites match");
+  });
+
   it("links every site to its energy page, for managers as well", () => {
     const admin = render().root;
     expect(Array.from(admin.querySelectorAll<HTMLAnchorElement>("a.site-energy")).map((link) => link.getAttribute("href"))).toEqual([
-      "/location/site-001/energy",
-      "/location/site-002/energy"
+      "/location/site-002/energy",
+      "/location/site-001/energy"
     ]);
     TestBed.resetTestingModule();
     expect(render("site_manager").root.querySelectorAll("a.site-energy")).toHaveSize(2);
@@ -225,15 +238,14 @@ describe("LocationComponent site management", () => {
     expect(root.querySelector(".location-message.success")?.textContent).toContain("Goa Depot");
   });
 
-  it("edits a site from its row without moving the map selection", () => {
+  it("edits a site from its row", () => {
     const { fixture, root } = render();
-    root.querySelectorAll<HTMLElement>(".site-edit")[1]!.click();
+    root.querySelectorAll<HTMLElement>(".site-edit")[0]!.click();
     fixture.detectChanges();
     expect(root.querySelector("[role='dialog'] h2")?.textContent).toContain("Edit site");
     expect(root.querySelector<HTMLInputElement>("[formControlName='name']")?.value).toBe("Sample Mall");
     type(root, "address", "Phoenix Marketcity, Kurla West, Mumbai");
     fixture.detectChanges();
-    expect(root.querySelector(".location-row.selected .cell-site")?.textContent).toContain("Sample Office");
     root.querySelector<HTMLElement>("button[type='submit']")!.click();
     fixture.detectChanges();
     expect(saved).toEqual([{ name: "Sample Mall", id: "site-002" }]);
@@ -244,7 +256,7 @@ describe("LocationComponent site management", () => {
     const { fixture, root } = render();
     root.querySelector<HTMLElement>(".site-remove")!.click();
     fixture.detectChanges();
-    expect(root.querySelector("[role='alertdialog']")?.textContent).toContain("Remove Sample Office?");
+    expect(root.querySelector("[role='alertdialog']")?.textContent).toContain("Remove Sample Mall?");
     root.querySelector<HTMLElement>(".confirm-no")!.click();
     fixture.detectChanges();
     expect(removed).toEqual([]);
@@ -257,9 +269,9 @@ describe("LocationComponent site management", () => {
     fixture.detectChanges();
     root.querySelector<HTMLElement>(".confirm-yes")!.click();
     fixture.detectChanges();
-    expect(removed).toEqual(["site-001"]);
+    expect(removed).toEqual(["site-002"]);
     expect(overviewLoads).toBe(2);
-    expect(root.querySelector(".location-message.success")?.textContent).toContain("Sample Office removed");
+    expect(root.querySelector(".location-message.success")?.textContent).toContain("Sample Mall removed");
   });
 
   it("shows the API's reason when the site is still in use", () => {

@@ -150,13 +150,58 @@ export interface AcUnit {
   readonly state: AcState | null;
 }
 
-/** What an administrator enters. Only name and location can change after registration. */
+/** A provisioned AC node no AC unit uses yet: one entry of the Serial No dropdown. */
+export interface AcNodeOption {
+  readonly gatewaySerial: string;
+  readonly nodeSerial: string;
+  readonly elementAddress: number | null;
+  /** 0 = IR AC node (no slave address), 1 = RS485 node (a Suman controller is told apart by slave address). */
+  readonly nodeType: 0 | 1;
+  readonly siteId: string;
+  readonly siteName: string;
+}
+
+/** One AC's report page: trend, running hours and alerts for a period (proposal M4 item 3). */
+export interface AcReport {
+  readonly period: TrendPeriod;
+  readonly unit: {
+    readonly id: string;
+    readonly name: string;
+    readonly siteName: string;
+    readonly installedAt: string;
+    readonly make: string | null;
+    readonly type: string | null;
+    readonly deviceType: string | null;
+    readonly tonnage: number | null;
+  };
+  /** Average per bucket; null where the AC did not report. */
+  readonly temperature: {
+    readonly labels: readonly string[];
+    readonly set: readonly (number | null)[];
+    readonly room: readonly (number | null)[];
+  };
+  readonly runningHours: { readonly labels: readonly string[]; readonly hours: readonly number[] };
+  readonly alerts: readonly AcReportAlert[];
+  readonly alertCount: { readonly open: number; readonly total: number };
+}
+
+export interface AcReportAlert {
+  readonly date: string;
+  readonly ac: string;
+  readonly error: string;
+  readonly type: string;
+  readonly location: string;
+  readonly fixed: boolean;
+}
+
+/** What an administrator enters. Only name, location and details can change after registration. */
 export interface AcUnitInput {
   readonly name: string;
   readonly siteId: string;
   readonly gatewaySerial: string;
   readonly nodeSerial: string;
-  readonly slaveAddress: number;
+  /** Real AC packets have no slave address; left out, the API stores 1. */
+  readonly slaveAddress?: number;
   readonly location: AcLocation;
   readonly details: AcDetails;
 }
@@ -182,6 +227,9 @@ export interface SystemHealth {
 }
 
 export type TrendPeriod = "1d" | "1w" | "1m" | "3m" | "6m" | "1y";
+
+/** The periods of one site's Energy Consumption page: the trend periods plus two and three years. */
+export type SiteEnergyPeriod = TrendPeriod | "2y" | "3y";
 
 export interface AnalyticsFilters {
   readonly startDate: string;
@@ -219,9 +267,11 @@ export interface ComparisonResult extends ComparisonSeries {
 /** One site's energy page: trend for a period and the latest electrical values of its meters. */
 export interface SiteEnergy {
   readonly site: { readonly id: string; readonly name: string };
-  readonly period: TrendPeriod;
+  readonly period: SiteEnergyPeriod;
   readonly labels: readonly string[];
   readonly kwh: readonly number[];
+  /** Energy of the site's active meters today, yesterday and so far this month. */
+  readonly totals: { readonly todayKwh: number; readonly yesterdayKwh: number; readonly monthKwh: number };
   readonly powerFactor: number | null;
   readonly frequencyHz: number | null;
   readonly voltages: readonly { readonly meterId: string; readonly label: string; readonly voltage: number | null }[];
@@ -266,6 +316,10 @@ export interface AnalyticsData {
     readonly deltaKwh: number;
     readonly today: readonly number[];
     readonly yesterday: readonly number[];
+    /** The same weekday one week ago, hour by hour; absent in older API answers. */
+    readonly lastWeek?: readonly number[];
+    /** Today's total minus that day's total. */
+    readonly deltaLastWeekKwh?: number;
   };
   readonly energySaved: {
     readonly inr: readonly number[];
@@ -309,6 +363,10 @@ export interface EnergyAlert {
   readonly severity: AlertSeverity;
   readonly status: AlertStatus;
   readonly createdAt: string;
+  /** The rule that raised the alert (alert engine). */
+  readonly ruleKey?: string;
+  readonly acknowledgedAt?: string;
+  readonly resolvedAt?: string;
 }
 
 export interface AlertNotificationFeed {

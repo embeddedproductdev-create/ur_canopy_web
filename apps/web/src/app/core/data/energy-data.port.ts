@@ -1,5 +1,7 @@
 import type { Observable } from "rxjs";
 import type {
+  AcNodeOption,
+  AcReport,
   AcUnit,
   AcUnitInput,
   AlertStatus,
@@ -18,6 +20,7 @@ import type {
   MeterInput,
   Site,
   SiteEnergy,
+  SiteEnergyPeriod,
   SiteInput,
   SystemHealth,
   TrendPeriod
@@ -43,9 +46,11 @@ export interface EnergyDataPort {
   /** Energy of two stores over a period. Errors carry the API's message. */
   getComparison(scope: DataScope, siteA: string, siteB: string, period: TrendPeriod): Observable<ComparisonResult>;
   /** One site's energy trend and electrical values. Errors carry the API's message. */
-  getSiteEnergy(scope: DataScope, siteId: string, period: TrendPeriod): Observable<SiteEnergy>;
+  getSiteEnergy(scope: DataScope, siteId: string, period: SiteEnergyPeriod): Observable<SiteEnergy>;
   getAlerts(scope: DataScope, query: AlertQuery): Observable<readonly EnergyAlert[]>;
   getNotifications(scope: DataScope): Observable<AlertNotificationFeed>;
+  /** Acknowledges or resolves one alert. Errors carry the API's message. */
+  updateAlertStatus(scope: DataScope, alertId: string, status: "acknowledged" | "resolved"): Observable<EnergyAlert>;
   getMeters(scope: DataScope): Observable<readonly Meter[]>;
   getMeterCommands(scope: DataScope, meterId: string): Observable<readonly MeterCommandRecord[]>;
   saveMeter(
@@ -56,6 +61,10 @@ export interface EnergyDataPort {
   ): Observable<MeterCommandResult>;
   removeMeter(scope: DataScope, meterId: string): Observable<MeterCommandResult>;
   getAcUnits(scope: DataScope): Observable<readonly AcUnit[]>;
+  /** Provisioned AC nodes no AC unit uses yet (administrators only). */
+  getAvailableAcNodes(scope: DataScope): Observable<readonly AcNodeOption[]>;
+  /** One AC's report for a period. Errors carry the API's message. */
+  getAcReport(scope: DataScope, acId: string, period: TrendPeriod): Observable<AcReport>;
   /** Registers a unit (no id) or renames/moves one (with its id). Errors carry the API's message. */
   saveAcUnit(scope: DataScope, input: AcUnitInput, acId?: string): Observable<AcUnit>;
   removeAcUnit(scope: DataScope, acId: string): Observable<void>;

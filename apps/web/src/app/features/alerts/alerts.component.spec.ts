@@ -26,6 +26,75 @@ function buildAlert(index: number, overrides: Partial<EnergyAlert> = {}): Energy
   };
 }
 
+describe("AlertsComponent status changes", () => {
+  const toastr = jasmine.createSpyObj<ToastrService>("ToastrService", ["info", "success", "error"]);
+  let updates: Array<{ id: string; status: string }>;
+
+  function render(alerts: readonly EnergyAlert[]) {
+    updates = [];
+    const port = {
+      getAlerts: () => of(alerts),
+      updateAlertStatus: (_scope: unknown, id: string, status: "acknowledged" | "resolved") => {
+        updates.push({ id, status });
+        return of({ ...alerts.find((alert) => alert.id === id)!, status });
+      }
+    } as unknown as EnergyDataPort;
+    TestBed.configureTestingModule({
+      imports: [AlertsComponent],
+      providers: [
+        provideAnimations(),
+        { provide: ActivatedRoute, useValue: { queryParamMap: of(convertToParamMap({})) } },
+        { provide: ENERGY_DATA, useValue: port },
+        { provide: ToastrService, useValue: toastr }
+      ]
+    });
+    TestBed.inject(AuthService).loginAs("company_admin");
+    const fixture = TestBed.createComponent(AlertsComponent);
+    fixture.detectChanges();
+    return { fixture, root: fixture.nativeElement as HTMLElement };
+  }
+
+  afterEach(() => {
+    sessionStorage.clear();
+    TestBed.resetTestingModule();
+  });
+
+  it("opens the alert's details when its row is clicked", () => {
+    const { fixture, root } = render([buildAlert(1)]);
+    expect(root.querySelector(".alert-detail")).toBeNull();
+    root.querySelector<HTMLElement>("tbody tr")!.click();
+    fixture.detectChanges();
+    const detail = root.querySelector(".alert-detail")!;
+    expect(detail.textContent).toContain("Panasonic 1");
+    expect(detail.textContent).toContain("air quality level");
+    expect(detail.textContent).toContain("Open");
+  });
+
+  it("acknowledges an open alert, closes the details and updates the row", () => {
+    const { fixture, root } = render([buildAlert(1)]);
+    root.querySelector<HTMLElement>("tbody tr")!.click();
+    fixture.detectChanges();
+    root.querySelector<HTMLElement>(".alert-acknowledge")!.click();
+    fixture.detectChanges();
+    expect(updates).toEqual([{ id: "ALT-1", status: "acknowledged" }]);
+    expect(root.querySelector(".alert-detail")).toBeNull();
+    expect(root.querySelector(".state-chip")?.textContent?.trim()).toBe("Off");
+  });
+
+  it("resolves an alert, and offers no buttons once it is resolved", () => {
+    const { fixture, root } = render([buildAlert(1), buildAlert(2, { status: "resolved" })]);
+    root.querySelector<HTMLElement>("tbody tr")!.click();
+    fixture.detectChanges();
+    root.querySelector<HTMLElement>(".alert-resolve")!.click();
+    fixture.detectChanges();
+    expect(updates).toEqual([{ id: "ALT-1", status: "resolved" }]);
+    root.querySelectorAll<HTMLElement>("tbody tr")[1]!.click();
+    fixture.detectChanges();
+    expect(root.querySelector(".alert-acknowledge")).toBeNull();
+    expect(root.querySelector(".alert-resolve")).toBeNull();
+  });
+});
+
 describe("AlertsComponent", () => {
   const toastr = jasmine.createSpyObj<ToastrService>("ToastrService", ["info", "success", "error"]);
 

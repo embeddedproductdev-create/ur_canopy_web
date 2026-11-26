@@ -32,6 +32,8 @@ export interface SimulatorAcUnit {
   name: string;
   GwySerNo: string;
   NodeSerNo: string;
+  /** BLE Mesh address of the RS485 node the controller sits on. */
+  ElementAddr: number;
   SlaveAddr: number;
   setTemperature: number;
   location: { label: string; lat: number; lng: number };
@@ -62,6 +64,7 @@ function createAcUnits(): SimulatorAcUnit[] {
       name: entry.name,
       GwySerNo: entry.GwySerNo,
       NodeSerNo: entry.NodeSerNo,
+      ElementAddr: entry.ElementAddr,
       SlaveAddr: entry.SlaveAddr,
       setTemperature: entry.setTemperature,
       location: { ...entry.location },

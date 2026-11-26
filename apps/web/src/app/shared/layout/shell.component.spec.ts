@@ -1,10 +1,11 @@
 import { Component } from "@angular/core";
-import { fakeAsync, flushMicrotasks, TestBed, tick } from "@angular/core/testing";
+import { discardPeriodicTasks, fakeAsync, flushMicrotasks, TestBed, tick } from "@angular/core/testing";
 import { provideAnimations } from "@angular/platform-browser/animations";
 import { provideRouter, Router } from "@angular/router";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
 import { MockEnergyDataService } from "../../core/data/mock-energy-data.service";
+import { PageDetailService } from "./page-detail.service";
 import { ShellComponent } from "./shell.component";
 
 type DemoRole = "platform_admin" | "company_admin" | "site_manager" | "viewer";
@@ -38,10 +39,10 @@ describe("ShellComponent role navigation", () => {
     expect(navigationFor("viewer")).toEqual(["Dashboard", "Analytics", "Alerts"]);
   });
 
-  it("gives site managers location and settings, but not users or testing", () => {
+  it("gives site managers the location page, but not settings, users or testing (settings is the AC list, for administrators)", () => {
     const navigation = navigationFor("site_manager");
     expect(navigation).toContain("Location");
-    expect(navigation).toContain("Settings");
+    expect(navigation).not.toContain("Settings");
     expect(navigation).not.toContain("Users");
     expect(navigation).not.toContain("Testing");
   });
@@ -84,7 +85,7 @@ describe("ShellComponent blocked screens and header", () => {
     TestBed.resetTestingModule();
   });
 
-  it("enables every menu item for the platform administrator, with Settings sub-links", () => {
+  it("enables every menu item for the platform administrator, with no sub-links (Meters is gone)", () => {
     TestBed.inject(AuthService).loginAs("platform_admin");
     const fixture = TestBed.createComponent(ShellComponent);
     fixture.detectChanges();
@@ -97,11 +98,29 @@ describe("ShellComponent blocked screens and header", () => {
       "/analytics",
       "/alerts",
       "/users",
-      "/settings/meters",
-      "/settings/meters",
       "/settings/ac",
       "/testing"
     ]);
+  });
+
+  it("opens the AC list from Settings, the Settings screen of the design", () => {
+    TestBed.inject(AuthService).loginAs("company_admin");
+    const fixture = TestBed.createComponent(ShellComponent);
+    fixture.detectChanges();
+    const settings = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>("nav a.nav-link")).find((link) => link.textContent?.trim() === "Settings");
+    expect(settings?.getAttribute("href")).toBe("/settings/ac");
+    expect((fixture.nativeElement as HTMLElement).querySelector("nav .nav-sublink")).toBeNull();
+  });
+
+  it("shows the chat button beside the bell, as in the design", () => {
+    TestBed.inject(AuthService).loginAs("platform_admin");
+    const fixture = TestBed.createComponent(ShellComponent);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const chat = root.querySelector<HTMLButtonElement>(".topbar-actions .chat-button");
+    expect(chat).not.toBeNull();
+    expect(chat?.getAttribute("aria-label")).toBe("Messages (not available yet)");
+    expect(chat?.nextElementSibling?.classList.contains("notification-menu")).toBeTrue();
   });
 
   it("no longer lists Sites in Settings, because sites are managed on Location", () => {
@@ -112,17 +131,6 @@ describe("ShellComponent blocked screens and header", () => {
       (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>("nav a[href]")
     ).map((item) => item.getAttribute("href"));
     expect(hrefs).not.toContain("/settings/sites");
-  });
-
-  it("does not offer the AC list sub-link to a site manager", () => {
-    TestBed.inject(AuthService).loginAs("site_manager");
-    const fixture = TestBed.createComponent(ShellComponent);
-    fixture.detectChanges();
-    const hrefs = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>("nav a[href]")
-    ).map((item) => item.getAttribute("href"));
-    expect(hrefs).toContain("/settings/meters");
-    expect(hrefs).not.toContain("/settings/ac");
   });
 
   it("shows the open alert count on the Alerts item", fakeAsync(() => {
@@ -261,6 +269,141 @@ describe("ShellComponent page heading for a site's energy page", () => {
   }));
 });
 
+describe("ShellComponent page heading for one AC's report", () => {
+  afterEach(() => {
+    sessionStorage.clear();
+    TestBed.resetTestingModule();
+  });
+
+  it("titles /location/<site>/report/<id> as Report Page, as in the design", fakeAsync(() => {
+    TestBed.configureTestingModule({
+      imports: [ShellComponent],
+      providers: [
+        provideRouter([{ path: "**", component: BlankPage }]),
+        provideAnimations(),
+        { provide: ENERGY_DATA, useClass: MockEnergyDataService }
+      ]
+    });
+    TestBed.inject(AuthService).loginAs("company_admin");
+    const fixture = TestBed.createComponent(ShellComponent);
+    fixture.detectChanges();
+    void TestBed.inject(Router).navigateByUrl("/location/site-001/report/ac-GWY00013-NODE00021-1?x=1");
+    tick();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.heading()).toEqual({ title: "Report Page", subtitle: "Location > REPORT PAGE" });
+  }));
+});
+
+describe("ShellComponent Location pages", () => {
+  @Component({ standalone: true, template: "" })
+  class Blank {}
+
+  afterEach(() => {
+    sessionStorage.clear();
+    TestBed.resetTestingModule();
+  });
+
+  function open(url: string) {
+    TestBed.configureTestingModule({
+      imports: [ShellComponent],
+      providers: [provideRouter([{ path: "**", component: Blank }]), provideAnimations(), { provide: ENERGY_DATA, useClass: MockEnergyDataService }]
+    });
+    TestBed.inject(AuthService).loginAs("company_admin");
+    const fixture = TestBed.createComponent(ShellComponent);
+    fixture.detectChanges();
+    void TestBed.inject(Router).navigateByUrl(url);
+    return fixture;
+  }
+
+  it("titles a site's page Location with a Location > SITE breadcrumb", fakeAsync(() => {
+    const fixture = open("/location/site-001");
+    tick();
+    expect(fixture.componentInstance.heading()).toEqual({ title: "Location", subtitle: "Location > SITE" });
+    discardPeriodicTasks();
+  }));
+
+  it("shows the site's name in the breadcrumb of its page and of its energy page once the page has set it", fakeAsync(() => {
+    const fixture = open("/location/site-001");
+    tick();
+    TestBed.inject(PageDetailService).siteName.set("Poonam");
+    expect(fixture.componentInstance.subtitle()).toBe("Location > POONAM");
+    void TestBed.inject(Router).navigateByUrl("/location/site-001/energy");
+    tick();
+    expect(fixture.componentInstance.subtitle()).toBe("POONAM > ENERGY CONSUMPTION (KWH)");
+    void TestBed.inject(Router).navigateByUrl("/analytics");
+    tick();
+    expect(fixture.componentInstance.subtitle()).toBe("Dashboard > ANALYTICAL REPORT");
+    discardPeriodicTasks();
+  }));
+
+  it("keeps the Location menu item highlighted on a site, its energy page and its AC report", fakeAsync(() => {
+    for (const url of ["/location/site-001", "/location/site-001/energy", "/location/site-001/report/ac-1"]) {
+      TestBed.resetTestingModule();
+      const fixture = open(url);
+      tick();
+      fixture.detectChanges();
+      const link = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll("nav a.nav-link")).find((item) => item.textContent?.trim() === "Location");
+      expect(link?.classList).withContext(url).toContain("nav-group-active");
+      discardPeriodicTasks();
+    }
+  }));
+
+  it("shows the live Date/Time block on Location, a site and its energy page only", fakeAsync(() => {
+    const expectations: ReadonlyArray<readonly [string, boolean]> = [
+      ["/location", true],
+      ["/location/site-001", true],
+      ["/location/site-001/energy", true],
+      ["/location/site-001/report/ac-1", false],
+      ["/analytics", false]
+    ];
+    for (const [url, shown] of expectations) {
+      TestBed.resetTestingModule();
+      const fixture = open(url);
+      tick();
+      fixture.detectChanges();
+      expect((fixture.nativeElement as HTMLElement).querySelector("app-live-clock") !== null).withContext(url).toBe(shown);
+      discardPeriodicTasks();
+    }
+  }));
+});
+
+describe("ShellComponent Settings pages", () => {
+  @Component({ standalone: true, template: "" })
+  class Blank {}
+
+  afterEach(() => {
+    sessionStorage.clear();
+    TestBed.resetTestingModule();
+  });
+
+  function open(url: string) {
+    TestBed.configureTestingModule({
+      imports: [ShellComponent],
+      providers: [provideRouter([{ path: "**", component: Blank }]), provideAnimations(), { provide: ENERGY_DATA, useClass: MockEnergyDataService }]
+    });
+    TestBed.inject(AuthService).loginAs("company_admin");
+    const fixture = TestBed.createComponent(ShellComponent);
+    fixture.detectChanges();
+    void TestBed.inject(Router).navigateByUrl(url);
+    return fixture;
+  }
+
+  it("titles the Add page 'Add New Ac Unit' with the AC > ADD NEW breadcrumb", fakeAsync(() => {
+    const fixture = open("/settings/ac/new");
+    tick();
+    expect(fixture.componentInstance.heading()).toEqual({ title: "Add New Ac Unit", subtitle: "AC > ADD NEW" });
+  }));
+
+  it("titles an AC's details page AC Details with the AC > DETAILS breadcrumb, and keeps Settings highlighted", fakeAsync(() => {
+    const fixture = open("/settings/ac/ac-GWY00013-NODE00021-1");
+    tick();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.heading()).toEqual({ title: "AC Details", subtitle: "AC > DETAILS" });
+    const link = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll("nav a.nav-link")).find((item) => item.textContent?.trim() === "Settings");
+    expect(link?.classList).toContain("nav-group-active");
+  }));
+});
+
 describe("ShellComponent collapsible sidebar", () => {
   const STORAGE_KEY = "unimation.sidebar.collapsed";
 
@@ -316,14 +459,6 @@ describe("ShellComponent collapsible sidebar", () => {
     expect(links.length).toBeGreaterThan(0);
     expect(links.every((link) => (link.getAttribute("aria-label") ?? "").length > 0)).toBeTrue();
     expect(links.every((link) => (link.getAttribute("title") ?? "").length > 0)).toBeTrue();
-  });
-
-  it("hides the Settings sub-links while collapsed", () => {
-    const { fixture, root, toggle } = create();
-    expect(root.querySelector("nav a[href='/settings/ac']")).not.toBeNull();
-    toggle?.click();
-    fixture.detectChanges();
-    expect(root.querySelector("nav a[href='/settings/ac']")).toBeNull();
   });
 
   it("narrows the sidebar and moves the main area with it", () => {

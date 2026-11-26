@@ -46,12 +46,7 @@ export const routes: Routes = [
             (module) => module.AnalyticsComponent
           )
       },
-      {
-        path: "ac-report",
-        data: { roles: allRoles, title: "AC Report", frame: "AC Report" },
-        loadComponent: () =>
-          import("./features/placeholder/placeholder.component").then((module) => module.PlaceholderComponent)
-      },
+      { path: "ac-report", redirectTo: "location" },
       {
         path: "alerts",
         data: { roles: allRoles },
@@ -65,6 +60,18 @@ export const routes: Routes = [
         data: { roles: adminsAndManagers },
         loadComponent: () =>
           import("./features/location/location.component").then((module) => module.LocationComponent)
+      },
+      {
+        path: "location/:siteId",
+        data: { roles: adminsAndManagers },
+        loadComponent: () =>
+          import("./features/location/location-site.component").then((module) => module.LocationSiteComponent)
+      },
+      {
+        path: "location/:siteId/report/:acId",
+        data: { roles: adminsAndManagers },
+        loadComponent: () =>
+          import("./features/ac-report/ac-report.component").then((module) => module.AcReportComponent)
       },
       {
         path: "location/:siteId/energy",
@@ -83,15 +90,20 @@ export const routes: Routes = [
         loadComponent: () =>
           import("./features/ac-list/ac-list.component").then((module) => module.AcListComponent)
       },
-      { path: "settings/sites", redirectTo: "location" },
       {
-        path: "settings/meters",
-        data: { roles: adminsAndManagers, title: "Meters", frame: "Settings / Meters" },
+        path: "settings/ac/new",
+        data: { roles: admins },
         loadComponent: () =>
-          import("./features/meters/meters.component").then(
-            (module) => module.MetersComponent
-          )
+          import("./features/ac-form/ac-form.component").then((module) => module.AcFormComponent)
       },
+      {
+        path: "settings/ac/:acId",
+        data: { roles: admins },
+        loadComponent: () =>
+          import("./features/ac-form/ac-form.component").then((module) => module.AcFormComponent)
+      },
+      { path: "settings/sites", redirectTo: "location" },
+      { path: "settings/meters", redirectTo: "settings/ac" },
       {
         path: "testing",
         data: { roles: ["platform_admin"] satisfies readonly UserRole[] },

@@ -392,12 +392,20 @@ export class MongoIngestStore implements IngestStore {
   }
 
   async findAcUnit(identity: AcUnitIdentity): Promise<AcUnitRecord | null> {
-    const unit = await this.collections.acUnits.findOne({
+    const filter = {
       GwySerNo: identity.GwySerNo,
       NodeSerNo: identity.NodeSerNo,
-      SlaveAddr: identity.SlaveAddr,
+      ...(identity.SlaveAddr === undefined ? {} : { SlaveAddr: identity.SlaveAddr }),
       enabled: true,
-    });
+    };
+    let unit;
+    if (identity.SlaveAddr === undefined) {
+      // No slave address in the packet: the unit must be the only one on that gateway and node.
+      const matches = await this.collections.acUnits.find(filter).limit(2).toArray();
+      unit = matches.length === 1 ? matches[0] : null;
+    } else {
+      unit = await this.collections.acUnits.findOne(filter);
+    }
     if (!unit) return null;
     if (
       typeof unit.tenantId !== "string" ||
@@ -412,7 +420,7 @@ export class MongoIngestStore implements IngestStore {
       acId: unit.acId,
       GwySerNo: identity.GwySerNo,
       NodeSerNo: identity.NodeSerNo,
-      SlaveAddr: identity.SlaveAddr,
+      SlaveAddr: unit.SlaveAddr ?? identity.SlaveAddr ?? 1,
     };
   }
 

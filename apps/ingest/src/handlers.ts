@@ -13,7 +13,8 @@ import {
   type RegisterDefinition,
 } from "@energy/contracts";
 import { decodeRegisterValue } from "./decode.js";
-import type { AcStateUpdate, IngestStore } from "./store.js";
+import { sumanAcState } from "./suman-ac.js";
+import type { AcStateUpdate, AcUnitIdentity, IngestStore } from "./store.js";
 
 export class RejectPacketError extends Error {
   constructor(message: string) {
@@ -103,6 +104,23 @@ function getIdentity(packet: DevicePacket): MeterIdentity {
     throw new RejectPacketError("Packet is missing gateway, node, or slave identity");
   }
   return { GwySerNo, NodeSerNo, SlaveAddr };
+}
+
+/**
+ * An AC packet names its unit by gateway serial and, for a node AC, node serial. A packet without a node
+ * serial belongs to an AC attached to the gateway itself, which is registered with the gateway serial as
+ * its node serial. A slave address is passed on only if the packet has one.
+ */
+function getAcIdentity(packet: DevicePacket): AcUnitIdentity {
+  const { GwySerNo, NodeSerNo, SlaveAddr } = packet as unknown as Record<string, unknown>;
+  if (typeof GwySerNo !== "string") {
+    throw new RejectPacketError("AC packet is missing the gateway serial number");
+  }
+  return {
+    GwySerNo,
+    NodeSerNo: typeof NodeSerNo === "string" ? NodeSerNo : GwySerNo,
+    ...(typeof SlaveAddr === "string" || typeof SlaveAddr === "number" ? { SlaveAddr } : {}),
+  };
 }
 
 function isMeterCommandErrorAck(
@@ -306,7 +324,7 @@ async function handleAcState(
   context: PacketContext,
   source: AcStateUpdate["source"],
 ): Promise<void> {
-  const identity = getIdentity(packet);
+  const identity = getAcIdentity(packet);
   const state = (packet as { currACState?: unknown }).currACState;
   if (typeof state !== "object" || state === null || Array.isArray(state)) {
     throw new RejectPacketError("AC packet is missing currACState");
@@ -322,6 +340,30 @@ async function handleAcState(
     JsonPacketID: packet.JsonPacketID,
     source,
     currACState: state as Record<string, unknown>,
+    receivedAt: context.receivedAt,
+  });
+}
+
+/**
+ * Periodic status of a Suman AC controller (packet 157). Several devices share one RS485 node, so the slave
+ * address is part of the identity and a packet without one cannot be matched.
+ */
+async function handleSumanAcStatus(packet: DevicePacket, context: PacketContext): Promise<void> {
+  const identity = getAcIdentity(packet);
+  if (identity.SlaveAddr === undefined) {
+    throw new RejectPacketError("Suman AC status is missing the slave address");
+  }
+  const unit = await context.store.findAcUnit(identity);
+  if (!unit) {
+    throw new RejectPacketError(
+      `No AC unit matches gateway ${identity.GwySerNo}, node ${identity.NodeSerNo}, slave ${identity.SlaveAddr}`,
+    );
+  }
+  await context.store.recordAcState({
+    unit,
+    JsonPacketID: packet.JsonPacketID,
+    source: "periodic",
+    currACState: sumanAcState(packet as unknown as Record<string, unknown>),
     receivedAt: context.receivedAt,
   });
 }
@@ -378,6 +420,7 @@ const handlers: Record<PacketHandlerName, PacketHandler> = {
   acCommandAck: (packet, context) => handleAcState(packet, context, "command_ack"),
   acManualRemoteEvent: (packet, context) => handleAcState(packet, context, "manual_remote"),
   groupCommandAck: unsupportedPacketHandler,
+  sumanAcStatus: handleSumanAcStatus,
 };
 
 export async function handlePacket(

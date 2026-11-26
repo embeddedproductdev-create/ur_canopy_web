@@ -63,6 +63,7 @@
                     {{ location.seen }}
                   </li>
                 </ul>
+                <a class="location-open" [routerLink]="['/location', location.id]" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()">View site <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
               </div>
             </article>
           } @empty {

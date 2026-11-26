@@ -20,7 +20,7 @@ const LINKS = {
   api: { label: "Open health report", href: `${environment.apiBaseUrl}/health`, internal: false },
   mongo: { label: "Open MongoDB browser", href: environment.tools.mongoUi, internal: false },
   broker: { label: "Open Node-RED", href: environment.tools.nodeRed, internal: false },
-  devices: { label: "Open Meters", href: "/settings/meters", internal: true }
+  devices: { label: "Open Analytics", href: "/analytics", internal: true }
 } as const;
 
 /** Packets older than this mean the devices (or the simulator) are not reaching the app. */

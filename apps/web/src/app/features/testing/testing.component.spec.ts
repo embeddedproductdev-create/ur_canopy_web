@@ -122,20 +122,20 @@ describe("TestingComponent", () => {
       const link = row.querySelector<HTMLAnchorElement>("a.health-link");
       return { label: link?.textContent?.trim(), href: link?.getAttribute("href"), target: link?.getAttribute("target"), rel: link?.getAttribute("rel") ?? "" };
     });
-    expect(links.map((link) => link.label)).toEqual(["Open health report", "Open MongoDB browser", "Open Node-RED", "Open Meters"]);
+    expect(links.map((link) => link.label)).toEqual(["Open health report", "Open MongoDB browser", "Open Node-RED", "Open Analytics"]);
     expect(links[0]?.href).toBe(`${environment.apiBaseUrl}/health`);
     expect(links[1]?.href).toBe(environment.tools.mongoUi);
     expect(links[2]?.href).toBe(environment.tools.nodeRed);
-    expect(links[3]?.href).toBe("/settings/meters");
+    expect(links[3]?.href).toBe("/analytics");
     for (const link of links) {
       expect(link.target).toBe("_blank");
       expect(link.rel).toContain("noopener");
     }
   });
 
-  it("points to the Node-RED explanation and names every test tab", () => {
+  it("names every Node-RED test tab and does not point to a document", () => {
     const hint = (render(HEALTHY).nativeElement as HTMLElement).querySelector(".testing-hint")?.textContent ?? "";
-    expect(hint).toContain("docs/node-red-explained.md");
+    expect(hint).not.toContain("docs/");
     for (const tab of ["Doc sample tests", "AC samples", "Gateway responder"]) expect(hint).toContain(tab);
   });
 

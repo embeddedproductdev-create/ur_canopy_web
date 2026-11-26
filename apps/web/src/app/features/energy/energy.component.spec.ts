@@ -4,7 +4,9 @@ import { Observable, of, throwError } from "rxjs";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
 import type { EnergyDataPort } from "../../core/data/energy-data.port";
-import type { SiteEnergy, TrendPeriod } from "../../core/models";
+import type { SiteEnergy, SiteEnergyPeriod } from "../../core/models";
+import { PageDetailService } from "../../shared/layout/page-detail.service";
+import { BackNavigationService } from "../../shared/layout/back-navigation.service";
 import { ApexViewComponent } from "../../shared/components/apex-view.component";
 import { EnergyComponent } from "./energy.component";
 
@@ -13,6 +15,7 @@ const RESULT: SiteEnergy = {
   period: "1d",
   labels: ["00", "01"],
   kwh: [4, 6],
+  totals: { todayKwh: 10, yesterdayKwh: 12, monthKwh: 300 },
   powerFactor: 0.92,
   frequencyHz: 50.01,
   voltages: [
@@ -22,7 +25,7 @@ const RESULT: SiteEnergy = {
 };
 
 describe("EnergyComponent", () => {
-  let calls: Array<{ siteId: string; period: TrendPeriod }>;
+  let calls: Array<{ siteId: string; period: SiteEnergyPeriod }>;
   let result: SiteEnergy | Error;
 
   function render() {
@@ -65,10 +68,10 @@ describe("EnergyComponent", () => {
     expect(text(root, ".energy-site")).toBe("Sample Office");
   });
 
-  it("offers the six periods with 1 Day chosen, and reloads when another is chosen", () => {
+  it("offers the eight periods, up to 3 Year, with 1 Day chosen, and reloads when another is chosen", () => {
     const { fixture, root } = render();
     const pills = Array.from(root.querySelectorAll<HTMLElement>(".period-pill"));
-    expect(pills.map((pill) => pill.textContent?.trim())).toEqual(["1 Day", "1 week", "1 Month", "3 Months", "6 Months", "1 Year"]);
+    expect(pills.map((pill) => pill.textContent?.trim())).toEqual(["1 Day", "1 week", "1 Month", "3 Months", "6 Months", "1 Year", "2 Year", "3 Year"]);
     expect(pills[0]?.getAttribute("aria-pressed")).toBe("true");
     pills[2]!.click();
     fixture.detectChanges();
@@ -89,13 +92,21 @@ describe("EnergyComponent", () => {
     expect(text(root, ".frequency-value")).toBe("—");
   });
 
-  it("shows one voltage tile per meter, with a dash for a meter that has not reported", () => {
+  it("shows one '1 Phase Voltage' tile per meter, with the meter's name, and a dash for a meter that has not reported", () => {
     const { root } = render();
-    const tiles = Array.from(root.querySelectorAll(".voltage-tile")).map((tile) => [text(tile, ".voltage-label"), text(tile, ".voltage-value")]);
+    const tiles = Array.from(root.querySelectorAll(".voltage-tile")).map((tile) => [text(tile, ".voltage-label"), text(tile, ".voltage-meter"), text(tile, ".voltage-value")]);
     expect(tiles).toEqual([
-      ["Main incomer", "231 V"],
-      ["Chiller", "—"]
+      ["1 Phase Voltage", "Main incomer", "231"],
+      ["1 Phase Voltage", "Chiller", "—"]
     ]);
+    expect(text(root.querySelectorAll(".voltage-tile")[0]!, ".voltage-unit")).toBe("V");
+  });
+
+  it("colours the plug icons in a repeating orange, green, orange, blue order", () => {
+    result = { ...RESULT, voltages: Array.from({ length: 5 }, (_, i) => ({ meterId: "m" + i, label: "M" + i, voltage: 230 })) };
+    const { root } = render();
+    const tints = Array.from(root.querySelectorAll(".voltage-plug")).map((icon) => /tint-\d/.exec(icon.className)?.[0]);
+    expect(tints).toEqual(["tint-0", "tint-1", "tint-2", "tint-3", "tint-0"]);
   });
 
   it("says so when the site has no meters", () => {
@@ -104,9 +115,25 @@ describe("EnergyComponent", () => {
     expect(root.querySelector(".voltage-empty")?.textContent).toContain("No meters");
   });
 
-  it("links back to Location", () => {
+  it("puts the site's name in the page breadcrumb", () => {
+    render();
+    expect(TestBed.inject(PageDetailService).siteName()).toBe("Sample Office");
+  });
+
+  it("the back arrow returns to the page the user came from, falling back to the site page", () => {
+    const { fixture, root } = render();
+    const back = spyOn(TestBed.inject(BackNavigationService), "back");
+    const link = root.querySelector<HTMLAnchorElement>("a.back-link")!;
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+    link.dispatchEvent(event);
+    fixture.detectChanges();
+    expect(event.defaultPrevented).toBeTrue();
+    expect(back).toHaveBeenCalledWith(["/location", "site-001"]);
+  });
+
+  it("links back to the site's Location page", () => {
     const { root } = render();
-    expect(root.querySelector("a.back-link")?.getAttribute("href")).toBe("/location");
+    expect(root.querySelector("a.back-link")?.getAttribute("href")).toBe("/location/site-001");
   });
 
   it("shows an error with a retry button when the site cannot be loaded", () => {

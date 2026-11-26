@@ -1,60 +1,55 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnInit, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import {
-  AbstractControl,
-  ValidationErrors,
-  FormControl,
-  FormGroup,
-  ReactiveFormsModule,
-  Validators
-} from "@angular/forms";
+import { RouterLink } from "@angular/router";
 import { ConfirmDialogComponent } from "../../shared/dialog/confirm-dialog.component";
-import { MapEmbedComponent } from "../../shared/map/map-embed.component";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
-import { AC_TYPES, toDataScope, type AcUnit, type AcUnitInput, type Site } from "../../core/models";
-import { relativeTimeLabel } from "../../core/relative-time";
+import { toDataScope, type AcDetails, type AcUnit } from "../../core/models";
 
 const WRITER_ROLES: readonly string[] = ["platform_admin", "company_admin"];
 
-/** The hazard range only makes sense when the minimum is below the maximum. */
-function hazardOrder(group: AbstractControl): ValidationErrors | null {
-  const min = String(group.get("hazardMinTemp")?.value ?? "");
-  const max = String(group.get("hazardMaxTemp")?.value ?? "");
-  return min !== "" && max !== "" && Number(min) >= Number(max) ? { hazardOrder: true } : null;
-}
-
-/** Temperatures offered for the hazard limits. */
-const HAZARD_TEMPERATURES = Array.from({ length: 17 }, (_, index) => 16 + index);
+/** Days over which a filter is expected to be cleaned (the design shows "100/365"); confirm with Q-AC-8. */
+const FILTER_CYCLE_DAYS = 365;
+const DAY_MS = 86_400_000;
 
 interface AcRow {
   readonly unit: AcUnit;
-  readonly power: string;
-  readonly temperatures: string;
-  readonly seen: string;
+  /** "01", "02", ... */
+  readonly index: string;
+  /** Set temperature, for example "23°". */
+  readonly set: string;
 }
 
-function powerLabel(unit: AcUnit): string {
-  const power = unit.state?.power ?? null;
-  if (power === null) return "—";
-  return unit.state?.mode ? `${power} · ${unit.state.mode}` : power;
-}
+const dash = "—";
 
-function temperatureLabel(unit: AcUnit): string {
+const NO_DETAILS: AcDetails = {
+  make: null,
+  type: null,
+  tonnage: null,
+  deviceType: null,
+  hazardMinTemp: null,
+  hazardMaxTemp: null,
+  tempLock: false,
+  filterCleaningDate: null
+};
+
+function setLabel(unit: AcUnit): string {
   const set = unit.state?.setTemperature ?? null;
-  const room = unit.state?.roomTemperature ?? null;
-  const parts = [
-    ...(set === null ? [] : [`${set} °C set`]),
-    ...(room === null ? [] : [`${room} °C room`])
-  ];
-  return parts.length === 0 ? "—" : parts.join(" · ");
+  return set === null ? dash : `${set}°`;
 }
 
-/** Settings > AC list: every AC unit with its latest state, and the admin form that registers them. */
+/** Days since the filter was last cleaned, from the recorded date; null when none was recorded. */
+function filterDays(date: string | null | undefined, now: number): number | null {
+  if (!date) return null;
+  const cleaned = Date.parse(`${date}T00:00:00Z`);
+  return Number.isNaN(cleaned) ? null : Math.max(0, Math.floor((now - cleaned) / DAY_MS));
+}
+
+/** Settings: the list of air conditioners with the selected one's details (the design). Adding and changing a unit is the Add New Ac Unit page (ac-form). */
 @Component({
   selector: "app-ac-list",
   standalone: true,
-  imports: [ReactiveFormsModule, MapEmbedComponent, ConfirmDialogComponent],
+  imports: [RouterLink, ConfirmDialogComponent],
   templateUrl: "./ac-list.component.html",
   styleUrl: "./ac-list.component.css",
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -64,60 +59,49 @@ export class AcListComponent implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
 
-  readonly acTypes = AC_TYPES;
-  readonly hazardTemperatures = HAZARD_TEMPERATURES;
   readonly units = signal<readonly AcUnit[]>([]);
-  readonly sites = signal<readonly Site[]>([]);
   readonly loading = signal(true);
   readonly loadError = signal("");
-  readonly formVisible = signal(false);
-  readonly editingId = signal<string | null>(null);
-  readonly saving = signal(false);
-  readonly formError = signal("");
   readonly message = signal<{ readonly kind: "success" | "error"; readonly text: string } | null>(null);
   readonly confirmingId = signal<string | null>(null);
-  /** The address the form's map preview is showing. */
-  readonly previewQuery = signal("");
-  private readonly keptCoordinates = signal<{ lat: number | null; lng: number | null }>({ lat: null, lng: null });
 
   readonly canChange = computed(() => WRITER_ROLES.includes(this.auth.claims()?.role ?? ""));
+  readonly filterCycleDays = FILTER_CYCLE_DAYS;
+  /** Site name chosen in the location filter; empty shows every AC. */
+  readonly locationFilter = signal("");
+  readonly selectedId = signal<string | null>(null);
+  /** Row whose actions menu is open. */
+  readonly menuOpenId = signal<string | null>(null);
+  readonly confirmingFilterReset = signal(false);
+  readonly locationOptions = computed(() => [...new Set(this.units().map((unit) => unit.siteName))].sort((a, b) => a.localeCompare(b)));
   readonly rows = computed<readonly AcRow[]>(() => {
-    const now = Date.now();
-    return this.units().map((unit) => ({
-      unit,
-      power: powerLabel(unit),
-      temperatures: temperatureLabel(unit),
-      seen: relativeTimeLabel(unit.lastSeenAt, now) ?? "No packets yet"
-    }));
+    const filter = this.locationFilter();
+    return this.units()
+      .filter((unit) => filter === "" || unit.siteName === filter)
+      .map((unit, index) => ({ unit, index: String(index + 1).padStart(2, "0"), set: setLabel(unit) }));
   });
-  readonly summary = computed(() => {
-    const units = this.units();
-    return `${units.length} unit${units.length === 1 ? "" : "s"} · ${units.filter((unit) => unit.online).length} online`;
+  /** The AC whose details are shown: the chosen one, else the first in the list. */
+  readonly selected = computed<AcUnit | null>(() => {
+    const rows = this.rows();
+    return (rows.find((row) => row.unit.id === this.selectedId()) ?? rows[0])?.unit ?? null;
+  });
+  readonly detail = computed(() => {
+    const unit = this.selected();
+    if (unit === null) return null;
+    const days = filterDays(unit.details?.filterCleaningDate, Date.now());
+    const make = unit.details?.make ?? "";
+    const type = unit.details?.type ?? "";
+    return {
+      unit,
+      device: `${unit.nodeSerial} · ${unit.slaveAddress}`,
+      model: [make, type].filter((part) => part !== "").join(" ") || dash,
+      hazardMax: unit.details?.hazardMaxTemp ?? null,
+      hazardMin: unit.details?.hazardMinTemp ?? null,
+      filter: `${days === null ? dash : days}/${FILTER_CYCLE_DAYS}`
+    };
   });
   readonly confirmingName = computed(
     () => this.units().find((unit) => unit.id === this.confirmingId())?.name ?? ""
-  );
-
-  readonly form = new FormGroup(
-    {
-      name: new FormControl("", { nonNullable: true, validators: [Validators.required, Validators.maxLength(60)] }),
-      siteId: new FormControl("", { nonNullable: true, validators: [Validators.required] }),
-      gatewaySerial: new FormControl("", { nonNullable: true, validators: [Validators.required] }),
-      nodeSerial: new FormControl("", { nonNullable: true, validators: [Validators.required] }),
-      slaveAddress: new FormControl<number | null>(1, {
-        validators: [Validators.required, Validators.min(1), Validators.max(247)]
-      }),
-      locationLabel: new FormControl("", { nonNullable: true, validators: [Validators.required, Validators.maxLength(120)] }),
-      make: new FormControl("", { nonNullable: true, validators: [Validators.maxLength(60)] }),
-      acType: new FormControl("", { nonNullable: true }),
-      tonnage: new FormControl<number | null>(null, { validators: [Validators.min(0.1), Validators.max(100)] }),
-      deviceType: new FormControl("", { nonNullable: true, validators: [Validators.maxLength(60)] }),
-      hazardMinTemp: new FormControl("", { nonNullable: true }),
-      hazardMaxTemp: new FormControl("", { nonNullable: true }),
-      tempLock: new FormControl(false, { nonNullable: true }),
-      filterCleaningDate: new FormControl("", { nonNullable: true })
-    },
-    { validators: [hazardOrder] }
   );
 
   ngOnInit(): void {
@@ -127,10 +111,6 @@ export class AcListComponent implements OnInit {
       this.loading.set(false);
       return;
     }
-    this.dataPort
-      .getSites(toDataScope(claims))
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: (sites) => this.sites.set(sites) });
     this.load();
   }
 
@@ -138,114 +118,63 @@ export class AcListComponent implements OnInit {
     this.load();
   }
 
-  openAdd(): void {
-    this.editingId.set(null);
-    this.formError.set("");
-    this.setLocked(false);
-    this.form.reset({
-      name: "",
-      siteId: this.sites()[0]?.id ?? "",
-      gatewaySerial: "",
-      nodeSerial: "",
-      slaveAddress: 1,
-      locationLabel: "",
-      make: "",
-      acType: "",
-      tonnage: null,
-      deviceType: "",
-      hazardMinTemp: "",
-      hazardMaxTemp: "",
-      tempLock: false,
-      filterCleaningDate: ""
-    });
-    this.previewQuery.set("");
-    this.keptCoordinates.set({ lat: null, lng: null });
-    this.formVisible.set(true);
+  select(unit: AcUnit): void {
+    this.selectedId.set(unit.id);
+    this.menuOpenId.set(null);
   }
 
-  openEdit(unit: AcUnit): void {
-    this.editingId.set(unit.id);
-    this.formError.set("");
-    this.form.reset({
-      name: unit.name,
-      siteId: unit.siteId,
-      gatewaySerial: unit.gatewaySerial,
-      nodeSerial: unit.nodeSerial,
-      slaveAddress: unit.slaveAddress,
-      locationLabel: unit.location.label,
-      make: unit.details?.make ?? "",
-      acType: unit.details?.type ?? "",
-      tonnage: unit.details?.tonnage ?? null,
-      deviceType: unit.details?.deviceType ?? "",
-      hazardMinTemp: unit.details?.hazardMinTemp === null || unit.details?.hazardMinTemp === undefined ? "" : String(unit.details.hazardMinTemp),
-      hazardMaxTemp: unit.details?.hazardMaxTemp === null || unit.details?.hazardMaxTemp === undefined ? "" : String(unit.details.hazardMaxTemp),
-      tempLock: unit.details?.tempLock ?? false,
-      filterCleaningDate: unit.details?.filterCleaningDate ?? ""
-    });
-    this.previewQuery.set(unit.location.label);
-    this.keptCoordinates.set({ lat: unit.location.lat, lng: unit.location.lng });
-    // The device identity is what its packets are matched on; it cannot be edited.
-    this.setLocked(true);
-    this.formVisible.set(true);
+  chooseLocation(site: string): void {
+    this.locationFilter.set(site);
+    this.menuOpenId.set(null);
   }
 
-  showOnMap(): void {
-    this.previewQuery.set(this.form.controls.locationLabel.value.trim());
+  toggleMenu(unit: AcUnit): void {
+    this.menuOpenId.update((open) => (open === unit.id ? null : unit.id));
   }
 
-  closeForm(): void {
-    if (!this.saving()) this.formVisible.set(false);
+  removeFromMenu(unit: AcUnit): void {
+    this.menuOpenId.set(null);
+    this.requestRemove(unit);
   }
 
-  submit(): void {
-    if (this.form.invalid) {
-      this.form.markAllAsTouched();
-      this.formError.set(
-        this.form.hasError("hazardOrder") ? "Hazard minimum must be below the maximum." : "Check the highlighted fields."
-      );
-      return;
-    }
+  requestFilterReset(): void {
+    this.message.set(null);
+    this.confirmingFilterReset.set(true);
+  }
+
+  cancelFilterReset(): void {
+    this.confirmingFilterReset.set(false);
+  }
+
+  /** The filter was cleaned today: records the date and keeps every other detail. */
+  confirmFilterReset(): void {
+    const unit = this.selected();
     const claims = this.auth.claims();
-    if (claims === null) {
-      this.formError.set("Sign in again before saving.");
-      return;
-    }
-    const value = this.form.getRawValue();
-    const input: AcUnitInput = {
-      name: value.name.trim(),
-      siteId: value.siteId,
-      gatewaySerial: value.gatewaySerial.trim(),
-      nodeSerial: value.nodeSerial.trim(),
-      slaveAddress: value.slaveAddress ?? 1,
-      location: { label: value.locationLabel.trim(), ...this.keptCoordinates() },
-      details: {
-        make: value.make.trim() === "" ? null : value.make.trim(),
-        type: AC_TYPES.find((type) => type === value.acType) ?? null,
-        tonnage: value.tonnage,
-        deviceType: value.deviceType.trim() === "" ? null : value.deviceType.trim(),
-        hazardMinTemp: value.hazardMinTemp === "" ? null : Number(value.hazardMinTemp),
-        hazardMaxTemp: value.hazardMaxTemp === "" ? null : Number(value.hazardMaxTemp),
-        tempLock: value.tempLock,
-        filterCleaningDate: value.filterCleaningDate === "" ? null : value.filterCleaningDate
-      }
-    };
-    const editing = this.editingId();
-    this.saving.set(true);
-    this.formError.set("");
+    this.confirmingFilterReset.set(false);
+    if (unit === null || claims === null) return;
+    const details = { ...(unit.details ?? NO_DETAILS), filterCleaningDate: new Date().toISOString().slice(0, 10) };
     this.dataPort
-      .saveAcUnit(toDataScope(claims), input, editing ?? undefined)
+      .saveAcUnit(
+        toDataScope(claims),
+        {
+          name: unit.name,
+          siteId: unit.siteId,
+          gatewaySerial: unit.gatewaySerial,
+          nodeSerial: unit.nodeSerial,
+          slaveAddress: unit.slaveAddress,
+          location: unit.location,
+          details
+        },
+        unit.id
+      )
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
-          this.saving.set(false);
-          this.formVisible.set(false);
-          this.message.set({ kind: "success", text: `${input.name} ${editing === null ? "registered" : "updated"}.` });
+          this.message.set({ kind: "success", text: `${unit.name}: filter cleaning recorded for today.` });
           this.load();
         },
-        error: (error: unknown) => {
-          this.saving.set(false);
-          this.formError.set(error instanceof Error ? error.message : "The AC unit could not be saved.");
-        }
+        error: (error: unknown) =>
+          this.message.set({ kind: "error", text: error instanceof Error ? error.message : "The filter date could not be saved." })
       });
   }
 
@@ -280,14 +209,6 @@ export class AcListComponent implements OnInit {
           });
         }
       });
-  }
-
-  private setLocked(locked: boolean): void {
-    for (const name of ["siteId", "gatewaySerial", "nodeSerial", "slaveAddress"] as const) {
-      const control = this.form.controls[name];
-      if (locked) control.disable({ emitEvent: false });
-      else control.enable({ emitEvent: false });
-    }
   }
 
   private load(): void {

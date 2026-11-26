@@ -26,54 +26,50 @@
   } @else if (rows().length === 0) {
     <p class="location-empty">No sites are assigned to you yet.</p>
   } @else {
-    <div class="table-card">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Site</th>
-            <th scope="col">City</th>
-            <th scope="col">State</th>
-            <th scope="col">Zone</th>
-            <th scope="col">Meters</th>
-            <th scope="col">Today</th>
-            <th scope="col">Last packet</th>
-            <th scope="col"><span class="sr-only">Energy</span></th>
-            @if (canChange()) { <th scope="col"><span class="sr-only">Actions</span></th> }
-          </tr>
-        </thead>
-        <tbody>
-          @for (row of rows(); track row.id) {
-            <tr class="location-row" [class.selected]="row.id === selected()?.id" tabindex="0" (click)="select(row.id)" (keydown.enter)="select(row.id)">
-              <th scope="row" class="cell-site">{{ row.name }}</th>
-              <td class="cell-city">{{ row.city }}</td>
-              <td class="cell-state">{{ row.state }}</td>
-              <td class="cell-zone">{{ row.zone }}</td>
-              <td class="cell-meters" [class.has-offline]="row.hasOffline">{{ row.meters }}</td>
-              <td class="cell-kwh">{{ row.kwh }}</td>
-              <td class="cell-seen">{{ row.seen }}</td>
-              <td class="cell-energy">
-                <a class="site-energy" [routerLink]="['/location', row.id, 'energy']" [attr.aria-label]="'Energy consumption of ' + row.name" title="Energy consumption (kWh)" (click)="$event.stopPropagation()">
-                  <i class="fa-solid fa-bolt" aria-hidden="true"></i> Energy
-                </a>
-              </td>
-              @if (canChange()) {
-                <td class="cell-actions">
-                  <button class="site-edit" type="button" [attr.aria-label]="'Edit ' + row.name" title="Edit" (click)="$event.stopPropagation(); openEdit(row.id)" (keydown.enter)="$event.stopPropagation()">
-                    <i class="fa-regular fa-pen-to-square" aria-hidden="true"></i>
-                  </button>
-                  <button class="site-remove" type="button" [attr.aria-label]="'Remove ' + row.name" title="Remove" (click)="$event.stopPropagation(); requestRemove(row.id)" (keydown.enter)="$event.stopPropagation()">
-                    <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
-                  </button>
-                </td>
-              }
-            </tr>
-          }
-        </tbody>
-      </table>
+    <div class="search-box">
+      <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+      <input class="location-search" type="search" placeholder="Search site, city, state or zone" aria-label="Search sites" [value]="search()" (input)="search.set($any($event.target).value)" />
     </div>
-    <div class="location-map">
-      <app-map-embed [query]="mapQuery()" [label]="selected()?.name ?? 'the selected location'" />
-    </div>
+    @if (visibleRows().length === 0) {
+      <p class="location-empty">No sites match your search.</p>
+    }
+    @for (group of groups(); track group.state) {
+      <section class="state-group">
+        <h2 class="state-heading">{{ group.state || "No state" }}</h2>
+        @for (city of group.cities; track city.city) {
+          <h3 class="city-heading">{{ city.city || "No city" }}</h3>
+          <ul class="site-list">
+            @for (row of city.rows; track row.id) {
+              <li class="location-row" tabindex="0" (click)="open(row.id)" (keydown.enter)="open(row.id)">
+                <span class="site-icon" aria-hidden="true"><i class="fa-solid fa-building"></i></span>
+                <span class="site-text">
+                  <a class="site-link cell-site" [routerLink]="['/location', row.id]" (click)="$event.stopPropagation()">{{ row.name }}</a>
+                  <small class="site-place"><span class="cell-city">{{ row.city }}</span>, <span class="cell-state">{{ row.state }}</span> · Zone <span class="cell-zone">{{ row.zone }}</span></small>
+                </span>
+                <span class="status-chip cell-meters" [class.has-offline]="row.hasOffline">{{ row.meters }}</span>
+                <span class="site-today"><small>Today</small><strong class="cell-kwh">{{ row.kwh }}</strong></span>
+                <span class="site-seen"><small>Last packet</small><span class="cell-seen">{{ row.seen }}</span></span>
+                <span class="cell-energy">
+                  <a class="site-energy" [routerLink]="['/location', row.id, 'energy']" [attr.aria-label]="'Energy consumption of ' + row.name" title="Energy consumption (kWh)" (click)="$event.stopPropagation()">
+                    <i class="fa-solid fa-bolt" aria-hidden="true"></i> Energy
+                  </a>
+                </span>
+                @if (canChange()) {
+                  <span class="cell-actions">
+                    <button class="site-edit" type="button" [attr.aria-label]="'Edit ' + row.name" title="Edit" (click)="$event.stopPropagation(); openEdit(row.id)" (keydown.enter)="$event.stopPropagation()">
+                      <i class="fa-regular fa-pen-to-square" aria-hidden="true"></i>
+                    </button>
+                    <button class="site-remove" type="button" [attr.aria-label]="'Remove ' + row.name" title="Remove" (click)="$event.stopPropagation(); requestRemove(row.id)" (keydown.enter)="$event.stopPropagation()">
+                      <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
+                    </button>
+                  </span>
+                }
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    }
   }
 
   @if (formSite(); as target) {

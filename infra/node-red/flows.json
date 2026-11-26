@@ -531,7 +531,7 @@
     "id": "inject-ac-1",
     "name": "AC state: ON, cool 23",
     "topic": "GWY00013/message",
-    "payload": "{\"JsonPacketID\":4,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00021\",\"SlaveAddr\":1,\"currACState\":{\"Power\":1,\"Mode\":\"Cool\",\"FanSpeed\":3,\"Temperature\":23,\"AmbientTemperature(Digital)\":109,\"AmbientTemperature(Analog)\":26,\"SwingH\":0,\"SwingV\":0,\"OnTimer\":0,\"OffTimer\":0,\"Locking\":0,\"TempLockUpLimit\":30,\"TempLockLowLimit\":18}}",
+    "payload": "{\"JsonPacketID\":157,\"MsgSeqNo\":1,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00021\",\"ElementAddr\":21,\"NodeType\":1,\"SlaveAddr\":1,\"Label\":\"Reception AC\",\"IsEventDriven\":false,\"CtrlSetTemp\":230,\"CtrlOperatingMode\":0,\"ReturnAirTemp\":260,\"CompressorStatus\":1,\"FanStatus\":1,\"Comp1RunHours\":720,\"AlarmStatus\":0,\"ErrorCode\":0,\"ErrorMsg\":\"SUCCESS\"}",
     "x": 200,
     "y": 100
   },
@@ -560,7 +560,7 @@
     "id": "inject-ac-2",
     "name": "AC state: OFF",
     "topic": "GWY00013/message",
-    "payload": "{\"JsonPacketID\":4,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00021\",\"SlaveAddr\":1,\"currACState\":{\"Power\":0,\"Mode\":\"Cool\",\"FanSpeed\":3,\"Temperature\":23,\"AmbientTemperature(Digital)\":109,\"AmbientTemperature(Analog)\":27,\"SwingH\":0,\"SwingV\":0,\"OnTimer\":0,\"OffTimer\":0,\"Locking\":0,\"TempLockUpLimit\":30,\"TempLockLowLimit\":18}}",
+    "payload": "{\"JsonPacketID\":157,\"MsgSeqNo\":1,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00021\",\"ElementAddr\":21,\"NodeType\":1,\"SlaveAddr\":1,\"Label\":\"Reception AC\",\"IsEventDriven\":false,\"CtrlSetTemp\":230,\"CtrlOperatingMode\":0,\"ReturnAirTemp\":270,\"CompressorStatus\":0,\"FanStatus\":0,\"Comp1RunHours\":720,\"AlarmStatus\":0,\"ErrorCode\":0,\"ErrorMsg\":\"SUCCESS\"}",
     "x": 200,
     "y": 160
   },
@@ -589,7 +589,7 @@
     "id": "inject-ac-3",
     "name": "AC state: unregistered unit (rejected)",
     "topic": "GWY00013/message",
-    "payload": "{\"JsonPacketID\":4,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE09999\",\"SlaveAddr\":9,\"currACState\":{\"Power\":1,\"Mode\":\"Cool\",\"FanSpeed\":3,\"Temperature\":23,\"AmbientTemperature(Digital)\":109,\"AmbientTemperature(Analog)\":26,\"SwingH\":0,\"SwingV\":0,\"OnTimer\":0,\"OffTimer\":0,\"Locking\":0,\"TempLockUpLimit\":30,\"TempLockLowLimit\":18}}",
+    "payload": "{\"JsonPacketID\":157,\"MsgSeqNo\":1,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE09999\",\"ElementAddr\":21,\"NodeType\":1,\"SlaveAddr\":9,\"Label\":\"Unknown AC\",\"IsEventDriven\":false,\"CtrlSetTemp\":230,\"CtrlOperatingMode\":0,\"ReturnAirTemp\":260,\"CompressorStatus\":1,\"FanStatus\":1,\"Comp1RunHours\":720,\"AlarmStatus\":0,\"ErrorCode\":0,\"ErrorMsg\":\"SUCCESS\"}",
     "x": 240,
     "y": 220
   },

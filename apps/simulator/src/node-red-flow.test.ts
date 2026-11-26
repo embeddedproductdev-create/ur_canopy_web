@@ -102,7 +102,7 @@ describe("Node-RED monitor and test flow", () => {
       for (const inject of injects()) {
         const packet = JSON.parse(String(inject.payload)) as Record<string, unknown>;
         expect(validatePacket(packet).errors, String(inject.name)).toEqual([]);
-        expect(packet.currACState, String(inject.name)).toBeTypeOf("object");
+        expect(packet.JsonPacketID, String(inject.name)).toBe(157);
         expect(inject.topic).toBe(`${String(packet.GwySerNo)}/message`);
       }
     });
@@ -111,8 +111,8 @@ describe("Node-RED monitor and test flow", () => {
       expect(registered(packetOf("AC state: ON, cool 23").packet)).toBe(true);
       expect(registered(packetOf("AC state: OFF").packet)).toBe(true);
       expect(registered(packetOf("AC state: unregistered unit (rejected)").packet)).toBe(false);
-      expect(packetOf("AC state: ON, cool 23").packet.currACState).toMatchObject({ Power: 1, Mode: "Cool", Temperature: 23, "AmbientTemperature(Analog)": 26 });
-      expect(packetOf("AC state: OFF").packet.currACState).toMatchObject({ Power: 0, "AmbientTemperature(Analog)": 27 });
+      expect(packetOf("AC state: ON, cool 23").packet).toMatchObject({ CtrlSetTemp: 230, CtrlOperatingMode: 0, ReturnAirTemp: 260, FanStatus: 1, CompressorStatus: 1 });
+      expect(packetOf("AC state: OFF").packet).toMatchObject({ FanStatus: 0, CompressorStatus: 0, ReturnAirTemp: 270 });
     });
 
     it("publishes to the local broker", () => {

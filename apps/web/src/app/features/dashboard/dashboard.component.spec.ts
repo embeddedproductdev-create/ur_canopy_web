@@ -1,4 +1,5 @@
 import { TestBed } from "@angular/core/testing";
+import { provideRouter } from "@angular/router";
 import { of } from "rxjs";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
@@ -41,7 +42,7 @@ describe("DashboardComponent", () => {
     const port = { getDashboardOverview: () => of(overview) } as unknown as EnergyDataPort;
     TestBed.configureTestingModule({
       imports: [DashboardComponent],
-      providers: [{ provide: ENERGY_DATA, useValue: port }]
+      providers: [{ provide: ENERGY_DATA, useValue: port }, provideRouter([])]
     });
     TestBed.inject(AuthService).loginAs("platform_admin");
     const fixture = TestBed.createComponent(DashboardComponent);
@@ -98,6 +99,12 @@ describe("DashboardComponent", () => {
       { name: "Sample Factory", place: "Bengaluru, Karnataka", meters: "11/11 online", kwh: "1,234.25 kWh today", alerts: "1 open alert" }
     ]);
     expect(root.textContent).not.toContain("Total ACs");
+  });
+
+  it("links each location card to that site's Location page without moving the map", () => {
+    const root: HTMLElement = render().nativeElement;
+    const links = Array.from(root.querySelectorAll<HTMLAnchorElement>(".location-card a.location-open"));
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/location/site-pune", "/location/site-mumbai", "/location/site-bengaluru"]);
   });
 
   it("shows when each location was last heard from, or that it has never reported", () => {

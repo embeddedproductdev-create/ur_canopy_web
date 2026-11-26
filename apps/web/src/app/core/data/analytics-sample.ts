@@ -55,7 +55,9 @@ export const ANALYTICS_SAMPLE: AnalyticsData = {
     totalKw: 2147,
     deltaKwh: -140,
     today: [1450, 2600, 3300, 2400, 3500, 2500, 3150, 2300, 2900, 2500, 3050, 2800],
-    yesterday: [900, 1300, 2100, 3400, 3250, 2900, 2200, 3300, 2100, 2750, 2650, 3000]
+    yesterday: [900, 1300, 2100, 3400, 3250, 2900, 2200, 3300, 2100, 2750, 2650, 3000],
+    lastWeek: [1100, 1800, 2700, 2900, 3000, 2600, 2750, 2100, 2500, 2300, 2800, 2600],
+    deltaLastWeekKwh: 215
   },
   energySaved: {
     inr: MONTHLY_PATTERN,

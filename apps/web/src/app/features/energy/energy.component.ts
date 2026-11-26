@@ -4,17 +4,21 @@ import { ActivatedRoute, RouterLink } from "@angular/router";
 import type { ApexOptions } from "ng-apexcharts";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
-import { toDataScope, type SiteEnergy, type TrendPeriod } from "../../core/models";
+import { toDataScope, type SiteEnergy, type SiteEnergyPeriod } from "../../core/models";
+import { BackNavigationService } from "../../shared/layout/back-navigation.service";
+import { PageDetailService } from "../../shared/layout/page-detail.service";
 import { ApexViewComponent } from "../../shared/components/apex-view.component";
 import { CHART_COLORS, columnOptions, gaugeOptions, ringOptions } from "../analytics/analytics-charts";
 
-const PERIODS: readonly { readonly id: TrendPeriod; readonly label: string }[] = [
+const PERIODS: readonly { readonly id: SiteEnergyPeriod; readonly label: string }[] = [
   { id: "1d", label: "1 Day" },
   { id: "1w", label: "1 week" },
   { id: "1m", label: "1 Month" },
   { id: "3m", label: "3 Months" },
   { id: "6m", label: "6 Months" },
-  { id: "1y", label: "1 Year" }
+  { id: "1y", label: "1 Year" },
+  { id: "2y", label: "2 Year" },
+  { id: "3y", label: "3 Year" }
 ];
 
 /** The mains frequency gauge spans 45 to 55 Hz around the nominal 50 Hz. */
@@ -35,9 +39,13 @@ export class EnergyComponent implements OnInit {
   private readonly claims = inject(AuthService).claims;
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly pageDetail = inject(PageDetailService);
+  private readonly backNavigation = inject(BackNavigationService);
 
   readonly periods = PERIODS;
-  readonly period = signal<TrendPeriod>("1d");
+  readonly siteId = this.route.snapshot.paramMap.get("siteId") ?? "";
+  readonly backLink = ["/location", this.siteId];
+  readonly period = signal<SiteEnergyPeriod>("1d");
   readonly data = signal<SiteEnergy | null>(null);
   readonly loading = signal(true);
   readonly error = signal("");
@@ -55,11 +63,18 @@ export class EnergyComponent implements OnInit {
     return gaugeOptions(Math.round(percent), 220);
   });
 
+  /** The back arrow: returns to the page the user came from, else to the fallback page. */
+  goBack(event: Event): void {
+    event.preventDefault();
+    this.backNavigation.back(this.backLink);
+  }
+
   ngOnInit(): void {
+    this.destroyRef.onDestroy(() => this.pageDetail.siteName.set(null));
     this.load();
   }
 
-  choosePeriod(period: TrendPeriod): void {
+  choosePeriod(period: SiteEnergyPeriod): void {
     this.period.set(period);
     this.load();
   }
@@ -69,7 +84,7 @@ export class EnergyComponent implements OnInit {
   }
 
   voltageText(voltage: number | null): string {
-    return this.format(voltage, 2, " V");
+    return this.format(voltage, 2, "");
   }
 
   private format(value: number | null, digits: number, unit: string): string {
@@ -78,7 +93,7 @@ export class EnergyComponent implements OnInit {
 
   private load(): void {
     const claims = this.claims();
-    const siteId = this.route.snapshot.paramMap.get("siteId") ?? "";
+    const siteId = this.siteId;
     if (claims === null) {
       this.error.set("Sign in again to view this page.");
       this.loading.set(false);
@@ -91,6 +106,7 @@ export class EnergyComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
+          this.pageDetail.siteName.set(data.site.name);
           this.data.set(data);
           this.loading.set(false);
         },

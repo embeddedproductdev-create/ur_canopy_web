@@ -159,11 +159,25 @@ export interface GroupCommandAckPacket extends PacketBase {
   Seq: number | string;
 }
 
+/**
+ * Periodic status of a Suman AC controller on an RS485 node (RS485 document, section 9.5). The controller is
+ * identified by gateway, node and Modbus slave address. Temperatures are in the controller's own unit.
+ */
+export interface SumanAcStatusPacket extends PacketBase {
+  JsonPacketID: 157;
+  NodeType: 1;
+  SlaveAddr: number;
+  Label?: string;
+  IsEventDriven?: boolean;
+  [field: string]: unknown;
+}
+
 export type AcPacket =
   | AcCommandPacket
   | AcCommandAckPacket
   | AcManualRemoteEventPacket
-  | GroupCommandAckPacket;
+  | GroupCommandAckPacket
+  | SumanAcStatusPacket;
 
 export type DevicePacket =
   | NodeProvisionPacket
@@ -186,7 +200,8 @@ export type PacketHandlerName =
   | "acCommand"
   | "acCommandAck"
   | "acManualRemoteEvent"
-  | "groupCommandAck";
+  | "groupCommandAck"
+  | "sumanAcStatus";
 
 export interface ParameterCatalogEntry {
   ParamIdx: number;

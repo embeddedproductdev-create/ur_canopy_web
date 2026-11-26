@@ -87,6 +87,83 @@ function storeWithAcCollection(overrides: Record<string, unknown> = {}) {
   return { store, calls, stored };
 }
 
+describe("MongoMeterStore AC history", () => {
+  it("reads one AC's reports in a time range, oldest first, from the state events", async () => {
+    const calls: Array<{ filter: Document; sort?: Document }> = [];
+    const acEvents = {
+      find: (filter: Document) => {
+        const call: { filter: Document; sort?: Document } = { filter };
+        calls.push(call);
+        return {
+          sort: (sort: Document) => {
+            call.sort = sort;
+            return {
+              toArray: async () => [
+                { receivedAt: new Date("2026-11-20T01:00:00.000Z"), currACState: { Power: 1 } },
+                { receivedAt: new Date("2026-11-20T01:01:00.000Z") },
+              ],
+            };
+          },
+        };
+      },
+    } as unknown as Collection<Document>;
+    const none = {} as unknown as Collection<Document>;
+    const Store = MongoMeterStore as unknown as new (...args: unknown[]) => MongoMeterStore;
+    const store = new Store({} as MongoClient, none, none, none, none, none, none, none, none, none, none, acEvents);
+    const from = new Date("2026-11-20T00:00:00.000Z");
+    const to = new Date("2026-11-21T00:00:00.000Z");
+    const history = await store.acHistory({ tenantId: "tenant-001", acId: "ac-1", from, to });
+    expect(history).toEqual([
+      { receivedAt: new Date("2026-11-20T01:00:00.000Z"), state: { Power: 1 } },
+      { receivedAt: new Date("2026-11-20T01:01:00.000Z"), state: {} },
+    ]);
+    expect(calls[0]).toEqual({ filter: { tenantId: "tenant-001", acId: "ac-1", receivedAt: { $gte: from, $lt: to } }, sort: { receivedAt: 1 } });
+  });
+});
+
+describe("MongoMeterStore AC nodes available for registration", () => {
+  function storeWithNodes(nodes: Document[], units: Document[]) {
+    const finds: Array<{ collection: string; filter: Document }> = [];
+    const collection = (name: string, docs: Document[]) =>
+      ({
+        find: (filter: Document) => {
+          finds.push({ collection: name, filter });
+          return { sort: () => ({ toArray: async () => docs }), toArray: async () => docs };
+        },
+      }) as unknown as Collection<Document>;
+    const none = {} as unknown as Collection<Document>;
+    const Store = MongoMeterStore as unknown as new (...args: unknown[]) => MongoMeterStore;
+    // client, gateways, meters, commands, nodeSequences, nodes, sites, alerts, readings, meterStatus, acUnits
+    const store = new Store({} as MongoClient, none, none, none, none, collection("nodes", nodes), none, none, none, none, collection("ac_units", units));
+    return { store, finds };
+  }
+
+  it("asks for provisioned IR AC (type 0) and RS485 (type 1) nodes of the company; drops IR nodes an enabled AC uses, keeps RS485 nodes", async () => {
+    const { store, finds } = storeWithNodes(
+      [
+        { GwySerNo: "GWY00013", NodeSerNo: "NODE00001", ElementAddr: 5, NodeType: 0, siteId: "site-001" },
+        { GwySerNo: "GWY00013", NodeSerNo: "NODE00002", ElementAddr: 7, NodeType: 0, siteId: "site-001" },
+        { GwySerNo: "GWY00013", NodeSerNo: "NODE00021", ElementAddr: 21, NodeType: 1, siteId: "site-001" },
+      ],
+      [
+        { GwySerNo: "GWY00013", NodeSerNo: "NODE00001" },
+        { GwySerNo: "GWY00013", NodeSerNo: "NODE00021" },
+      ],
+    );
+    expect(await store.listAvailableAcNodes("tenant-001", ["site-001"])).toEqual([
+      { GwySerNo: "GWY00013", NodeSerNo: "NODE00002", ElementAddr: 7, NodeType: 0, siteId: "site-001" },
+      { GwySerNo: "GWY00013", NodeSerNo: "NODE00021", ElementAddr: 21, NodeType: 1, siteId: "site-001" },
+    ]);
+    expect(finds.find((call) => call.collection === "nodes")?.filter).toEqual({
+      tenantId: "tenant-001",
+      NodeType: { $in: [0, 1] },
+      provisioned: true,
+      siteId: { $in: ["site-001"] },
+    });
+    expect(finds.find((call) => call.collection === "ac_units")?.filter).toEqual({ tenantId: "tenant-001", enabled: true });
+  });
+});
+
 const acDocument = {
   acId: "ac-GWY00013-NODE00001-3",
   tenantId: "tenant-001",
@@ -341,5 +418,48 @@ describe("MongoMeterStore.applyAcknowledged", () => {
     await store.applyAcknowledged(command);
     const written = { ...updates[0]!.$setOnInsert, ...updates[0]!.$set };
     expect(written).toMatchObject({ ElementAddr: 5, NodeType: 1, SlaveAddr: 9, siteName: "Sample Office", enabled: true });
+  });
+});
+
+describe("MongoMeterStore alert writes", () => {
+  function storeWithAlerts(found: Document | null) {
+    const calls = { insert: [] as Document[], update: [] as Array<{ filter: Document; update: Document }> };
+    const alerts = {
+      insertOne: async (doc: Document) => void calls.insert.push(doc),
+      findOneAndUpdate: async (filter: Document, update: Document) => {
+        calls.update.push({ filter, update });
+        return found;
+      },
+    } as unknown as Collection<Document>;
+    const sites = { findOne: async () => ({ name: "Poonam" }) } as unknown as Collection<Document>;
+    const none = {} as unknown as Collection<Document>;
+    const Store = MongoMeterStore as unknown as new (...args: unknown[]) => MongoMeterStore;
+    return { store: new Store({} as MongoClient, none, none, none, none, none, sites, alerts), calls };
+  }
+
+  it("stores an alert with its rule and device", async () => {
+    const { store, calls } = storeWithAlerts(null);
+    await store.insertAlert({
+      id: "ALR-1", tenantId: "t", siteId: "s", siteName: "Poonam", deviceName: "AC 01", deviceType: "AC", category: "Device offline",
+      message: "m", severity: "warning", status: "open", createdAt: new Date(0), ruleKey: "device_offline", deviceId: "ac-1",
+    });
+    expect(calls.insert[0]).toMatchObject({ alertId: "ALR-1", ruleKey: "device_offline", deviceId: "ac-1", status: "open" });
+  });
+
+  it("changes the status inside the caller's company and sites, and records the time", async () => {
+    const at = new Date("2026-11-26T10:00:00Z");
+    const { store, calls } = storeWithAlerts({
+      alertId: "ALR-1", tenantId: "t", siteId: "s", deviceName: "AC 01", deviceType: "AC", category: "c", message: "m",
+      severity: "warning", status: "acknowledged", createdAt: new Date(0), acknowledgedAt: at,
+    });
+    const updated = await store.setAlertStatus("t", ["s"], "ALR-1", "acknowledged", at);
+    expect(calls.update[0]?.filter).toMatchObject({ tenantId: "t", siteId: { $in: ["s"] } });
+    expect(calls.update[0]?.update).toEqual({ $set: { status: "acknowledged", acknowledgedAt: at } });
+    expect(updated).toMatchObject({ id: "ALR-1", siteName: "Poonam", acknowledgedAt: at });
+  });
+
+  it("returns null when no alert matches", async () => {
+    const { store } = storeWithAlerts(null);
+    expect(await store.setAlertStatus("t", null, "nope", "resolved", new Date())).toBeNull();
   });
 });

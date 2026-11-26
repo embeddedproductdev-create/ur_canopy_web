@@ -1,0 +1,77 @@
+<section class="report-page">
+  <header class="report-head">
+    <a class="back-link" [routerLink]="backLink" (click)="goBack($event)" aria-label="Back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></a>
+    <h2 class="report-ac">{{ data()?.unit?.name ?? "" }}</h2>
+  </header>
+
+  @if (loading() && !data()) {
+    <div class="report-state"><span class="loading-spinner"></span> Loading the report…</div>
+  } @else if (error()) {
+    <div class="report-state error-state" role="alert">
+      <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+      <span>{{ error() }}</span>
+      <button class="retry" type="button" (click)="retry()">Try again</button>
+    </div>
+  } @else if (data()) {
+    <div class="report-columns">
+      <div class="report-left">
+        <article class="report-card temperature-card">
+          <h3>Average Set Temperature.</h3>
+          @if (hasReports()) {
+            <app-apex-view [options]="temperatureOptions()" />
+            <p class="chart-caption">{{ caption() }}</p>
+          } @else {
+            <p class="no-reports">No reports from this AC in this period.</p>
+          }
+        </article>
+        <article class="report-card info-card">
+          <h3>AC’s Info</h3>
+          <div class="info-table">
+            @for (row of info(); track row.label) {
+              <div class="info-row"><span class="info-label">{{ row.label }}</span><span class="info-value">{{ row.value }}</span></div>
+            }
+          </div>
+        </article>
+      </div>
+
+      <div class="report-right">
+        <article class="report-card hours-card">
+          <div class="hours-head">
+            <h3>Running Hours</h3>
+            <div class="pill-row" role="group" aria-label="Period">
+              @for (item of periods; track item.id) {
+                <button type="button" class="period-pill" [attr.aria-pressed]="period() === item.id" (click)="choosePeriod(item.id)">{{ item.label }}</button>
+              }
+            </div>
+          </div>
+          @if (hasReports()) {
+            <app-apex-view [options]="hoursOptions()" />
+          } @else {
+            <p class="no-reports">No reports from this AC in this period.</p>
+          }
+        </article>
+        <article class="report-card alerts-card">
+          <div class="alerts-head"><h3>Alerts</h3></div>
+          <div class="table-scroll">
+            <table class="alerts-table">
+              <thead><tr><th>Date</th><th>AC</th><th>Error</th><th>Type</th><th>Location</th><th>Fixed</th></tr></thead>
+              <tbody>
+                @for (alert of alertRows(); track $index) {
+                  <tr class="alert-row">
+                    <td>{{ alert.day }}</td>
+                    <td>{{ alert.ac }}</td>
+                    <td class="error-cell">{{ alert.error }}</td>
+                    <td>{{ alert.type }}</td>
+                    <td>{{ alert.location }}</td>
+                    <td class="fixed-cell"><span class="fixed-chip" [class.yes]="alert.fixed">{{ alert.fixed ? "yes" : "no" }}</span></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (alertRows().length === 0) { <p class="no-alerts">No alerts for this AC.</p> }
+        </article>
+      </div>
+    </div>
+  }
+</section>

@@ -2,10 +2,13 @@ import { Injectable } from "@angular/core";
 import { BehaviorSubject, delay, map, Observable, of, tap, throwError } from "rxjs";
 import {
   SAMPLE_SITES,
+  type AcNodeOption,
+  type AcReport,
   type AcUnit,
   type AcUnitInput,
   type ComparisonResult,
   type SiteEnergy,
+  type SiteEnergyPeriod,
   type TrendPeriod,
   type SiteInput,
   type AnalyticsData,
@@ -226,7 +229,43 @@ function sampleAcUnits(): AcUnit[] {
   ];
 }
 
+/** Monthly sample series for the 2 and 3 year periods of the Energy Consumption page. */
+function longSeries(period: "2y" | "3y"): { labels: string[]; store1: number[] } {
+  const months = period === "2y" ? 24 : 36;
+  const now = new Date();
+  const labels = Array.from({ length: months }, (_, i) => {
+    const month = new Date(now.getFullYear(), now.getMonth() - (months - 1 - i), 1);
+    return `${MONTH_NAMES[month.getMonth()]} ${String(month.getFullYear()).slice(2)}`;
+  });
+  return { labels, store1: labels.map((_, i) => 400 + ((i * 37) % 300)) };
+}
+
 const AC_WRITER_ROLES: readonly string[] = ["platform_admin", "company_admin"];
+
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Bucket labels of a demo AC report: hours for a day, days up to a month, months beyond. */
+function mockReportLabels(period: TrendPeriod): string[] {
+  const now = new Date();
+  if (period === "1d") return Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, "0")}:00`);
+  if (period === "1w" || period === "1m") {
+    const count = period === "1w" ? 7 : 30;
+    return Array.from({ length: count }, (_, i) => {
+      const day = new Date(now.getTime() - (count - 1 - i) * 86_400_000);
+      return `${day.getDate()} ${MONTH_NAMES[day.getMonth()]}`;
+    });
+  }
+  const count = period === "3m" ? 3 : period === "6m" ? 6 : 12;
+  return Array.from({ length: count }, (_, i) => MONTH_NAMES[(now.getMonth() - (count - 1 - i) + 120) % 12] ?? "");
+}
+
+/** Provisioned AC nodes the demo offers in the Serial No dropdown until an AC uses them. */
+const MOCK_AC_NODES: ReadonlyArray<Omit<AcNodeOption, "siteName">> = [
+  { gatewaySerial: "GWY00013", nodeSerial: "NODE00030", elementAddress: 7, nodeType: 0, siteId: "site-pune" },
+  { gatewaySerial: "GWY00013", nodeSerial: "NODE00021", elementAddress: 21, nodeType: 1, siteId: "site-pune" },
+  { gatewaySerial: "GWY00022", nodeSerial: "NODE00040", elementAddress: 5, nodeType: 0, siteId: "site-mumbai" },
+  { gatewaySerial: "GWY00031", nodeSerial: "NODE00050", elementAddress: 9, nodeType: 0, siteId: "site-bengaluru" }
+];
 
 const DASHBOARD_SAMPLE: DashboardData = {
   kpis: [
@@ -264,6 +303,7 @@ export class MockEnergyDataService implements EnergyDataPort {
   private nextMeterId = 1;
   private readonly commandHistory: MeterCommandRecord[] = [];
   private acUnits: AcUnit[] = sampleAcUnits();
+
   private sites: Site[] = [...SAMPLE_SITES];
   private nextSiteNumber = 1;
 
@@ -307,15 +347,16 @@ export class MockEnergyDataService implements EnergyDataPort {
     return of(undefined).pipe(delay(150));
   }
 
-  getSiteEnergy(scope: DataScope, siteId: string, period: TrendPeriod): Observable<SiteEnergy> {
+  getSiteEnergy(scope: DataScope, siteId: string, period: SiteEnergyPeriod): Observable<SiteEnergy> {
     const site = this.scopeSites(scope).find((candidate) => candidate.id === siteId);
-    const series = ANALYTICS_SAMPLE.comparison?.[period];
+    const series = period === "2y" || period === "3y" ? longSeries(period) : ANALYTICS_SAMPLE.comparison?.[period];
     if (site === undefined || series === undefined) return throwError(() => new Error("Site not found."));
     return of({
       site: { id: site.id, name: site.name },
       period,
       labels: series.labels,
       kwh: series.store1,
+      totals: { todayKwh: 1200, yesterdayKwh: 1500, monthKwh: 59500 },
       powerFactor: 0.92,
       frequencyHz: 50.01,
       voltages: [
@@ -346,6 +387,49 @@ export class MockEnergyDataService implements EnergyDataPort {
     return of(this.visibleAcUnits(scope)).pipe(delay(150));
   }
 
+  getAcReport(scope: DataScope, acId: string, period: TrendPeriod): Observable<AcReport> {
+    const unit = this.visibleAcUnits(scope).find((candidate) => candidate.id === acId);
+    if (unit === undefined) return throwError(() => new Error("AC unit not found."));
+    const labels = mockReportLabels(period);
+    const base = unit.state?.setTemperature ?? 24;
+    const perBucketHours = period === "1d" ? 0.6 : period === "1w" || period === "1m" ? 8 : 240;
+    return of({
+      period,
+      unit: {
+        id: unit.id,
+        name: unit.name,
+        siteName: unit.siteName,
+        installedAt: unit.lastSeenAt ?? new Date(Date.now() - 45 * 86_400_000).toISOString(),
+        make: unit.details?.make ?? null,
+        type: unit.details?.type ?? null,
+        deviceType: unit.details?.deviceType ?? null,
+        tonnage: unit.details?.tonnage ?? null
+      },
+      temperature: {
+        labels,
+        set: labels.map(() => base),
+        room: labels.map((_, index) => Math.round((base + Math.sin(index) * 1.4) * 10) / 10)
+      },
+      runningHours: { labels, hours: labels.map((_, index) => Math.round(perBucketHours * (0.5 + ((index * 7) % 10) / 10) * 100) / 100) },
+      alerts: [],
+      alertCount: { open: 0, total: 0 }
+    } satisfies AcReport).pipe(delay(200));
+  }
+
+  getAvailableAcNodes(scope: DataScope): Observable<readonly AcNodeOption[]> {
+    if (!AC_WRITER_ROLES.includes(scope.role)) {
+      return throwError(() => new Error("Your role cannot change AC units."));
+    }
+    const siteIds = new Set(this.scopeSites(scope).map((site) => site.id));
+    const used = new Set(this.acUnits.map((unit) => `${unit.gatewaySerial}|${unit.nodeSerial}`));
+    const siteName = (id: string) => this.scopeSites(scope).find((site) => site.id === id)?.name ?? id;
+    return of(
+      MOCK_AC_NODES.filter((node) => siteIds.has(node.siteId) && (node.nodeType === 1 || !used.has(`${node.gatewaySerial}|${node.nodeSerial}`))).map(
+        (node) => ({ ...node, siteName: siteName(node.siteId) })
+      )
+    ).pipe(delay(150));
+  }
+
   saveAcUnit(scope: DataScope, input: AcUnitInput, acId?: string): Observable<AcUnit> {
     if (!AC_WRITER_ROLES.includes(scope.role)) {
       return throwError(() => new Error("Your role cannot change AC units."));
@@ -359,7 +443,7 @@ export class MockEnergyDataService implements EnergyDataPort {
     }
     const site = this.scopeSites(scope).find((candidate) => candidate.id === input.siteId);
     if (site === undefined) return throwError(() => new Error("That site was not found among your sites."));
-    const id = `ac-${input.gatewaySerial}-${input.nodeSerial}-${input.slaveAddress}`;
+    const id = `ac-${input.gatewaySerial}-${input.nodeSerial}-${input.slaveAddress ?? 1}`;
     if (this.acUnits.some((unit) => unit.id === id)) {
       return throwError(() => new Error("An AC unit with this gateway, node and slave address is already registered."));
     }
@@ -370,7 +454,7 @@ export class MockEnergyDataService implements EnergyDataPort {
       siteName: site.name,
       gatewaySerial: input.gatewaySerial,
       nodeSerial: input.nodeSerial,
-      slaveAddress: input.slaveAddress,
+      slaveAddress: input.slaveAddress ?? 1,
       location: input.location,
       details: input.details,
       online: false,
@@ -466,10 +550,21 @@ export class MockEnergyDataService implements EnergyDataPort {
     return of(matches.length === 0 ? ANALYTICS_EMPTY : ANALYTICS_SAMPLE).pipe(delay(260));
   }
 
+  private alerts: EnergyAlert[] = [...INITIAL_ALERTS];
+
+  updateAlertStatus(scope: DataScope, alertId: string, status: "acknowledged" | "resolved"): Observable<EnergyAlert> {
+    const current = this.alerts.find((alert) => alert.id === alertId && this.isInScope(scope, alert.tenantId, alert.siteId));
+    if (current === undefined) return throwError(() => new Error("Alert not found."));
+    const at = new Date().toISOString();
+    const updated: EnergyAlert = { ...current, status, ...(status === "acknowledged" ? { acknowledgedAt: at } : { resolvedAt: at }) };
+    this.alerts = this.alerts.map((alert) => (alert.id === alertId ? updated : alert));
+    return of(updated).pipe(delay(150));
+  }
+
   getAlerts(scope: DataScope, query: AlertQuery): Observable<readonly EnergyAlert[]> {
     const term = query.search.trim().toLocaleLowerCase();
     return of(
-      INITIAL_ALERTS.filter((alert) => this.isInScope(scope, alert.tenantId, alert.siteId))
+      this.alerts.filter((alert) => this.isInScope(scope, alert.tenantId, alert.siteId))
         .filter((alert) => query.status === "all" || alert.status === query.status)
         .filter((alert) =>
           term.length === 0
@@ -482,7 +577,7 @@ export class MockEnergyDataService implements EnergyDataPort {
   }
 
   getNotifications(scope: DataScope): Observable<AlertNotificationFeed> {
-    const openAlerts = INITIAL_ALERTS
+    const openAlerts = this.alerts
       .filter(
         (alert) =>
           alert.status === "open" &&
@@ -524,7 +619,7 @@ export class MockEnergyDataService implements EnergyDataPort {
       siteName: site.name,
       gatewaySerial: input.gatewaySerial.trim(),
       nodeSerial: input.nodeSerial.trim(),
-      slaveAddress: input.slaveAddress,
+      slaveAddress: input.slaveAddress ?? 1,
       label: input.label.trim(),
       status: existing?.status ?? "online",
       lastSeen: existing?.lastSeen ?? new Date().toISOString(),

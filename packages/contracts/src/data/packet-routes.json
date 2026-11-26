@@ -15,5 +15,6 @@
   "119": "groupCommandAck",
   "120": "groupCommandAck",
   "20": "groupCommandAck",
-  "21": "groupCommandAck"
+  "21": "groupCommandAck",
+  "157": "sumanAcStatus"
 }

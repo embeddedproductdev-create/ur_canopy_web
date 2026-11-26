@@ -1,9 +1,10 @@
+import { provideRouter } from "@angular/router";
 import { TestBed } from "@angular/core/testing";
 import { Observable, of, throwError } from "rxjs";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
 import type { EnergyDataPort } from "../../core/data/energy-data.port";
-import type { AcUnit, AcUnitInput, Site } from "../../core/models";
+import type { AcNodeOption, AcUnit, AcUnitInput, Site } from "../../core/models";
 import { AcListComponent } from "./ac-list.component";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -12,17 +13,6 @@ const SITES: readonly Site[] = [
   { id: "site-001", tenantId: "t1", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West" },
   { id: "site-002", tenantId: "t1", name: "Sample Mall", state: "Maharashtra", city: "Mumbai", zone: "West" }
 ];
-
-const NO_DETAILS = {
-  make: null,
-  type: null,
-  tonnage: null,
-  deviceType: null,
-  hazardMinTemp: null,
-  hazardMaxTemp: null,
-  tempLock: false,
-  filterCleaningDate: null
-};
 
 const RECEPTION: AcUnit = {
   id: "ac-GWY00013-NODE00021-1",
@@ -53,7 +43,17 @@ const ATRIUM: AcUnit = {
   state: null
 };
 
+const NODE_MALL: AcNodeOption = { gatewaySerial: "GWY00014", nodeSerial: "NODE00099", elementAddress: 5, nodeType: 0, siteId: "site-002", siteName: "Sample Mall" };
+const NODE_OFFICE: AcNodeOption = { gatewaySerial: "GWY00013", nodeSerial: "NODE00030", elementAddress: 7, nodeType: 0, siteId: "site-001", siteName: "Sample Office" };
+const NODE_RS485: AcNodeOption = { gatewaySerial: "GWY00013", nodeSerial: "NODE00021", elementAddress: 21, nodeType: 1, siteId: "site-001", siteName: "Sample Office" };
+
 class FakePort {
+  nodes: readonly AcNodeOption[] = [NODE_MALL, NODE_OFFICE, NODE_RS485];
+  nodeLoads = 0;
+  getAvailableAcNodes = (): Observable<readonly AcNodeOption[]> => {
+    this.nodeLoads += 1;
+    return of(this.nodes);
+  };
   units: readonly AcUnit[] = [RECEPTION, ATRIUM];
   loads = 0;
   saved: Array<{ input: AcUnitInput; acId: string | undefined }> = [];
@@ -82,7 +82,7 @@ describe("AcListComponent", () => {
   function render(role: "company_admin" | "viewer" | "site_manager" = "company_admin") {
     TestBed.configureTestingModule({
       imports: [AcListComponent],
-      providers: [{ provide: ENERGY_DATA, useValue: port as unknown as EnergyDataPort }]
+      providers: [provideRouter([]), { provide: ENERGY_DATA, useValue: port as unknown as EnergyDataPort }]
     });
     TestBed.inject(AuthService).loginAs(role);
     const fixture = TestBed.createComponent(AcListComponent);
@@ -92,19 +92,6 @@ describe("AcListComponent", () => {
 
   const text = (parent: Element, selector: string) => parent.querySelector(selector)?.textContent?.replace(/\s+/g, " ").trim();
   const click = (root: HTMLElement, selector: string) => root.querySelector<HTMLElement>(selector)!.click();
-  function type(root: HTMLElement, control: string, value: string) {
-    const element = root.querySelector<HTMLInputElement | HTMLSelectElement>(`[formControlName="${control}"]`)!;
-    element.value = value;
-    element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? "change" : "input"));
-  }
-  function fillValidForm(root: HTMLElement) {
-    type(root, "name", "Server room AC");
-    type(root, "siteId", "site-002");
-    type(root, "gatewaySerial", "GWY00014");
-    type(root, "nodeSerial", "NODE00099");
-    type(root, "slaveAddress", "7");
-    type(root, "locationLabel", "Mumbai Mall, server room");
-  }
 
   beforeEach(() => {
     port = new FakePort();
@@ -116,41 +103,84 @@ describe("AcListComponent", () => {
   });
 
   describe("the list", () => {
-    it("shows each unit's site, location, status, power, temperatures and last packet", () => {
+    it("lists each AC with its number, name, set temperature and Online/Offline status, as in the design", () => {
       const { root } = render();
       const rows = Array.from(root.querySelectorAll(".ac-row")).map((row) => ({
+        index: text(row, ".ac-index"),
         name: text(row, ".ac-name"),
-        site: text(row, ".ac-site"),
-        location: text(row, ".ac-location"),
+        set: text(row, ".ac-set"),
         status: text(row, ".ac-status"),
-        power: text(row, ".ac-power"),
-        temps: text(row, ".ac-temps"),
-        seen: text(row, ".ac-seen")
+        online: row.querySelector(".ac-status")?.classList.contains("online")
       }));
       expect(rows).toEqual([
-        {
-          name: "Reception AC",
-          site: "Sample Office",
-          location: "Pune Office, ground floor",
-          status: "Online",
-          power: "ON · COOL",
-          temps: "23 °C set · 23.4 °C room",
-          seen: "2 min ago"
-        },
-        {
-          name: "Atrium AC",
-          site: "Sample Mall",
-          location: "Mumbai Mall, atrium",
-          status: "Offline",
-          power: "—",
-          temps: "—",
-          seen: "No packets yet"
-        }
+        { index: "01", name: "Reception AC", set: "23°", status: "Online", online: true },
+        { index: "02", name: "Atrium AC", set: "—", status: "Offline", online: false }
       ]);
     });
 
-    it("summarises how many units there are and how many are online", () => {
-      expect(text(render().root, ".ac-summary")).toBe("2 units · 1 online");
+    it("shows the details of the first AC in the panel: name, device, model, location, hazard limits and filter counter", () => {
+      const { root } = render();
+      expect(text(root, ".detail-name")).toBe("Reception AC");
+      expect(text(root, ".detail-device .detail-value")).toBe("NODE00021 · 1");
+      expect(text(root, ".detail-model .detail-value")).toBe("Samsung Ductable");
+      expect(text(root, ".detail-location .detail-value")).toBe("Pune Office, ground floor");
+      expect(text(root, ".hazard-max")).toBe("32");
+      expect(text(root, ".hazard-min")).toBe("16");
+      const days = Math.max(0, Math.floor((Date.now() - Date.parse("2026-11-01T00:00:00Z")) / 86_400_000));
+      expect(root.querySelector<HTMLInputElement>(".clean-filter-value")?.value).toBe(`${days}/365`);
+    });
+
+    it("shows another AC's details when its row is chosen, with a dash for what was never recorded", () => {
+      const { fixture, root } = render();
+      root.querySelectorAll<HTMLElement>(".ac-row")[1]!.click();
+      fixture.detectChanges();
+      expect(text(root, ".detail-name")).toBe("Atrium AC");
+      expect(text(root, ".detail-model .detail-value")).toBe("—");
+      expect(text(root, ".hazard-max")).toBe("—");
+      expect(root.querySelector<HTMLInputElement>(".clean-filter-value")?.value).toBe("—/365");
+    });
+
+    it("narrows the list to one location with the location filter", () => {
+      const { fixture, root } = render();
+      const select = root.querySelector<HTMLSelectElement>(".location-filter")!;
+      expect(Array.from(select.options).map((option) => option.textContent?.trim())).toEqual(["Location", "Sample Mall", "Sample Office"]);
+      select.value = "Sample Mall";
+      select.dispatchEvent(new Event("change"));
+      fixture.detectChanges();
+      expect(Array.from(root.querySelectorAll(".ac-row .ac-name")).map((name) => name.textContent?.trim())).toEqual(["Atrium AC"]);
+      expect(text(root, ".detail-name")).toBe("Atrium AC");
+    });
+
+    it("opens a menu on each row with Details and Remove (the report is on the Location page now)", () => {
+      const { fixture, root } = render();
+      expect(root.querySelector(".row-menu")).toBeNull();
+      click(root, ".ac-menu-button");
+      fixture.detectChanges();
+      const items = Array.from(root.querySelectorAll(".row-menu .menu-item")).map((item) => item.textContent?.trim());
+      expect(items).toEqual(["Details", "Remove"]);
+      expect(root.querySelector(".row-menu a.menu-report")).toBeNull();
+    });
+
+    it("resets the filter counter after confirmation: the cleaning date becomes today and the rest is kept", () => {
+      const { fixture, root } = render();
+      click(root, ".filter-reset");
+      fixture.detectChanges();
+      expect(port.saved).toHaveSize(0);
+      click(root, ".confirm-yes");
+      fixture.detectChanges();
+      expect(port.saved).toHaveSize(1);
+      expect(port.saved[0]?.acId).toBe(RECEPTION.id);
+      expect(port.saved[0]?.input.details).toEqual({ ...RECEPTION.details!, filterCleaningDate: new Date().toISOString().slice(0, 10) });
+    });
+
+    it("does not reset anything when the confirmation is cancelled", () => {
+      const { fixture, root } = render();
+      click(root, ".filter-reset");
+      fixture.detectChanges();
+      click(root, ".confirm-no");
+      fixture.detectChanges();
+      expect(port.saved).toHaveSize(0);
+      expect(root.querySelector("app-confirm-dialog")).toBeNull();
     });
 
     it("tells the user there are no units yet", () => {
@@ -173,249 +203,72 @@ describe("AcListComponent", () => {
     it("hides every change control from people who cannot change units", () => {
       for (const role of ["viewer", "site_manager"] as const) {
         TestBed.resetTestingModule();
-        const { root } = render(role);
+        const { fixture, root } = render(role);
         expect(root.querySelector(".add-ac")).withContext(role).toBeNull();
         expect(root.querySelector(".ac-edit")).withContext(role).toBeNull();
         expect(root.querySelector(".ac-remove")).withContext(role).toBeNull();
+        expect(root.querySelector(".filter-reset")).withContext(role).toBeNull();
         expect(root.querySelectorAll(".ac-row")).withContext(role).toHaveSize(2);
+        fixture.detectChanges();
+        expect(root.querySelector(".ac-menu-button")).withContext(role).toBeNull();
       }
     });
   });
 
-  describe("registering a unit", () => {
-    it("opens an empty form with the first site chosen", () => {
-      const { fixture, root } = render();
-      click(root, ".add-ac");
-      fixture.detectChanges();
-      expect(root.querySelector("form.ac-form")).not.toBeNull();
-      expect(root.querySelector<HTMLSelectElement>("[formControlName='siteId']")?.value).toBe("site-001");
-      expect(root.querySelector<HTMLInputElement>("[formControlName='name']")?.value).toBe("");
+  describe("navigating to the details page", () => {
+    it("opens Add New Ac Unit from the Add New AC button, and offers it to administrators only", () => {
+      const { root } = render();
+      expect(root.querySelector("a.add-ac")?.getAttribute("href")).toBe("/settings/ac/new");
+      expect(root.querySelector("a.add-ac")?.textContent?.trim()).toBe("Add New AC");
+      TestBed.resetTestingModule();
+      expect(render("site_manager").root.querySelector(".add-ac")).toBeNull();
     });
 
-    it("does not send anything while required fields are missing, and says what is wrong", () => {
+    it("has Add New AC in the list header for administrators, so it is easy to find", () => {
+      const { root } = render();
+      expect(root.querySelector(".settings-head a.add-ac")?.getAttribute("href")).toBe("/settings/ac/new");
+      expect(root.querySelector(".settings-head a.add-ac")?.textContent?.trim()).toBe("Add New AC");
+      TestBed.resetTestingModule();
+      expect(render("site_manager").root.querySelector(".settings-head .add-ac")).toBeNull();
+    });
+
+    it("opens the selected AC's details page from its pencil", () => {
+      const { root } = render();
+      expect(root.querySelector("a.ac-edit")?.getAttribute("href")).toBe("/settings/ac/" + RECEPTION.id);
+    });
+
+    it("opens an AC's details page from the row menu", () => {
       const { fixture, root } = render();
-      click(root, ".add-ac");
+      click(root, ".ac-menu-button");
       fixture.detectChanges();
-      click(root, "button[type='submit']");
+      expect(root.querySelector("a.menu-details")?.getAttribute("href")).toBe("/settings/ac/" + RECEPTION.id);
+    });
+
+    it("opens the details page when a row's name is clicked", () => {
+      const { root } = render();
+      expect(root.querySelector(".ac-row a.ac-name-link")?.getAttribute("href")).toBe("/settings/ac/" + RECEPTION.id);
+    });
+
+    it("keeps Add to Network on the details card, but it is not a way to create an AC and does nothing", () => {
+      const { fixture, root } = render();
+      const button = root.querySelector<HTMLElement>(".detail-actions .add-network");
+      expect(button?.textContent?.trim()).toBe("Add to Network");
+      expect(button?.tagName).toBe("BUTTON");
+      expect(button?.getAttribute("aria-disabled")).toBe("true");
+      expect(root.querySelector(".detail-card a.add-ac")).toBeNull();
+      expect(root.querySelector(".detail-actions [href]")).toBeNull();
+      button!.click();
       fixture.detectChanges();
       expect(port.saved).toHaveSize(0);
-      expect(root.querySelectorAll(".validation-error").length).toBeGreaterThan(0);
-      expect(root.querySelector(".form-error")?.textContent).toContain("Check the highlighted fields");
+      expect(port.removed).toEqual([]);
+      expect(root.querySelector("[role='alertdialog']")).toBeNull();
     });
 
-    it("rejects a slave address outside 1 to 247", () => {
-      const { fixture, root } = render();
-      click(root, ".add-ac");
-      fixture.detectChanges();
-      fillValidForm(root);
-      type(root, "slaveAddress", "300");
-      fixture.detectChanges();
-      click(root, "button[type='submit']");
-      fixture.detectChanges();
-      expect(port.saved).toHaveSize(0);
-    });
-
-    it("requires every field: each one left empty blocks the save", () => {
-      for (const field of ["name", "siteId", "gatewaySerial", "nodeSerial", "slaveAddress", "locationLabel"]) {
-        TestBed.resetTestingModule();
-        port = new FakePort();
-        const { fixture, root } = render();
-        click(root, ".add-ac");
-        fixture.detectChanges();
-        fillValidForm(root);
-        type(root, field, "");
-        fixture.detectChanges();
-        click(root, "button[type='submit']");
-        fixture.detectChanges();
-        expect(port.saved).withContext(field).toHaveSize(0);
-      }
-    });
-
-    it("uses text inputs for the names and location, and a number input for the slave address", () => {
-      const { fixture, root } = render();
-      click(root, ".add-ac");
-      fixture.detectChanges();
-      for (const field of ["name", "gatewaySerial", "nodeSerial", "locationLabel"]) {
-        expect(root.querySelector<HTMLInputElement>(`[formControlName='${field}']`)?.type).withContext(field).toBe("text");
-      }
-      expect(root.querySelector<HTMLInputElement>("[formControlName='slaveAddress']")?.type).toBe("number");
-      expect(root.querySelector("[formControlName='lat']")).toBeNull();
-      expect(root.querySelector("[formControlName='lng']")).toBeNull();
-    });
-
-    it("puts the required asterisk beside the label text, not on its own line", () => {
-      const { fixture, root } = render();
-      click(root, ".add-ac");
-      fixture.detectChanges();
-      const labels = Array.from(root.querySelectorAll(".ac-form .field-label"));
-      expect(labels).toHaveSize(6);
-      for (const label of labels) {
-        expect(label.querySelector(".required")).withContext(label.textContent ?? "").not.toBeNull();
-        expect(getComputedStyle(label).display).toBe("flex");
-        expect(getComputedStyle(label).flexDirection).toBe("row");
-      }
-    });
-
-    it("previews the typed location on the map when asked", () => {
-      const { fixture, root } = render();
-      click(root, ".add-ac");
-      fixture.detectChanges();
-      expect(root.querySelector(".ac-form iframe")).toBeNull();
-      type(root, "locationLabel", "Mumbai Mall, server room");
-      click(root, ".show-on-map");
-      fixture.detectChanges();
-      const src = root.querySelector<HTMLIFrameElement>(".ac-form iframe")?.getAttribute("src") ?? "";
-      expect(src).toContain("output=embed");
-      expect(decodeURIComponent(src)).toContain("Mumbai Mall, server room");
-    });
-
-    it("sends the entered values, then closes the form, reloads the list and confirms", () => {
-      const { fixture, root } = render();
-      click(root, ".add-ac");
-      fixture.detectChanges();
-      fillValidForm(root);
-      fixture.detectChanges();
-      click(root, "button[type='submit']");
-      fixture.detectChanges();
-      expect(port.saved).toEqual([
-        {
-          acId: undefined,
-          input: {
-            name: "Server room AC",
-            siteId: "site-002",
-            gatewaySerial: "GWY00014",
-            nodeSerial: "NODE00099",
-            slaveAddress: 7,
-            location: { label: "Mumbai Mall, server room", lat: null, lng: null },
-            details: NO_DETAILS
-          }
-        }
-      ]);
-      expect(root.querySelector("form.ac-form")).toBeNull();
-      expect(port.loads).toBe(2);
-      expect(root.querySelector(".ac-message.success")?.textContent).toContain("Server room AC");
-    });
-
-    it("offers the make, type, tonnage, device type, hazard temperatures, temp lock and filter cleaning date", () => {
-      const { fixture, root } = render();
-      click(root, ".add-ac");
-      fixture.detectChanges();
-      for (const control of ["make", "acType", "tonnage", "deviceType", "hazardMinTemp", "hazardMaxTemp", "tempLock", "filterCleaningDate"]) {
-        expect(root.querySelector(`[formControlName='${control}']`)).withContext(control).not.toBeNull();
-      }
-      expect(Array.from(root.querySelectorAll<HTMLOptionElement>("[formControlName='acType'] option")).map((option) => option.value)).toEqual([
-        "",
-        "Split",
-        "Window",
-        "Ductable",
-        "Cassette",
-        "VRF"
-      ]);
-      expect(root.querySelector<HTMLInputElement>("[formControlName='tonnage']")?.type).toBe("number");
-      expect(root.querySelector<HTMLInputElement>("[formControlName='filterCleaningDate']")?.type).toBe("date");
-      expect(root.querySelector<HTMLInputElement>("[formControlName='tempLock']")?.type).toBe("checkbox");
-    });
-
-    it("leaves the details optional: a unit can be registered without any of them", () => {
-      const { fixture, root } = render();
-      click(root, ".add-ac");
-      fixture.detectChanges();
-      fillValidForm(root);
-      fixture.detectChanges();
-      click(root, "button[type='submit']");
-      expect(port.saved[0]?.input.details).toEqual(NO_DETAILS);
-    });
-
-    it("sends the details that were entered", () => {
-      const { fixture, root } = render();
-      click(root, ".add-ac");
-      fixture.detectChanges();
-      fillValidForm(root);
-      type(root, "make", "Daikin");
-      type(root, "acType", "Split");
-      type(root, "tonnage", "2");
-      type(root, "deviceType", "Device 2");
-      type(root, "hazardMinTemp", "18");
-      type(root, "hazardMaxTemp", "30");
-      type(root, "filterCleaningDate", "2026-11-10");
-      const lock = root.querySelector<HTMLInputElement>("[formControlName='tempLock']")!;
-      lock.checked = true;
-      lock.dispatchEvent(new Event("change"));
-      fixture.detectChanges();
-      click(root, "button[type='submit']");
-      expect(port.saved[0]?.input.details).toEqual({
-        make: "Daikin",
-        type: "Split" as const,
-        tonnage: 2,
-        deviceType: "Device 2",
-        hazardMinTemp: 18,
-        hazardMaxTemp: 30,
-        tempLock: true,
-        filterCleaningDate: "2026-11-10"
-      });
-    });
-
-    it("refuses a hazard minimum that is not below the maximum", () => {
-      const { fixture, root } = render();
-      click(root, ".add-ac");
-      fixture.detectChanges();
-      fillValidForm(root);
-      type(root, "hazardMinTemp", "30");
-      type(root, "hazardMaxTemp", "20");
-      fixture.detectChanges();
-      click(root, "button[type='submit']");
-      fixture.detectChanges();
-      expect(port.saved).toHaveSize(0);
-      expect(root.querySelector(".form-error")?.textContent).toContain("Hazard minimum must be below the maximum");
-    });
-
-    it("keeps the form open and shows the API's message when registration fails", () => {
-      port.saveError = new Error("An AC unit with this gateway, node and slave address is already registered.");
-      const { fixture, root } = render();
-      click(root, ".add-ac");
-      fixture.detectChanges();
-      fillValidForm(root);
-      fixture.detectChanges();
-      click(root, "button[type='submit']");
-      fixture.detectChanges();
-      expect(root.querySelector("form.ac-form")).not.toBeNull();
-      expect(root.querySelector(".form-error")?.textContent).toContain("already registered");
-      expect(port.loads).toBe(1);
-    });
-  });
-
-  describe("changing a unit", () => {
-    it("opens the form filled in, with the device identity locked", () => {
-      const { fixture, root } = render();
-      click(root, ".ac-edit");
-      fixture.detectChanges();
-      expect(root.querySelector<HTMLInputElement>("[formControlName='name']")?.value).toBe("Reception AC");
-      expect(root.querySelector<HTMLInputElement>("[formControlName='locationLabel']")?.value).toBe("Pune Office, ground floor");
-      expect(root.querySelector<HTMLInputElement>("[formControlName='make']")?.value).toBe("Samsung");
-      expect(root.querySelector<HTMLSelectElement>("[formControlName='acType']")?.value).toBe("Ductable");
-      expect(root.querySelector<HTMLInputElement>("[formControlName='tonnage']")?.value).toBe("1.5");
-      expect(root.querySelector<HTMLInputElement>("[formControlName='tempLock']")?.checked).toBeTrue();
-      expect(root.querySelector<HTMLInputElement>("[formControlName='filterCleaningDate']")?.value).toBe("2026-11-01");
-      for (const locked of ["siteId", "gatewaySerial", "nodeSerial", "slaveAddress"]) {
-        expect(root.querySelector<HTMLInputElement>(`[formControlName='${locked}']`)?.disabled).withContext(locked).toBeTrue();
-      }
-    });
-
-    it("sends the new name and location for that unit's id", () => {
-      const { fixture, root } = render();
-      click(root, ".ac-edit");
-      fixture.detectChanges();
-      type(root, "name", "Boardroom AC");
-      type(root, "locationLabel", "Pune Office, 3rd floor");
-      fixture.detectChanges();
-      click(root, "button[type='submit']");
-      fixture.detectChanges();
-      expect(port.saved).toHaveSize(1);
-      expect(port.saved[0]?.acId).toBe(RECEPTION.id);
-      expect(port.saved[0]?.input).toEqual(
-        jasmine.objectContaining({ name: "Boardroom AC", siteId: "site-001", gatewaySerial: "GWY00013", slaveAddress: 1 })
-      );
-      expect(port.saved[0]?.input.location).toEqual({ label: "Pune Office, 3rd floor", lat: 18.5204, lng: 73.8567 });
+    it("offers Add New AC from the empty list too", () => {
+      port.units = [];
+      const { root } = render();
+      expect(root.querySelector(".ac-empty a.add-ac")?.getAttribute("href")).toBe("/settings/ac/new");
+      expect(root.querySelector(".ac-empty a.add-ac")?.textContent?.trim()).toBe("Add New AC");
     });
   });
 
@@ -424,7 +277,7 @@ describe("AcListComponent", () => {
       const { fixture, root } = render();
       click(root, ".ac-remove");
       fixture.detectChanges();
-      expect(root.querySelector("[role='alertdialog']")?.textContent).toContain("Remove Reception AC?");
+      expect(root.querySelector("[role='alertdialog']")?.textContent).toContain("Remove Reception AC from the network?");
       click(root, ".confirm-no");
       fixture.detectChanges();
       expect(port.removed).toEqual([]);

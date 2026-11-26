@@ -24,7 +24,7 @@
           </thead>
           <tbody>
             @for (alert of visibleAlerts(); track alert.id) {
-              <tr [class.alert-highlight]="alert.id === highlightedAlertId()" [attr.data-alert-id]="alert.id">
+              <tr class="alert-row" tabindex="0" [class.alert-highlight]="alert.id === highlightedAlertId()" [attr.data-alert-id]="alert.id" (click)="openDetail(alert)" (keydown.enter)="openDetail(alert)">
                 <td><span class="date-pill">{{ formatDate(alert.createdAt) }}</span></td>
                 <td>{{ formatTime(alert.createdAt) }}</td>
                 <td>{{ alert.deviceName }}</td>
@@ -58,4 +58,29 @@
       </nav>
     }
   </section>
+  @if (selectedAlert(); as alert) {
+    <app-modal title="Alert details" [subtitle]="alert.id" [busy]="updating()" (closed)="closeDetail()">
+      <div class="alert-detail">
+        <dl class="detail-list">
+          <dt>Status</dt><dd class="detail-status">{{ statusLabel(alert) }}</dd>
+          <dt>Severity</dt><dd>{{ alert.severity }}</dd>
+          <dt>Device</dt><dd>{{ alert.deviceName }} ({{ alert.deviceType }})</dd>
+          <dt>Location</dt><dd>{{ alert.siteName }}</dd>
+          <dt>Category</dt><dd>{{ alert.category }}</dd>
+          <dt>Message</dt><dd>{{ alert.message }}</dd>
+          <dt>Raised</dt><dd>{{ formatDate(alert.createdAt) }} {{ formatTime(alert.createdAt) }}</dd>
+          @if (alert.acknowledgedAt) { <dt>Acknowledged</dt><dd>{{ formatDate(alert.acknowledgedAt) }} {{ formatTime(alert.acknowledgedAt) }}</dd> }
+          @if (alert.resolvedAt) { <dt>Resolved</dt><dd>{{ formatDate(alert.resolvedAt) }} {{ formatTime(alert.resolvedAt) }}</dd> }
+        </dl>
+        <div class="detail-actions">
+          @if (alert.status === "open") {
+            <button type="button" class="alert-acknowledge" [disabled]="updating()" (click)="changeStatus('acknowledged')">Acknowledge</button>
+          }
+          @if (alert.status !== "resolved") {
+            <button type="button" class="alert-resolve" [disabled]="updating()" (click)="changeStatus('resolved')">Resolve</button>
+          }
+        </div>
+      </div>
+    </app-modal>
+  }
 </section>

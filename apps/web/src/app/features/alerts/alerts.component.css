@@ -33,3 +33,12 @@
 .empty-state > i { color: var(--u-brand); font-size: 24px; }
 .empty-state strong { color: var(--u-ink); font-size: 15px; }
 @media (max-width: 760px) { .table-card { padding: 18px 14px; } .pager { gap: 14px; flex-wrap: wrap; } }
+
+.alert-row { cursor: pointer; }
+.detail-list { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px 14px; margin: 0 0 16px; font-size: 14px; }
+.detail-list dt { color: var(--u-muted); }
+.detail-list dd { margin: 0; overflow-wrap: anywhere; }
+.detail-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.detail-actions button { padding: 9px 16px; border: 1px solid #000; border-radius: 8px; background: #fff; font-size: 13px; font-weight: 500; cursor: pointer; }
+.detail-actions .alert-resolve { background: #000; color: #fff; }
+.detail-actions button:disabled { opacity: .5; cursor: progress; }

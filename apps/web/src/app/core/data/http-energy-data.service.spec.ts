@@ -196,6 +196,16 @@ describe("HttpEnergyDataService AC units", () => {
     expect(await pending).toEqual([unit]);
   });
 
+  it("GETs the AC nodes available for registration and maps the API's names", async () => {
+    const pending = firstValueFrom(service.getAvailableAcNodes(scope));
+    const request = http.expectOne(`${base}/ac-nodes/available`);
+    expect(request.request.method).toBe("GET");
+    request.flush([{ GwySerNo: "GWY00013", NodeSerNo: "NODE00030", ElementAddr: 7, NodeType: 1, siteId: "site-001", siteName: "Sample Office" }]);
+    expect(await pending).toEqual([
+      { gatewaySerial: "GWY00013", nodeSerial: "NODE00030", elementAddress: 7, nodeType: 1, siteId: "site-001", siteName: "Sample Office" }
+    ]);
+  });
+
   it("registers a unit with POST, using the packet field names the API expects", async () => {
     const pending = firstValueFrom(service.saveAcUnit(scope, input));
     const request = http.expectOne(`${base}/ac-units`);
@@ -312,6 +322,46 @@ describe("HttpEnergyDataService site energy", () => {
     expect(request.request.method).toBe("GET");
     expect(request.request.params.get("period")).toBe("1m");
     const body = { site: { id: "site-001", name: "A" }, period: "1m", labels: ["x"], kwh: [1], powerFactor: 0.9, frequencyHz: 50, voltages: [] };
+    request.flush(body);
+    expect(await pending).toEqual(body as never);
+    http.verify();
+  });
+});
+
+describe("HttpEnergyDataService alert status", () => {
+  it("PATCHes the new status of one alert", async () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), HttpEnergyDataService] });
+    const service = TestBed.inject(HttpEnergyDataService);
+    const http = TestBed.inject(HttpTestingController);
+    const pending = firstValueFrom(service.updateAlertStatus(scope, "ALR-1", "acknowledged"));
+    const request = http.expectOne(`${base}/alerts/ALR-1`);
+    expect(request.request.method).toBe("PATCH");
+    expect(request.request.body).toEqual({ status: "acknowledged" });
+    request.flush({ id: "ALR-1", status: "acknowledged" });
+    expect((await pending).status).toBe("acknowledged");
+    http.verify();
+  });
+
+  it("passes on the API's message when the change is refused", async () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), HttpEnergyDataService] });
+    const service = TestBed.inject(HttpEnergyDataService);
+    const http = TestBed.inject(HttpTestingController);
+    const pending = firstValueFrom(service.updateAlertStatus(scope, "nope", "resolved"));
+    http.expectOne(`${base}/alerts/nope`).flush({ error: "Alert not found." }, { status: 404, statusText: "Not Found" });
+    await expectAsync(pending).toBeRejectedWithError("Alert not found.");
+  });
+});
+
+describe("HttpEnergyDataService AC report", () => {
+  it("GETs one AC's report for a period", async () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), HttpEnergyDataService] });
+    const service = TestBed.inject(HttpEnergyDataService);
+    const http = TestBed.inject(HttpTestingController);
+    const pending = firstValueFrom(service.getAcReport(scope, "ac-GWY00013-NODE00021-1", "1w"));
+    const request = http.expectOne((candidate) => candidate.url === `${base}/ac-units/ac-GWY00013-NODE00021-1/report`);
+    expect(request.request.method).toBe("GET");
+    expect(request.request.params.get("period")).toBe("1w");
+    const body = { period: "1w", unit: { id: "x", name: "A" }, temperature: { labels: [], set: [], room: [] }, runningHours: { labels: [], hours: [] }, alerts: [], alertCount: { open: 0, total: 0 } };
     request.flush(body);
     expect(await pending).toEqual(body as never);
     http.verify();

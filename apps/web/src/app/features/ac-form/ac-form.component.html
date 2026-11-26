@@ -1,0 +1,93 @@
+<section class="form-page">
+  <a class="back-link" [routerLink]="backLink" (click)="goBack($event)" aria-label="Back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></a>
+
+  @if (loading()) {
+    <div class="page-state"><span class="loading-spinner"></span> Loading…</div>
+  } @else if (!canChange()) {
+    <div class="page-state" role="alert"><i class="fa-solid fa-lock" aria-hidden="true"></i><span>Only administrators can add or change AC units.</span></div>
+  } @else if (loadError()) {
+    <div class="page-state" role="alert"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>{{ loadError() }}</span></div>
+  } @else {
+    <form class="ac-form" [formGroup]="form" (ngSubmit)="submit()">
+      <div class="form-grid">
+        <label class="form-field"><span class="field-label">AC Name <span class="required">*</span></span>
+          <input type="text" formControlName="name" maxlength="60" placeholder="Ex:Store Room" />
+          @if (form.controls.name.invalid && form.controls.name.touched) { <small class="validation-error">A name of up to 60 characters is required.</small> }
+        </label>
+        <label class="form-field">AC Make
+          <input type="text" formControlName="make" maxlength="60" placeholder="AC Maker" />
+        </label>
+        <label class="form-field">Ac Type
+          <select formControlName="acType">
+            <option value="">Select type</option>
+            @for (type of acTypes; track type) { <option [value]="type">{{ type }}</option> }
+          </select>
+        </label>
+        <label class="form-field">AC Tonnage
+          <input type="number" step="0.1" min="0.1" max="100" formControlName="tonnage" placeholder="AC Tonnage" />
+          @if (form.controls.tonnage.invalid && form.controls.tonnage.touched) { <small class="validation-error">Tonnage is between 0.1 and 100.</small> }
+        </label>
+        <label class="form-field">Device Type
+          <input type="text" formControlName="deviceType" maxlength="60" placeholder="Device 1" />
+        </label>
+        @if (unit(); as current) {
+          <div class="form-field ac-identity">
+            <span>Serial No</span>
+            <strong>{{ current.gatewaySerial }} · {{ current.nodeSerial }} · slave {{ current.slaveAddress }} · {{ current.siteName }}</strong>
+          </div>
+        } @else {
+          <label class="form-field"><span class="field-label">Serial No <span class="required">*</span></span>
+            <select formControlName="serialNo">
+              <option value="" disabled>Select the AC node</option>
+              @for (node of nodes(); track serialKey(node)) {
+                <option [value]="serialKey(node)">{{ node.nodeSerial }} · {{ node.siteName }} · {{ node.nodeType === 1 ? "RS485" : "IR AC" }}</option>
+              }
+            </select>
+            @if (nodes().length === 0) { <small class="no-nodes form-hint">No unassigned AC nodes. A node appears here once its gateway has provisioned it and no AC uses it.</small> }
+            @if (form.controls.serialNo.invalid && form.controls.serialNo.touched) { <small class="validation-error">Choose a Serial No.</small> }
+          </label>
+        }
+        <label class="form-field wide"><span class="field-label">Ac Location <span class="required">*</span></span>
+          <span class="location-row">
+            <input type="text" formControlName="locationLabel" maxlength="120" placeholder="Location" />
+            <button type="button" class="show-on-map secondary-button" (click)="showOnMap()"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Show on map</button>
+          </span>
+          @if (form.controls.locationLabel.invalid && form.controls.locationLabel.touched) { <small class="validation-error">Enter where the unit is (up to 120 characters).</small> }
+        </label>
+        @if (previewQuery()) {
+          <div class="form-field wide location-preview"><app-map-embed [query]="previewQuery()" [label]="previewQuery()" [zoom]="15" /></div>
+        }
+        @if (selectedNode()?.nodeType === 1) {
+          <label class="form-field">Slave address <span class="required">*</span>
+            <input type="number" min="1" max="247" formControlName="slaveAddress" placeholder="1 to 247" />
+            <small class="form-hint">Several devices share an RS485 node; the controller's Modbus slave address tells them apart.</small>
+          </label>
+        }
+        <label class="form-field">Hazard Min Temp
+          <select formControlName="hazardMinTemp">
+            <option value="">Not set</option>
+            @for (temperature of hazardTemperatures; track temperature) { <option [value]="temperature">{{ temperature }}°</option> }
+          </select>
+        </label>
+        <label class="form-field">Hazard Max Temp
+          <select formControlName="hazardMaxTemp">
+            <option value="">Not set</option>
+            @for (temperature of hazardTemperatures; track temperature) { <option [value]="temperature">{{ temperature }}°</option> }
+          </select>
+        </label>
+        <label class="form-field temp-lock">
+          <span class="lock-row"><input class="lock-switch" type="checkbox" formControlName="tempLock" /><span class="lock-state">{{ form.controls.tempLock.value ? "On" : "Off" }}</span></span>
+          <small class="form-hint"><span class="lock-title">Temp Lock</span> : recorded only. No command is sent to the AC.</small>
+        </label>
+        <label class="form-field">Filter Cleaning Date
+          <input type="date" formControlName="filterCleaningDate" />
+        </label>
+      </div>
+      @if (unit()) { <p class="form-hint">Site, gateway and node identify the device, so they cannot be changed. Remove the unit and add it again to move it.</p> }
+      @if (formError()) { <p class="form-error" role="alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> {{ formError() }}</p> }
+      <button type="submit" class="submit-button" [disabled]="saving()">
+        @if (saving()) { <span class="loading-spinner"></span> Saving… } @else { {{ unit() ? "Save changes" : "Submit" }} <i class="fa-solid fa-paper-plane" aria-hidden="true"></i> }
+      </button>
+    </form>
+  }
+</section>

@@ -1,0 +1,43 @@
+:host { display: block; }
+.report-page { display: grid; gap: 13.5px; }
+.report-head { display: flex; align-items: center; gap: 17px; }
+.back-link { display: grid; width: 35px; height: 35px; place-items: center; border: 1.5px solid #1b1b1b; border-radius: 50%; color: #1b1b1b; font-size: 13.5px; text-decoration: none; }
+.report-ac { margin: 0; font-size: 20.5px; font-weight: 700; }
+.report-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 31.5px; align-items: start; }
+.report-left, .report-right { display: grid; gap: 25.5px; min-width: 0; }
+.report-card { padding: 23px; border-radius: 24px; background: #fff; }
+.report-card h3 { margin: 0; font-size: 24px; font-weight: 500; }
+.temperature-card { min-height: 304.5px; }
+.chart-caption { margin: 3.5px 0 0; color: #e8751a; font-size: 12px; }
+.no-reports, .no-alerts { margin: 24px 0; color: #8a9099; font-size: 13px; text-align: center; }
+.info-card { min-height: 379px; padding-bottom: 34px; }
+.info-card h3 { margin-bottom: 15.5px; font-size: 16px; font-weight: 600; }
+.info-table { border: 1px solid #e3e6e9; }
+.info-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 33px; padding: 0 8.5px; font-size: 12.5px; }
+.info-row + .info-row { border-top: 1px solid #e3e6e9; }
+.info-value { color: #8a9099; text-align: right; }
+.hours-card { padding: 38.5px 25.5px 17px; }
+.hours-head { display: grid; gap: 12px; margin-bottom: 15.5px; padding: 18.5px 18.5px; border-radius: 24px; background: #eff3f4; }
+.hours-head h3 { font-size: 20.5px; font-weight: 600; }
+.pill-row { display: flex; flex-wrap: wrap; gap: 7px; }
+.period-pill { height: 30.5px; padding: 0 12px; border: 0; border-radius: 10px; background: #fff; color: #1b1b1b; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.period-pill[aria-pressed="true"] { background: #000; color: #fff; }
+.alerts-card { padding: 38.5px 25.5px 24px; }
+.alerts-head { display: flex; align-items: center; min-height: 54.5px; margin-bottom: 15.5px; padding: 0 22px; border-radius: 24px; background: #eff3f4; }
+.alerts-head h3 { font-size: 20.5px; font-weight: 600; }
+.table-scroll { overflow-x: auto; }
+.alerts-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; }
+.alerts-table th { padding: 12px 10px; background: #f6f0d8; color: #1b1b1b; font-size: 13.5px; font-weight: 600; text-align: center; white-space: nowrap; }
+.alerts-table th:first-child { border-radius: 21.5px 0 0 21.5px; }
+.alerts-table th:last-child { border-radius: 0 21.5px 21.5px 0; }
+.alerts-table td { padding: 15.5px 10px; text-align: center; white-space: nowrap; }
+.error-cell { color: #ef3b4f; }
+.fixed-chip { display: inline-grid; min-width: 47.5px; height: 28px; place-items: center; border-radius: 13.5px; background: #f6d8d8; color: #f0324a; font-weight: 500; }
+.fixed-chip.yes { background: #0db592; color: #fff; }
+.report-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8.5px; min-height: 204px; border-radius: 24px; background: #fff; color: #8a9099; }
+.retry { height: 30.5px; padding: 0 15.5px; border: 1px solid #d9dde1; border-radius: 10px; background: #fff; cursor: pointer; }
+@media (max-width: 1279px) {
+  .report-columns { grid-template-columns: 1fr; gap: 20.5px; }
+  .report-card h3 { font-size: 18.5px; }
+}
+@media (max-width: 767px) { .report-card { padding: 18px; } .hours-card, .alerts-card { padding: 22px 14px; } .hours-head, .alerts-head { padding: 14px 16px; } }

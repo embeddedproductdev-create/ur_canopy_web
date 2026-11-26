@@ -54,6 +54,76 @@ const body = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+describe("registering an AC without a slave address (the Figma form picks a Serial No instead)", () => {
+  it("accepts a registration that has no SlaveAddr and stores 1", async () => {
+    const { service } = setup();
+    const { SlaveAddr: _omitted, ...withoutSlave } = body();
+    const view = await service.create(admin, withoutSlave);
+    expect(view.id).toBe("ac-GWY00013-NODE00001-1");
+    expect(view.slaveAddress).toBe(1);
+  });
+});
+
+describe("AC nodes offered in the Serial No dropdown", () => {
+  function withNodes() {
+    const { store, service } = setup();
+    const node = (overrides: Record<string, unknown>) =>
+      store.seedAcNode({
+        tenantId: "tenant-001",
+        siteId: "site-001",
+        GwySerNo: "GWY00013",
+        NodeSerNo: "NODE00001",
+        ElementAddr: 5,
+        NodeType: 0,
+        provisioned: true,
+        ...overrides,
+      });
+    node({});
+    node({ NodeSerNo: "NODE00002", ElementAddr: 7 });
+    node({ NodeSerNo: "NODE00003", provisioned: false });
+    node({ NodeSerNo: "METER-NODE", NodeType: 1 });
+    node({ NodeSerNo: "NODE00004", siteId: "site-002", GwySerNo: "GWY00014", ElementAddr: 9 });
+    node({ NodeSerNo: "FOREIGN", tenantId: "tenant-002", siteId: "site-003", GwySerNo: "GWY00099" });
+    return { store, service };
+  }
+
+  it("lists provisioned IR AC nodes and RS485 nodes (for Suman controllers), not other companies, with type and address", async () => {
+    const { service } = withNodes();
+    const options = await service.availableNodes(admin);
+    expect(options.map((option) => option.NodeSerNo)).toEqual(["METER-NODE", "NODE00001", "NODE00002", "NODE00004"]);
+    expect(options.find((option) => option.NodeSerNo === "NODE00001")).toEqual({
+      GwySerNo: "GWY00013",
+      NodeSerNo: "NODE00001",
+      ElementAddr: 5,
+      NodeType: 0,
+      siteId: "site-001",
+      siteName: "Sample Office",
+    });
+    expect(options.find((option) => option.NodeSerNo === "METER-NODE")?.NodeType).toBe(1);
+  });
+
+  it("stops offering an IR AC node once an enabled AC uses it", async () => {
+    const { service } = withNodes();
+    await service.create(admin, body({ NodeSerNo: "NODE00001" }));
+    const options = await service.availableNodes(admin);
+    expect(options.map((option) => option.NodeSerNo)).toEqual(["METER-NODE", "NODE00002", "NODE00004"]);
+  });
+
+  it("keeps offering an RS485 node after a controller is registered on it: several devices share one node (slave addresses)", async () => {
+    const { service } = withNodes();
+    await service.create(admin, body({ NodeSerNo: "METER-NODE", SlaveAddr: 2 }));
+    const options = await service.availableNodes(admin);
+    expect(options.map((option) => option.NodeSerNo)).toContain("METER-NODE");
+  });
+
+  it("is only for the roles that may register ACs: site managers and viewers are refused", async () => {
+    const { service } = withNodes();
+    for (const claims of [manager, viewer]) {
+      expect((await rejection(service.availableNodes(claims))).status).toBe(403);
+    }
+  });
+});
+
 async function rejection(promise: Promise<unknown>): Promise<ApiError> {
   try {
     await promise;

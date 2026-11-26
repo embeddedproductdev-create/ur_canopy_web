@@ -14,6 +14,7 @@ import { ToastrService } from "ngx-toastr";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
 import { toDataScope, type EnergyAlert } from "../../core/models";
+import { ModalComponent } from "../../shared/dialog/modal.component";
 
 const PAGE_SIZE = 5;
 
@@ -22,7 +23,7 @@ export type PagerItem = { readonly page: number } | { readonly gap: true };
 @Component({
   selector: "app-alerts",
   standalone: true,
-  imports: [],
+  imports: [ModalComponent],
   templateUrl: "./alerts.component.html",
   styleUrl: "./alerts.component.css",
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -38,6 +39,9 @@ export class AlertsComponent implements OnInit {
   readonly error = signal("");
   readonly pageIndex = signal(0);
   readonly highlightedAlertId = signal<string | null>(null);
+  /** The alert whose details popup is open. */
+  readonly selectedAlert = signal<EnergyAlert | null>(null);
+  readonly updating = signal(false);
   readonly totalPages = computed(() => Math.max(1, Math.ceil(this.alerts().length / PAGE_SIZE)));
   readonly visibleAlerts = computed(() => {
     const start = this.pageIndex() * PAGE_SIZE;
@@ -67,6 +71,37 @@ export class AlertsComponent implements OnInit {
       this.focusAlert(alertId);
     });
     this.load();
+  }
+
+  openDetail(alert: EnergyAlert): void {
+    this.selectedAlert.set(alert);
+  }
+
+  closeDetail(): void {
+    if (!this.updating()) this.selectedAlert.set(null);
+  }
+
+  statusLabel(alert: EnergyAlert): string {
+    return alert.status.charAt(0).toUpperCase() + alert.status.slice(1);
+  }
+
+  changeStatus(status: "acknowledged" | "resolved"): void {
+    const alert = this.selectedAlert();
+    const claims = this.claims();
+    if (alert === null || claims === null) return;
+    this.updating.set(true);
+    this.dataPort.updateAlertStatus(toDataScope(claims), alert.id, status).subscribe({
+      next: (updated) => {
+        this.alerts.update((list) => list.map((entry) => (entry.id === updated.id ? updated : entry)));
+        this.updating.set(false);
+        this.selectedAlert.set(null);
+        this.toastr.success(`Alert ${status}.`, "Alerts");
+      },
+      error: (error: unknown) => {
+        this.updating.set(false);
+        this.toastr.error(error instanceof Error ? error.message : "The alert could not be changed.", "Alerts");
+      }
+    });
   }
 
   goToPage(page: number): void {

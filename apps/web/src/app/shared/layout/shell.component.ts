@@ -15,6 +15,9 @@ import { BsDropdownDirective, BsDropdownModule } from "ngx-bootstrap/dropdown";
 import { filter } from "rxjs";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
+import { LiveClockComponent } from "../components/live-clock.component";
+import { BackNavigationService } from "./back-navigation.service";
+import { PageDetailService } from "./page-detail.service";
 import {
   ROLE_LABELS,
   toDataScope,
@@ -68,36 +71,40 @@ const admins: readonly UserRole[] = ["platform_admin", "company_admin"];
 
 const NAVIGATION: readonly NavigationItem[] = [
   { label: "Dashboard", path: "/dashboard", icon: "fa-table-cells-large", roles: allRoles },
-  { label: "Location", path: "/location", icon: "fa-location-dot", roles: adminsAndManagers },
+  { label: "Location", path: "/location", icon: "fa-location-dot", roles: adminsAndManagers, activePrefix: "/location" },
   { label: "Analytics", path: "/analytics", icon: "fa-chart-column", roles: allRoles },
   { label: "Alerts", path: "/alerts", icon: "fa-triangle-exclamation", roles: allRoles },
   { label: "Users", path: "/users", icon: "fa-user", roles: admins },
-  {
-    label: "Settings",
-    path: "/settings/meters",
-    icon: "fa-gear",
-    roles: adminsAndManagers,
-    activePrefix: "/settings",
-    children: [
-      { label: "Meters", path: "/settings/meters", roles: adminsAndManagers },
-      { label: "AC list", path: "/settings/ac", roles: admins }
-    ]
-  },
+  { label: "Settings", path: "/settings/ac", icon: "fa-gear", roles: admins, activePrefix: "/settings" },
   { label: "Testing", path: "/testing", icon: "fa-flask", roles: ["platform_admin"] }
 ];
 
 const PAGE_HEADINGS: Readonly<Record<string, PageHeading>> = {
   "/analytics": { title: "Analytical Report", subtitle: "Dashboard > ANALYTICAL REPORT" },
   "/alerts": { title: "Alerts", subtitle: "Dashboard > ALERTS" },
-  "/ac-report": { title: "AC Report", subtitle: "Dashboard > AC REPORT" },
   "/location": { title: "Location", subtitle: "Dashboard > LOCATION" },
-  "/settings/ac": { title: "AC list", subtitle: "Settings > AC LIST" },
-  "/settings/meters": { title: "Meters", subtitle: "Settings > METERS" },
+  "/settings/ac": { title: "Settings", subtitle: "Dashboard > SETTINGS" },
+  "/settings/ac/new": { title: "Add New Ac Unit", subtitle: "AC > ADD NEW" },
   "/users": { title: "Users", subtitle: "Dashboard > USERS" },
   "/testing": { title: "Testing", subtitle: "Dashboard > TESTING" }
 };
 
+const REPORT_HEADING: PageHeading = { title: "Report Page", subtitle: "Location > REPORT PAGE" };
+
+const SITE_HEADING: PageHeading = { title: "Location", subtitle: "Location > SITE" };
+
 const ENERGY_HEADING: PageHeading = { title: "Energy Consumption (kWh)", subtitle: "Location > ENERGY CONSUMPTION (KWH)" };
+
+/** Headings of the pages under Location: a site, its Energy Consumption page and one AC's Report Page. */
+function headingForLocationPath(path: string): PageHeading | null {
+  if (/^\/location\/[^/]+\/energy$/.test(path)) return ENERGY_HEADING;
+  if (/^\/location\/[^/]+\/report\/[^/]+$/.test(path)) return REPORT_HEADING;
+  if (/^\/location\/[^/]+$/.test(path)) return SITE_HEADING;
+  if (/^\/settings\/ac\/[^/]+$/.test(path)) return AC_DETAILS_HEADING;
+  return null;
+}
+
+const AC_DETAILS_HEADING: PageHeading = { title: "AC Details", subtitle: "AC > DETAILS" };
 
 /** "30th Nov 2025" */
 export function formatHeaderDate(date: Date): string {
@@ -111,7 +118,7 @@ export function formatHeaderDate(date: Date): string {
 @Component({
   selector: "app-shell",
   standalone: true,
-  imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive, BsDropdownModule],
+  imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive, BsDropdownModule, LiveClockComponent],
   templateUrl: "./shell.component.html",
   styleUrl: "./shell.component.css",
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -120,12 +127,26 @@ export class ShellComponent implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly dataPort = inject(ENERGY_DATA);
+  private readonly pageDetail = inject(PageDetailService);
+  /** Created with the shell so it counts the app's navigations from the first page. */
+  private readonly backNavigation = inject(BackNavigationService);
   readonly claims = this.auth.claims;
   readonly sidebarOpen = signal(false);
   /** Desktop only: icons-only sidebar. Remembered between visits. */
   readonly collapsed = signal(readCollapsedPreference());
   readonly currentPath = signal(this.router.url.split("?")[0] ?? "");
   readonly heading = signal<PageHeading>({ title: "Dashboard", subtitle: formatHeaderDate(new Date()) });
+  /** The breadcrumb: the heading's, with the site's name in it once the site page has loaded. */
+  readonly subtitle = computed(() => {
+    const heading = this.heading();
+    const name = this.pageDetail.siteName()?.toUpperCase();
+    if (name === undefined) return heading.subtitle;
+    if (heading === SITE_HEADING) return `Location > ${name}`;
+    if (heading === ENERGY_HEADING) return `${name} > ENERGY CONSUMPTION (KWH)`;
+    return heading.subtitle;
+  });
+  /** The Date/Time block of the design shows on the Location, site and Energy pages. */
+  readonly showClock = computed(() => /^\/location(\/[^/]+(\/energy)?)?$/.test(this.currentPath()));
   readonly openAlertCount = signal(0);
   readonly openAlertLabel = computed(() => String(this.openAlertCount()).padStart(2, "0"));
   readonly notifications = signal<readonly EnergyAlert[]>([]);
@@ -156,10 +177,7 @@ export class ShellComponent implements OnInit {
       .subscribe((event) => {
         const path = event.urlAfterRedirects.split("?")[0] ?? "";
         this.currentPath.set(path);
-        this.heading.set(
-          PAGE_HEADINGS[path] ??
-            (/^\/location\/[^/]+\/energy$/.test(path) ? ENERGY_HEADING : { title: "Dashboard", subtitle: formatHeaderDate(new Date()) })
-        );
+        this.heading.set(PAGE_HEADINGS[path] ?? headingForLocationPath(path) ?? { title: "Dashboard", subtitle: formatHeaderDate(new Date()) });
         this.sidebarOpen.set(false);
         this.closeNotifications();
       });

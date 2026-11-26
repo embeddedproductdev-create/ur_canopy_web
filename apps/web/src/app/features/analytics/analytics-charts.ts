@@ -49,18 +49,19 @@ export function columnOptions(
   };
 }
 
-/** Two smooth lines (today vs yesterday). */
+/** Two smooth lines: today and the day it is compared with (yesterday, or the same day last week). */
 export function twoLineOptions(
   labels: readonly string[],
   today: readonly number[],
   yesterday: readonly number[],
-  height = 190
+  height = 190,
+  otherName = "Yesterday"
 ): ApexOptions {
   return {
     chart: { ...baseChart(height), type: "area" },
     series: [
       { name: "Today", data: [...today] },
-      { name: "Yesterday", data: [...yesterday] }
+      { name: otherName, data: [...yesterday] }
     ],
     colors: [CHART_COLORS.blue, CHART_COLORS.orange],
     stroke: { curve: "smooth", width: 2 },
@@ -70,7 +71,7 @@ export function twoLineOptions(
     xaxis: { categories: [...labels], labels: { style: AXIS_LABEL }, axisBorder: { show: false }, axisTicks: { show: false } },
     yaxis: { labels: { style: AXIS_LABEL } },
     grid: quietGrid,
-    legend: { show: true, position: "top", horizontalAlign: "right", fontSize: "12px" },
+    legend: { show: false },
     tooltip: { y: { formatter: (value: number) => `${value.toLocaleString("en-IN")} kWh` } }
   };
 }
@@ -98,6 +99,32 @@ export function redAreaOptions(
     grid: { ...quietGrid, show: false },
     legend: { show: true, position: "top", horizontalAlign: "right", fontSize: "12px" },
     tooltip: { y: { formatter: (value: number) => `${value.toLocaleString("en-IN")} °C` } }
+  };
+}
+
+/** One AC's set and room temperature as two smooth gradient areas (the report page); gaps stay gaps. */
+export function acTemperatureOptions(
+  labels: readonly string[],
+  set: readonly (number | null)[],
+  room: readonly (number | null)[],
+  height = 250
+): ApexOptions {
+  return {
+    chart: { ...baseChart(height), type: "area" },
+    series: [
+      { name: "Set temperature", data: [...set] as number[] },
+      { name: "Room temperature", data: [...room] as number[] }
+    ],
+    colors: ["#ef3b4f", "#a21ad6"],
+    stroke: { curve: "smooth", width: 2 },
+    fill: { type: "gradient", gradient: { opacityFrom: 0.3, opacityTo: 0.02 } },
+    dataLabels: { enabled: false },
+    markers: { size: 5, strokeWidth: 0 },
+    xaxis: { categories: [...labels], labels: { show: false }, axisBorder: { show: false }, axisTicks: { show: false } },
+    yaxis: { title: { text: "°C", style: { color: CHART_COLORS.orange, fontWeight: 500 } }, labels: { show: false } },
+    grid: { ...quietGrid, show: false },
+    legend: { show: false },
+    tooltip: { y: { formatter: (value: number) => `${value} °C` } }
   };
 }
 

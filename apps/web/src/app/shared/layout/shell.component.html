@@ -35,6 +35,7 @@
           @for (child of childrenOf(item); track child.path) {
             <a
               class="nav-sublink"
+              [class.nav-sublink-hidden]="!isGroupActive(item)"
               [routerLink]="child.path"
               routerLinkActive="nav-sublink-active"
               [routerLinkActiveOptions]="{ exact: true }"
@@ -65,8 +66,12 @@
       <button class="mobile-menu" type="button" aria-label="Toggle navigation" (click)="toggleSidebar()">
         <i class="fa-solid fa-bars" aria-hidden="true"></i>
       </button>
-      <div class="topbar-title"><h1>{{ heading().title }}</h1><p>{{ heading().subtitle }}</p></div>
+      <div class="topbar-title"><h1>{{ heading().title }}</h1><p>{{ subtitle() }}</p></div>
       <div class="topbar-actions">
+        @if (showClock()) { <app-live-clock /> }
+        <button class="icon-button chat-button" type="button" aria-label="Messages (not available yet)" title="Messages (not available yet)" aria-disabled="true">
+          <i class="fa-solid fa-comment-dots" aria-hidden="true"></i><span class="chat-dot" aria-hidden="true"></span>
+        </button>
         <div class="btn-group notification-menu" dropdown #notificationMenu="bs-dropdown">
           <button
             class="icon-button notification-trigger"

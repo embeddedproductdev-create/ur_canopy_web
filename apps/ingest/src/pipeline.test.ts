@@ -175,15 +175,17 @@ class MemoryStore implements IngestStore {
   ];
   acStates: AcStateUpdate[] = [];
   async findAcUnit(value: AcUnitIdentity): Promise<AcUnitRecord | null> {
+    this.acLookups.push(value);
     return (
       this.acUnits.find(
         (unit) =>
           unit.GwySerNo === value.GwySerNo &&
           unit.NodeSerNo === value.NodeSerNo &&
-          unit.SlaveAddr === value.SlaveAddr,
+          (value.SlaveAddr === undefined || unit.SlaveAddr === value.SlaveAddr),
       ) ?? null
     );
   }
+  acLookups: AcUnitIdentity[] = [];
   async recordAcState(update: AcStateUpdate): Promise<void> {
     this.acStates.push(update);
   }
@@ -390,6 +392,70 @@ describe("ingest foundation", () => {
       });
     });
 
+    describe("Suman AC controller status (packet 157)", () => {
+      const sumanPacket = (SlaveAddr: number | null = 2) => ({
+        JsonPacketID: 157,
+        MsgSeqNo: 50,
+        GwySerNo: identity.GwySerNo,
+        NodeSerNo: identity.NodeSerNo,
+        ElementAddr: 5,
+        NodeType: 1,
+        ...(SlaveAddr === null ? {} : { SlaveAddr }),
+        Label: "AHU-01",
+        IsEventDriven: false,
+        CtrlSetTemp: 230,
+        CtrlOperatingMode: 0,
+        ReturnAirTemp: 215,
+        CompressorStatus: 1,
+        FanStatus: 1,
+        Comp1RunHours: 720,
+        ErrorCode: 0,
+        ErrorMsg: "SUCCESS",
+      });
+      const withSuman = () => {
+        const store = new MemoryStore();
+        store.acUnits.push({
+          tenantId: "tenant-001",
+          siteId: "site-001",
+          acId: "ac-suman-2",
+          GwySerNo: identity.GwySerNo,
+          NodeSerNo: identity.NodeSerNo,
+          SlaveAddr: 2,
+        });
+        return store;
+      };
+
+      it("records the periodic status of a registered controller, found by gateway, node and slave address", async () => {
+        const store = withSuman();
+        const result = await send(store, sumanPacket());
+        expect(result.status).toBe("processed");
+        expect(store.acLookups.at(-1)).toEqual({ GwySerNo: identity.GwySerNo, NodeSerNo: identity.NodeSerNo, SlaveAddr: 2 });
+        expect(store.acStates).toHaveLength(1);
+        expect(store.acStates[0]).toMatchObject({
+          unit: { acId: "ac-suman-2" },
+          JsonPacketID: 157,
+          source: "periodic",
+          currACState: { Power: 1, Mode: "Cool", Temperature: 23, "AmbientTemperature(Analog)": 21.5, Comp1RunHours: 720 },
+          receivedAt,
+        });
+      });
+
+      it("rejects a controller nobody registered", async () => {
+        const store = withSuman();
+        const result = await send(store, sumanPacket(9));
+        expect(result.status).toBe("rejected");
+        expect(store.acStates).toHaveLength(0);
+        expect(store.deadLetters.at(-1)?.reason).toContain("No AC unit matches");
+      });
+
+      it("rejects a status packet without a slave address (it cannot say which controller it is)", async () => {
+        const store = withSuman();
+        const result = await send(store, sumanPacket(null));
+        expect(result.status).toBe("rejected");
+        expect(store.acStates).toHaveLength(0);
+      });
+    });
+
     it("rejects state from an AC unit nobody registered, and says which one", async () => {
       const store = new MemoryStore();
       const result = await send(store, acPacket(13, 99));
@@ -398,10 +464,33 @@ describe("ingest foundation", () => {
       expect(store.deadLetters.at(-1)?.reason).toContain("No AC unit matches");
     });
 
-    it("rejects an AC packet that does not say which unit it is from", async () => {
+    it("records state from a packet without a slave address, as the MQTT AC control PDF sends it (gateway and node only)", async () => {
       const store = new MemoryStore();
-      const { SlaveAddr: _omitted, ...withoutSlave } = acPacket(13);
+      const { SlaveAddr: _omitted, ...withoutSlave } = acPacket(113);
       const result = await send(store, withoutSlave);
+      expect(result.status).toBe("processed");
+      expect(store.acLookups.at(-1)).toEqual({ GwySerNo: identity.GwySerNo, NodeSerNo: identity.NodeSerNo });
+      expect(store.acStates[0]?.unit.acId).toBe("ac-GWY00013-NODE00001-3");
+    });
+
+    it("identifies an AC attached to the gateway itself by the gateway serial (packets 4 and 13 carry no node serial)", async () => {
+      const store = new MemoryStore();
+      store.acUnits.push({
+        tenantId: "tenant-001",
+        siteId: "site-001",
+        acId: "ac-gateway-own",
+        GwySerNo: identity.GwySerNo,
+        NodeSerNo: identity.GwySerNo,
+        SlaveAddr: 1,
+      });
+      const result = await send(store, { JsonPacketID: 13, GwySerNo: identity.GwySerNo, currACState: acState });
+      expect(result.status).toBe("processed");
+      expect(store.acStates[0]?.unit.acId).toBe("ac-gateway-own");
+    });
+
+    it("rejects an AC packet that does not say which gateway it is from", async () => {
+      const store = new MemoryStore();
+      const result = await send(store, { JsonPacketID: 13, currACState: acState });
       expect(result.status).toBe("rejected");
       expect(store.acStates).toHaveLength(0);
     });

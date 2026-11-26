@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CommandResponder } from "../../simulator/src/commands.js";
 import { config } from "../../simulator/src/config.js";
 import { createFleet } from "../../simulator/src/fleet.js";
+import { createAcReportService } from "./ac-report.js";
 import { createAcService } from "./ac-service.js";
 import { createHandler, type HttpResponse } from "./http.js";
 import { createInsightsService } from "./insights.js";
@@ -99,10 +100,13 @@ function setup(
     listSites: (claims) => store.listSites(claims),
     insights: createInsightsService({ store, now: () => new Date("2026-11-21T06:30:00.000Z") }),
     acUnits: createAcService({ store, now: () => new Date("2026-11-21T06:30:00.000Z") }),
+    acReports: createAcReportService({ store, now: () => new Date("2026-11-21T06:30:00.000Z"), timeZone: "Asia/Kolkata" }),
     sites: createSiteService({ store, newId: () => "site-new1" }),
     health: async () => options.health ?? { mongo: true, mqtt: true },
     listAlerts: (claims, query) => store.listAlerts(claims, query),
     countOpenAlerts: (claims) => store.countOpenAlerts(claims),
+    updateAlertStatus: (claims, alertId, status) =>
+      store.setAlertStatus(claims.tenantId, claims.role === "site_manager" ? claims.siteIds : null, alertId, status, new Date("2026-11-21T06:30:00.000Z")),
     jwtSecret: SECRET,
     devLoginEnabled: options.devLogin ?? false,
     corsOrigin: "http://localhost:4200",
@@ -426,6 +430,13 @@ describe("AC unit endpoints", () => {
   });
   const AC_ID = "ac-GWY00013-NODE-AC1-3";
 
+  it("lists the AC nodes available for registration, for admins only", async () => {
+    const { handle } = setup();
+    const viewer = { token: await token({ tenantId: "tenant-001", role: "viewer", siteIds: ["site-001"] }) };
+    expect((await call(handle, "GET", "/ac-nodes/available", { token: await token(adminClaims) })).status).toBe(200);
+    expect((await call(handle, "GET", "/ac-nodes/available", viewer)).status).toBe(403);
+  });
+
   it("registers a unit with 201 and lists it back", async () => {
     const { handle } = setup();
     const auth = { token: await token(adminClaims) };
@@ -473,6 +484,33 @@ describe("AC unit endpoints", () => {
   it("requires a token", async () => {
     const { handle } = setup();
     expect((await call(handle, "GET", "/ac-units")).status).toBe(401);
+  });
+});
+
+describe("AC report endpoint", () => {
+  it("returns the report of an AC for a period, defaulting to one day", async () => {
+    const { handle } = setup();
+    const auth = { token: await token(adminClaims) };
+    await call(handle, "POST", "/ac-units", { ...auth, body: { name: "Meeting room AC", siteId: "site-001", GwySerNo: "GWY00013", NodeSerNo: "NODE-AC1", SlaveAddr: 3, location: { label: "Pune HQ" } } });
+    const id = "ac-GWY00013-NODE-AC1-3";
+    const day = await call(handle, "GET", `/ac-units/${id}/report`, auth);
+    expect(day.status).toBe(200);
+    const body = day.body as { period: string; unit: { name: string }; temperature: { labels: string[] }; runningHours: { hours: number[] }; alertCount: { total: number } };
+    expect(body.period).toBe("1d");
+    expect(body.unit.name).toBe("Meeting room AC");
+    expect(body.temperature.labels).toHaveLength(24);
+    expect(body.runningHours.hours).toHaveLength(24);
+    const week = await call(handle, "GET", `/ac-units/${id}/report?period=1w`, auth);
+    expect((week.body as { temperature: { labels: string[] } }).temperature.labels).toHaveLength(7);
+  });
+
+  it("refuses a bad period, an unknown AC and a missing token", async () => {
+    const { handle } = setup();
+    const auth = { token: await token(adminClaims) };
+    expect((await call(handle, "GET", "/ac-units/ac-missing/report", auth)).status).toBe(404);
+    await call(handle, "POST", "/ac-units", { ...auth, body: { name: "A", siteId: "site-001", GwySerNo: "GWY00013", NodeSerNo: "NODE-AC1", SlaveAddr: 3, location: { label: "Pune HQ" } } });
+    expect((await call(handle, "GET", "/ac-units/ac-GWY00013-NODE-AC1-3/report?period=2d", auth)).status).toBe(400);
+    expect((await call(handle, "GET", "/ac-units/ac-GWY00013-NODE-AC1-3/report")).status).toBe(401);
   });
 });
 
@@ -585,5 +623,42 @@ describe("home page", () => {
   it("still asks for a token on every data route", async () => {
     const { handle } = setup();
     expect((await call(handle, "GET", "/sites")).status).toBe(401);
+  });
+});
+
+describe("alert status endpoint", () => {
+  const manager = { tenantId: "tenant-001", role: "site_manager", siteIds: ["site-001"] };
+  const patch = (handle: ReturnType<typeof setup>["handle"], id: string, body: unknown, who: Record<string, unknown> = adminClaims) =>
+    token(who).then((jwt) => call(handle, "PATCH", `/alerts/${id}`, { token: jwt, body }));
+
+  it("acknowledges and then resolves an alert, recording when", async () => {
+    const { store, handle } = setup();
+    store.seedAlert(buildAlert("alert-1"));
+    const acknowledged = await patch(handle, "alert-1", { status: "acknowledged" });
+    expect(acknowledged.status).toBe(200);
+    expect(acknowledged.body).toMatchObject({ id: "alert-1", status: "acknowledged" });
+    expect((acknowledged.body as { acknowledgedAt: string }).acknowledgedAt).toMatch(/^\d{4}-/);
+    const resolved = await patch(handle, "alert-1", { status: "resolved" });
+    expect(resolved.body).toMatchObject({ status: "resolved" });
+    expect((resolved.body as { resolvedAt: string }).resolvedAt).toMatch(/^\d{4}-/);
+    expect((await call(handle, "GET", "/notifications", { token: await token(adminClaims) })).body).toMatchObject({ count: 0 });
+  });
+
+  it("lets a site manager change alerts of their own site only", async () => {
+    const { store, handle } = setup();
+    store.seedAlert(buildAlert("mine"));
+    store.seedAlert(buildAlert("other", { siteId: "site-002" }));
+    expect((await patch(handle, "mine", { status: "resolved" }, manager)).status).toBe(200);
+    expect((await patch(handle, "other", { status: "resolved" }, manager)).status).toBe(404);
+  });
+
+  it("answers 404 for another company's alert, 400 for a bad status and 401 without a token", async () => {
+    const { store, handle } = setup();
+    store.seedAlert(buildAlert("secret", { tenantId: "tenant-002", siteId: "site-003" }));
+    store.seedAlert(buildAlert("alert-1"));
+    expect((await patch(handle, "secret", { status: "resolved" })).status).toBe(404);
+    expect((await patch(handle, "alert-1", { status: "open" })).status).toBe(400);
+    expect((await patch(handle, "alert-1", {})).status).toBe(400);
+    expect((await call(handle, "PATCH", "/alerts/alert-1", { body: { status: "resolved" } })).status).toBe(401);
   });
 });

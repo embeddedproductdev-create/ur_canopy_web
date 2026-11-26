@@ -253,6 +253,31 @@ describe("analytics", () => {
     expect(data.today.today[11]).toBeCloseTo(12.5); // meter-a 11:00 reading vs its 00:30 reading
   });
 
+  it("also gives the same weekday one week ago, hour by hour, and today's difference to it", async () => {
+    const store = new MemoryMeterStore();
+    store.seedSite({ id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West" });
+    store.seedMeter({ meterId: "meter-a", tenantId: "tenant-001", siteId: "site-001", GwySerNo: "GWY", NodeSerNo: "a", SlaveAddr: 1, registerTemplate: [], enabled: true });
+    const reading = (at: string, energyKwh: number) =>
+      store.seedReading({ tenantId: "tenant-001", siteId: "site-001", meterId: "meter-a", receivedAt: ist(at), values: { energy_kwh: energyKwh } });
+    reading("2026-11-13T23:00:00", 300);
+    reading("2026-11-14T10:30:00", 304);
+    reading("2026-11-14T11:30:00", 310);
+    reading("2026-11-21T00:30:00", 400);
+    reading("2026-11-21T11:00:00", 412);
+    const data = await createInsightsService({ store, now: () => NOW, timeZone: "Asia/Kolkata" }).analytics(admin, { startDate: "2026-11-01", endDate: "2026-11-21" });
+    expect(data.today.lastWeek).toHaveLength(24);
+    expect(data.today.lastWeek[10]).toBe(4);
+    expect(data.today.lastWeek[11]).toBe(6);
+    expect(data.today.totalKw).toBe(12);
+    expect(data.today.deltaLastWeekKwh).toBe(2);
+  });
+
+  it("gives an all-zero last-week series when there are no readings", async () => {
+    const data = await setup().analytics(admin, { startDate: "2026-11-01", endDate: "2026-11-21" });
+    expect(data.today.lastWeek.every((value) => value === 0)).toBe(true);
+    expect(data.today.lastWeek).toHaveLength(24);
+  });
+
   it("returns null for sections that have no data source yet", async () => {
     const data = await setup().analytics(admin, range);
     expect(data.totals.energySavedKwh).toBeNull();
@@ -448,5 +473,103 @@ describe("site energy detail", () => {
 
   it("rejects an unknown period", async () => {
     await expect(withElectricalReadings().siteEnergy(admin, "site-001", "5y")).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("offers two and three years, in months", async () => {
+    const service = withElectricalReadings();
+    expect((await service.siteEnergy(admin, "site-001", "2y")).labels).toHaveLength(24);
+    expect((await service.siteEnergy(admin, "site-001", "3y")).kwh).toHaveLength(36);
+  });
+
+  it("totals today, yesterday and this month for the Location page's Energy Consumption card", async () => {
+    const store = new MemoryMeterStore();
+    store.seedSite({ id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West" });
+    store.seedMeter({ meterId: "meter-a", tenantId: "tenant-001", siteId: "site-001", GwySerNo: "GWY", NodeSerNo: "a", SlaveAddr: 1, registerTemplate: [], enabled: true });
+    const reading = (at: string, energyKwh: number) =>
+      store.seedReading({ tenantId: "tenant-001", siteId: "site-001", meterId: "meter-a", receivedAt: ist(at), values: { energy_kwh: energyKwh } });
+    reading("2026-10-31T23:00:00", 70);
+    reading("2026-11-19T22:00:00", 80);
+    reading("2026-11-20T09:00:00", 90);
+    reading("2026-11-20T21:00:00", 98);
+    reading("2026-11-21T09:00:00", 100);
+    reading("2026-11-21T11:00:00", 112.5);
+    const data = await createInsightsService({ store, now: () => NOW, timeZone: "Asia/Kolkata" }).siteEnergy(admin, "site-001", "1d");
+    expect(data.totals).toEqual({ todayKwh: 14.5, yesterdayKwh: 18, monthKwh: 42.5 });
+  });
+
+  it("has zero totals for a site without readings", async () => {
+    const data = await withElectricalReadings(false).siteEnergy(admin, "site-001", "1d");
+    expect(data.totals).toEqual({ todayKwh: 0, yesterdayKwh: 0, monthKwh: 0 });
+  });
+});
+
+describe("asset health lists from AC history and filter cleaning dates", () => {
+  const range = { startDate: "2026-11-01", endDate: "2026-11-21" };
+
+  function acStore() {
+    const store = new MemoryMeterStore();
+    store.seedSite({ id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West" });
+    store.seedSite({ id: "site-002", tenantId: "tenant-001", name: "Sample Mall", state: "Maharashtra", city: "Mumbai", zone: "West" });
+    const unit = (acId: string, name: string, siteId: string, filterCleaningDate: string | null) =>
+      store.seedAcUnit({
+        acId,
+        tenantId: "tenant-001",
+        siteId,
+        name,
+        GwySerNo: "GWY",
+        NodeSerNo: acId,
+        SlaveAddr: 1,
+        location: { label: "x", lat: null, lng: null },
+        ...(filterCleaningDate === null ? {} : { details: { filterCleaningDate } }),
+        enabled: true,
+        state: { Power: 1 },
+        lastSeenAt: NOW,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+    unit("ac-1", "AC 01", "site-001", "2025-11-01");
+    unit("ac-2", "AC 02", "site-001", "2026-06-01");
+    unit("ac-3", "AC 03", "site-002", null);
+    const report = (acId: string, at: string, power: 0 | 1) => store.seedAcEvent({ tenantId: "tenant-001", acId, receivedAt: ist(at), state: { Power: power } });
+    // AC 01: reports every 5 minutes, on for one hour (10:00 to 11:00), then off.
+    for (let minute = 0; minute < 60; minute += 5) report("ac-1", `2026-11-20T10:${String(minute).padStart(2, "0")}:00`, 1);
+    report("ac-1", "2026-11-20T11:00:00", 0);
+    // AC 02: on for half an hour; an earlier day outside the dates must not count.
+    for (let minute = 0; minute < 30; minute += 5) report("ac-2", `2026-11-20T10:${String(minute).padStart(2, "0")}:00`, 1);
+    report("ac-2", "2026-11-20T10:30:00", 0);
+    report("ac-2", "2026-10-01T10:00:00", 1);
+    report("ac-2", "2026-10-01T10:05:00", 0);
+    return createInsightsService({ store, now: () => NOW, timeZone: "Asia/Kolkata" });
+  }
+
+  it("ranks the ACs by the hours they were on within the chosen dates", async () => {
+    const data = await acStore().analytics(admin, range);
+    expect(data.assetHealth.highUtilization).toEqual([
+      { name: "AC 01 - Sample Office", value: "1 Hrs" },
+      { name: "AC 02 - Sample Office", value: "0.5 Hrs" },
+    ]);
+  });
+
+  it("ranks the ACs by the days since their filter was cleaned, longest first, skipping ACs without a date", async () => {
+    const data = await acStore().analytics(admin, range);
+    expect(data.assetHealth.filterCleaned).toEqual([
+      { name: "AC 01 - Sample Office", value: "385 days" },
+      { name: "AC 02 - Sample Office", value: "173 days" },
+    ]);
+  });
+
+  it("follows the filters and the caller's sites", async () => {
+    const mall = await acStore().analytics(admin, { ...range, city: "Mumbai" });
+    expect(mall.assetHealth.highUtilization).toBeNull();
+    expect(mall.assetHealth.filterCleaned).toBeNull();
+    const manager = await acStore().analytics({ tenantId: "tenant-001", role: "site_manager", siteIds: ["site-002"] }, range);
+    expect(manager.assetHealth.highUtilization).toBeNull();
+    expect(manager.assetHealth.filterCleaned).toBeNull();
+  });
+
+  it("stays null when there is no AC history or filter date at all", async () => {
+    const data = await setup().analytics(admin, range);
+    expect(data.assetHealth.highUtilization).toBeNull();
+    expect(data.assetHealth.filterCleaned).toBeNull();
   });
 });

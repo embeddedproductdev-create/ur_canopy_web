@@ -135,7 +135,37 @@ export interface AcTemperatureDay {
 /** Fields an administrator may change on a registered AC unit. */
 export type AcUnitPatch = Partial<Pick<AcUnitRecord, "name" | "location" | "details" | "enabled" | "siteId">>;
 
+/**
+ * One entry of the Serial No dropdown: a provisioned IR AC node (NodeType 0) that no enabled AC uses yet, or an
+ * RS485 node (NodeType 1), which stays on offer because several devices share it, told apart by slave address.
+ */
+export interface AcNodeOption {
+  GwySerNo: string;
+  NodeSerNo: string;
+  ElementAddr: number | null;
+  NodeType: 0 | 1;
+  siteId: string;
+}
+
+/** One report of an AC unit from its history (collection `ac_state_events`). */
+export interface AcHistorySample {
+  receivedAt: Date;
+  state: Record<string, unknown>;
+}
+
+export interface AcHistoryQuery {
+  tenantId: string;
+  acId: string;
+  from: Date;
+  /** Exclusive. */
+  to: Date;
+}
+
 export interface AcStore {
+  /** The reports of one AC unit in a time range, oldest first. */
+  acHistory(query: AcHistoryQuery): Promise<AcHistorySample[]>;
+  /** Provisioned IR AC nodes not used by an enabled AC, and RS485 nodes, of the company; by gateway then node serial. */
+  listAvailableAcNodes(tenantId: string, siteIds: readonly string[] | null): Promise<AcNodeOption[]>;
   /** Enabled units of a company, oldest first. `siteIds` null means every site. */
   listAcUnits(tenantId: string, siteIds: readonly string[] | null): Promise<AcUnitRecord[]>;
   /** An enabled unit by id. */
@@ -146,6 +176,24 @@ export interface AcStore {
   insertAcUnit(unit: AcUnitRecord): Promise<boolean>;
   /** Null when the unit does not exist. */
   updateAcUnit(tenantId: string, acId: string, patch: AcUnitPatch, at: Date): Promise<AcUnitRecord | null>;
+}
+
+/** What the alert engine needs to write: alerts and the mark on a failed command that it has been alerted. */
+export interface AlertStore {
+  /** Every company that has a site. */
+  listTenantIds(): Promise<string[]>;
+  insertAlert(alert: AlertRecord): Promise<void>;
+  /** Null when the alert does not exist in the scope (`siteIds` null means every site). */
+  setAlertStatus(
+    tenantId: string,
+    siteIds: readonly string[] | null,
+    alertId: string,
+    status: "acknowledged" | "resolved",
+    at: Date,
+  ): Promise<AlertRecord | null>;
+  /** Failed or timed-out commands no alert was raised for yet. */
+  listUnalertedFailedCommands(tenantId: string): Promise<CommandRecord[]>;
+  markCommandAlerted(commandId: string, alertId: string): Promise<void>;
 }
 
 /** Read model behind the dashboard and analytics endpoints. */

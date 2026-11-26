@@ -4,10 +4,13 @@ import { catchError, map, Observable, of, throwError } from "rxjs";
 import { environment } from "../../../environments/environment";
 import { SUPPRESS_ERROR_TOAST } from "../http-error.interceptor";
 import type {
+  AcNodeOption,
+  AcReport,
   AcUnit,
   AcUnitInput,
   ComparisonResult,
   SiteEnergy,
+  SiteEnergyPeriod,
   TrendPeriod,
   SiteInput,
   AnalyticsData,
@@ -153,7 +156,7 @@ export class HttpEnergyDataService implements EnergyDataPort {
     });
   }
 
-  getSiteEnergy(_scope: DataScope, siteId: string, period: TrendPeriod): Observable<SiteEnergy> {
+  getSiteEnergy(_scope: DataScope, siteId: string, period: SiteEnergyPeriod): Observable<SiteEnergy> {
     return this.http
       .get<SiteEnergy>(`${this.baseUrl}/sites/${encodeURIComponent(siteId)}/energy`, {
         params: new HttpParams().set("period", period),
@@ -178,6 +181,12 @@ export class HttpEnergyDataService implements EnergyDataPort {
     return this.http.get<readonly EnergyAlert[]>(`${this.baseUrl}/alerts`, {
       params: new HttpParams().set("search", query.search).set("status", query.status)
     });
+  }
+
+  updateAlertStatus(_scope: DataScope, alertId: string, status: "acknowledged" | "resolved"): Observable<EnergyAlert> {
+    return this.http
+      .patch<EnergyAlert>(`${this.baseUrl}/alerts/${encodeURIComponent(alertId)}`, { status }, { context: QUIET_CONTEXT })
+      .pipe(catchError(requestFailure));
   }
 
   getNotifications(_scope: DataScope): Observable<AlertNotificationFeed> {
@@ -225,6 +234,31 @@ export class HttpEnergyDataService implements EnergyDataPort {
     return this.http.get<readonly AcUnit[]>(`${this.baseUrl}/ac-units`);
   }
 
+  getAcReport(_scope: DataScope, acId: string, period: TrendPeriod): Observable<AcReport> {
+    return this.http.get<AcReport>(`${this.baseUrl}/ac-units/${encodeURIComponent(acId)}/report`, {
+      params: new HttpParams().set("period", period)
+    });
+  }
+
+  getAvailableAcNodes(_scope: DataScope): Observable<readonly AcNodeOption[]> {
+    return this.http
+      .get<ReadonlyArray<{ GwySerNo: string; NodeSerNo: string; ElementAddr: number | null; NodeType: 0 | 1; siteId: string; siteName: string }>>(
+        `${this.baseUrl}/ac-nodes/available`
+      )
+      .pipe(
+        map((nodes) =>
+          nodes.map((node) => ({
+            gatewaySerial: node.GwySerNo,
+            nodeSerial: node.NodeSerNo,
+            elementAddress: node.ElementAddr,
+            nodeType: node.NodeType,
+            siteId: node.siteId,
+            siteName: node.siteName
+          }))
+        )
+      );
+  }
+
   saveAcUnit(_scope: DataScope, input: AcUnitInput, acId?: string): Observable<AcUnit> {
     // Coordinates travel as a pair or not at all; the API rejects a lone latitude.
     const location = {
@@ -242,7 +276,7 @@ export class HttpEnergyDataService implements EnergyDataPort {
               siteId: input.siteId,
               GwySerNo: input.gatewaySerial,
               NodeSerNo: input.nodeSerial,
-              SlaveAddr: input.slaveAddress,
+              ...(input.slaveAddress === undefined ? {} : { SlaveAddr: input.slaveAddress }),
               location,
               details: input.details
             },

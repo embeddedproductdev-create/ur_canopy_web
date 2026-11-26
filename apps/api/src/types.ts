@@ -24,7 +24,20 @@ export interface AlertRecord {
   severity: AlertSeverity;
   status: AlertStatus;
   createdAt: Date;
+  /** The rule that raised it (alert engine); absent on alerts that came from elsewhere. */
+  ruleKey?: AlertRuleKey;
+  /** The AC unit id or meter id the alert is about. */
+  deviceId?: string;
+  acknowledgedAt?: Date;
+  resolvedAt?: Date;
 }
+
+export type AlertRuleKey =
+  | "device_offline"
+  | "meter_communication_lost"
+  | "hazard_temperature"
+  | "filter_cleaning_due"
+  | "command_failed";
 
 export interface AlertListQuery {
   search: string;
@@ -64,6 +77,8 @@ export interface CommandRecord {
   errorSource?: "GATEWAY" | "NODE";
   errorCode?: number | string;
   errorMsg?: string;
+  /** The alert raised for this command's failure. */
+  alertId?: string;
 }
 
 /** Where an AC unit is installed. Coordinates are optional but come as a pair. */

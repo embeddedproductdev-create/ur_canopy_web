@@ -50,3 +50,6 @@
 .error-state button { padding: 8px 14px; border: 0; border-radius: 8px; background: #fff0ef; color: #bf5d56; }
 @media (max-width: 1100px) { .stat-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } .dashboard-body { grid-template-columns: 1fr; } .map-card { position: static; } }
 @media (max-width: 600px) { .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .location-name { font-size: 22px; } }
+
+.location-open { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--u-brand); font-size: 12px; font-weight: 600; text-decoration: none; }
+.location-open:hover { text-decoration: underline; }

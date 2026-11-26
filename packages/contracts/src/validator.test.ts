@@ -13,6 +13,46 @@ const identity = {
   MsgSeqNo: 7,
 };
 
+/** Suman AC controller status, as printed in the RS485 document (section 9.5). */
+const sumanStatus = {
+    JsonPacketID: 157,
+    MsgSeqNo: 50,
+    GwySerNo: "GWY00012",
+    NodeSerNo: "NODE00001",
+    ElementAddr: 5,
+    NodeType: 1,
+    SlaveAddr: 2,
+    Label: "AHU-01",
+    IsEventDriven: false,
+    PcSetTemp: 230,
+    PcOperatingMode: 1,
+    ControlOption: 0,
+    HandsetCtrlTime: 0,
+    NumCompressors: 2,
+    ModelType: 1,
+    CtrlSetTemp: 230,
+    CtrlOperatingMode: 1,
+    FaultResetActive: 0,
+    ReturnAirTemp: 215,
+    Comp1RunHours: 720,
+    Comp2RunHours: 680,
+    FanRunHours: 1440,
+    CompressorStatus: 1,
+    FanStatus: 1,
+    AlarmStatus: 0,
+    SystemFault: 0,
+    SensorFault: 0,
+    Comp1Fault: 0,
+    Comp2Fault: 0,
+    SupplyAirTemp: 180,
+    Humidity1: 650,
+    Humidity2: 640,
+    Comp1Current: 85,
+    Comp2Current: 82,
+    ErrorCode: 0,
+    ErrorMsg: "SUCCESS",
+  };
+
 const samples: unknown[] = [
   {
     JsonPacketID: 151,
@@ -93,11 +133,22 @@ const samples: unknown[] = [
     ErrorCode: 0,
     ErrorMsg: "SUCCESS",
   },
+  sumanStatus,
 ];
 
 describe("packet contracts", () => {
   it.each(samples)("validates sample packet %#", (sample) => {
     expect(validatePacket(sample).valid).toBe(true);
+  });
+
+  it("routes the Suman AC status packet 157 to its own handler", () => {
+    expect(packetRoutes[157]).toBe("sumanAcStatus");
+  });
+
+  it("refuses a Suman AC status packet that does not name its slave address, or is not from an RS485 node", () => {
+    const { SlaveAddr: _omitted, ...withoutSlave } = sumanStatus;
+    expect(validatePacket(withoutSlave).valid).toBe(false);
+    expect(validatePacket({ ...sumanStatus, NodeType: 0 }).valid).toBe(false);
   });
 
   it("accepts extra packet and state fields", () => {

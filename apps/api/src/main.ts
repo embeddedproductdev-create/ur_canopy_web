@@ -1,4 +1,6 @@
 import { createServer } from "node:http";
+import { createAlertEngine } from "./alert-engine.js";
+import { createAcReportService } from "./ac-report.js";
 import { createAcService } from "./ac-service.js";
 import { loadConfig } from "./config.js";
 import { createHandler } from "./http.js";
@@ -25,14 +27,19 @@ async function start(): Promise<void> {
     service,
     insights: createInsightsService({ store, timeZone: config.timeZone }),
     acUnits: createAcService({ store }),
+    acReports: createAcReportService({ store, timeZone: config.timeZone }),
     sites: createSiteService({ store }),
     health: async () => ({ mongo: await store.ping(), mqtt: bus.connected() }),
     listAlerts: (claims, query) => store.listAlerts(claims, query),
     countOpenAlerts: (claims) => store.countOpenAlerts(claims),
+    updateAlertStatus: (claims, alertId, status) =>
+      store.setAlertStatus(claims.tenantId, claims.role === "site_manager" ? claims.siteIds : null, alertId, status, new Date()),
     jwtSecret: config.jwtSecret,
     devLoginEnabled: config.devLoginEnabled,
     corsOrigin: config.corsOrigin,
   });
+
+  const stopAlertEngine = createAlertEngine({ store }).start();
 
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];
@@ -63,6 +70,7 @@ async function start(): Promise<void> {
   });
 
   const shutdown = async (): Promise<void> => {
+    stopAlertEngine();
     server.close();
     await bus.close();
     await store.close();

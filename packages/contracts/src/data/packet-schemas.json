@@ -345,6 +345,27 @@
       "additionalProperties": true
     },
     {
+      "title": "Suman AC status 157",
+      "type": "object",
+      "required": ["JsonPacketID", "GwySerNo", "NodeSerNo", "SlaveAddr"],
+      "properties": {
+        "JsonPacketID": { "const": 157 },
+        "GwySerNo": { "type": "string" },
+        "NodeSerNo": { "type": "string" },
+        "NodeType": { "const": 1 },
+        "SlaveAddr": { "type": "integer", "minimum": 1, "maximum": 247 },
+        "Label": { "type": "string" },
+        "IsEventDriven": { "type": "boolean" },
+        "PcSetTemp": { "type": "number" },
+        "CtrlSetTemp": { "type": "number" },
+        "CtrlOperatingMode": { "type": "number" },
+        "ReturnAirTemp": { "type": "number" },
+        "CompressorStatus": { "type": "number" },
+        "FanStatus": { "type": "number" }
+      },
+      "additionalProperties": true
+    },
+    {
       "title": "Group acknowledgement 119",
       "type": "object",
       "required": ["JsonPacketID", "Seq"],

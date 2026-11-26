@@ -1,16 +1,4 @@
 <section class="ac-page">
-  <header class="page-heading">
-    <div>
-      <h2>AC list</h2>
-      <p>Air conditioners at your sites, with the state each one last reported.</p>
-    </div>
-    @if (canChange()) {
-      <button class="add-ac primary-button" type="button" (click)="openAdd()">
-        <i class="fa-solid fa-plus" aria-hidden="true"></i> Add AC unit
-      </button>
-    }
-  </header>
-
   @if (message(); as note) {
     <div class="ac-message" [class.success]="note.kind === 'success'" [class.error]="note.kind === 'error'" role="status">
       <i [class]="'fa-solid ' + (note.kind === 'success' ? 'fa-circle-check' : 'fa-circle-exclamation')" aria-hidden="true"></i>
@@ -18,159 +6,114 @@
     </div>
   }
 
-  <section class="table-card">
-    @if (loading()) {
-      <div class="list-state"><span class="loading-spinner"></span> Loading AC units…</div>
-    } @else if (loadError()) {
-      <div class="list-state" role="alert">
-        <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
-        <span>{{ loadError() }}</span>
-        <button class="retry secondary-button" type="button" (click)="retry()">Try again</button>
-      </div>
-    } @else if (units().length === 0) {
-      <div class="ac-empty list-state">
-        <i class="fa-solid fa-snowflake" aria-hidden="true"></i>
-        <strong>No AC units yet</strong>
-        <span>{{ canChange() ? "Register one with “Add AC unit”." : "None have been registered for your sites." }}</span>
-      </div>
-    } @else {
-      <p class="ac-summary">{{ summary() }}</p>
-      <div class="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Unit</th>
-              <th scope="col">Site</th>
-              <th scope="col">Location</th>
-              <th scope="col">Status</th>
-              <th scope="col">Power</th>
-              <th scope="col">Temperature</th>
-              <th scope="col">Last packet</th>
-              @if (canChange()) { <th scope="col"><span class="sr-only">Actions</span></th> }
-            </tr>
-          </thead>
-          <tbody>
-            @for (row of rows(); track row.unit.id) {
-              <tr class="ac-row">
-                <th scope="row" class="ac-name">{{ row.unit.name }}</th>
-                <td class="ac-site">{{ row.unit.siteName }}</td>
-                <td class="ac-location">{{ row.unit.location.label }}</td>
-                <td class="ac-status" [class.online]="row.unit.online">{{ row.unit.online ? "Online" : "Offline" }}</td>
-                <td class="ac-power">{{ row.power }}</td>
-                <td class="ac-temps">{{ row.temperatures }}</td>
-                <td class="ac-seen">{{ row.seen }}</td>
-                @if (canChange()) {
-                  <td class="ac-actions">
-                    <button class="ac-edit" type="button" [attr.aria-label]="'Edit ' + row.unit.name" title="Edit" (click)="openEdit(row.unit)">
-                      <i class="fa-regular fa-pen-to-square" aria-hidden="true"></i>
-                    </button>
-                    <button class="ac-remove" type="button" [attr.aria-label]="'Remove ' + row.unit.name" title="Remove" (click)="requestRemove(row.unit)">
-                      <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
-                    </button>
-                  </td>
-                }
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
-    }
-  </section>
+  <header class="settings-head">
+    <h2>List of Air Conditioners</h2>
+    @if (canChange()) { <a class="add-ac header-add" routerLink="/settings/ac/new">Add New AC</a> }
+    <select class="location-filter" aria-label="Location" (change)="chooseLocation($any($event.target).value)">
+      <option value="" [selected]="locationFilter() === ''">Location</option>
+      @for (site of locationOptions(); track site) { <option [value]="site" [selected]="locationFilter() === site">{{ site }}</option> }
+    </select>
+  </header>
 
-  @if (confirmingId()) {
-    <app-confirm-dialog title="Remove AC unit" [message]="'Remove ' + confirmingName() + '? Its history is kept.'" confirmLabel="Remove" (confirmed)="confirmRemove()" (cancelled)="cancelRemove()" />
+  @if (loading()) {
+    <div class="list-state"><span class="loading-spinner"></span> Loading AC units…</div>
+  } @else if (loadError()) {
+    <div class="list-state" role="alert">
+      <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+      <span>{{ loadError() }}</span>
+      <button class="retry secondary-button" type="button" (click)="retry()">Try again</button>
+    </div>
+  } @else if (units().length === 0) {
+    <div class="ac-empty list-state">
+      <i class="fa-solid fa-snowflake" aria-hidden="true"></i>
+      <strong>No AC units yet</strong>
+      <span>{{ canChange() ? "Register one with “Add New AC”." : "None have been registered for your sites." }}</span>
+      @if (canChange()) { <a class="add-ac primary-button" routerLink="/settings/ac/new">Add New AC</a> }
+    </div>
+  } @else {
+    <div class="ac-columns">
+      <ul class="ac-list" aria-label="Air conditioners">
+        @for (row of rows(); track row.unit.id) {
+          <li class="ac-row" [class.selected]="row.unit.id === selected()?.id" (click)="select(row.unit)">
+            <svg class="ac-icon" viewBox="0 0 64 40" aria-hidden="true">
+              <rect x="1" y="1" width="62" height="22" rx="7" fill="#000" />
+              <rect x="6" y="7" width="52" height="3" rx="1.5" fill="#fff" />
+              <path d="M12 28l2 8M22 28l2 8M32 28l2 8M42 28l2 8M52 28l2 8" stroke="#000" stroke-width="3" stroke-linecap="round" />
+            </svg>
+            <div class="ac-text">
+              <span class="ac-index">{{ row.index }}</span>
+              <a class="ac-name ac-name-link" [routerLink]="['/settings/ac', row.unit.id]" (click)="$event.stopPropagation()">{{ row.unit.name }}</a>
+            </div>
+            <span class="ac-set">{{ row.set }}</span>
+            <div class="ac-state">
+              <small>Status:</small>
+              <span class="ac-status" [class.online]="row.unit.online">{{ row.unit.online ? "Online" : "Offline" }}</span>
+            </div>
+            @if (canChange()) {
+            <div class="ac-menu">
+              <button class="ac-menu-button" type="button" [attr.aria-label]="'Actions for ' + row.unit.name" [attr.aria-expanded]="menuOpenId() === row.unit.id" (click)="$event.stopPropagation(); toggleMenu(row.unit)">
+                <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i>
+              </button>
+              @if (menuOpenId() === row.unit.id) {
+                <div class="row-menu" role="menu">
+                  <a class="menu-item menu-details" role="menuitem" [routerLink]="['/settings/ac', row.unit.id]">Details</a>
+                  <button class="menu-item menu-remove" type="button" role="menuitem" (click)="$event.stopPropagation(); removeFromMenu(row.unit)">Remove</button>
+                </div>
+              }
+            </div>
+            }
+          </li>
+        }
+      </ul>
+
+      @if (detail(); as d) {
+        <div class="ac-detail">
+          <section class="detail-card">
+            <div class="detail-head">
+              <h3 class="detail-title"><span class="detail-name">{{ d.unit.name }}</span>
+                @if (canChange()) {
+                  <a class="ac-edit" [routerLink]="['/settings/ac', d.unit.id]" [attr.aria-label]="'Details of ' + d.unit.name" title="Details"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i></a>
+                }
+              </h3>
+              @if (canChange()) {
+                <div class="detail-actions">
+                  <button class="add-network" type="button" aria-disabled="true" title="Device configuration is not available yet">Add to Network</button>
+                  <button class="ac-remove" type="button" (click)="requestRemove(d.unit)">Remove from Network</button>
+                </div>
+              }
+            </div>
+            <div class="detail-row detail-device"><span class="detail-label">Device ID:</span><span class="detail-value">{{ d.device }}</span></div>
+            <div class="detail-row detail-model"><span class="detail-label">Model</span><span class="detail-value">{{ d.model }}</span></div>
+            <div class="detail-row detail-location"><span class="detail-label">Location</span><span class="detail-value">{{ d.unit.location.label }}</span></div>
+          </section>
+          <section class="detail-card hazard-card">
+            <div class="hazard">
+              <h3>Hazard Temperature</h3>
+              <div class="hazard-pills">
+                <span class="hazard-pill"><i class="hazard-icon plus fa-solid fa-plus" aria-hidden="true"></i><span class="hazard-max" [attr.aria-label]="'Hazard maximum'">{{ d.hazardMax ?? "—" }}</span></span>
+                <span class="hazard-pill"><i class="hazard-icon minus fa-solid fa-minus" aria-hidden="true"></i><span class="hazard-min" [attr.aria-label]="'Hazard minimum'">{{ d.hazardMin ?? "—" }}</span></span>
+              </div>
+            </div>
+            <div class="clean-filter">
+              <h3>Clean filter</h3>
+              <div class="clean-filter-box">
+                <input class="clean-filter-value" type="text" readonly [value]="d.filter" aria-label="Days since the filter was cleaned" />
+                @if (canChange()) {
+                  <button class="filter-reset" type="button" aria-label="Filter cleaned today" title="Filter cleaned today" (click)="requestFilterReset()"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
+                }
+              </div>
+            </div>
+          </section>
+        </div>
+      }
+    </div>
   }
 
-  @if (formVisible()) {
-    <div class="modal-backdrop" role="presentation" (click)="closeForm()">
-      <section class="ac-modal" role="dialog" aria-modal="true" aria-labelledby="ac-form-title" (click)="$event.stopPropagation()">
-        <header class="modal-heading">
-          <h3 id="ac-form-title">{{ editingId() ? "Edit AC unit" : "Add AC unit" }}</h3>
-          <button type="button" class="close-button" aria-label="Close form" [disabled]="saving()" (click)="closeForm()">
-            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-          </button>
-        </header>
-        <form class="ac-form" [formGroup]="form" (ngSubmit)="submit()">
-          <div class="form-grid">
-            <label class="form-field"><span class="field-label">Name <span class="required">*</span></span>
-              <input type="text" formControlName="name" maxlength="60" placeholder="e.g. Meeting room AC" />
-              @if (form.controls.name.invalid && form.controls.name.touched) { <small class="validation-error">A name of up to 60 characters is required.</small> }
-            </label>
-            <label class="form-field"><span class="field-label">Site <span class="required">*</span></span>
-              <select formControlName="siteId">
-                <option value="" disabled>Select site</option>
-                @for (site of sites(); track site.id) { <option [value]="site.id">{{ site.name }}</option> }
-              </select>
-              @if (form.controls.siteId.invalid && form.controls.siteId.touched) { <small class="validation-error">Choose a site.</small> }
-            </label>
-            <label class="form-field"><span class="field-label">Gateway serial number <span class="required">*</span></span>
-              <input type="text" formControlName="gatewaySerial" placeholder="e.g. GWY00013" />
-              @if (form.controls.gatewaySerial.invalid && form.controls.gatewaySerial.touched) { <small class="validation-error">The gateway serial is required.</small> }
-            </label>
-            <label class="form-field"><span class="field-label">Node serial number <span class="required">*</span></span>
-              <input type="text" formControlName="nodeSerial" placeholder="e.g. NODE00021" />
-              @if (form.controls.nodeSerial.invalid && form.controls.nodeSerial.touched) { <small class="validation-error">The node serial is required.</small> }
-            </label>
-            <label class="form-field"><span class="field-label">Slave address <span class="required">*</span></span>
-              <input type="number" min="1" max="247" formControlName="slaveAddress" />
-              @if (form.controls.slaveAddress.invalid && form.controls.slaveAddress.touched) { <small class="validation-error">Use a whole number from 1 to 247.</small> }
-            </label>
-            <label class="form-field wide"><span class="field-label">Location <span class="required">*</span></span>
-              <span class="location-row">
-                <input type="text" formControlName="locationLabel" maxlength="120" placeholder="e.g. Pune Office, 2nd floor, or a street address" />
-                <button type="button" class="show-on-map secondary-button" (click)="showOnMap()"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Show on map</button>
-              </span>
-              @if (form.controls.locationLabel.invalid && form.controls.locationLabel.touched) { <small class="validation-error">Enter where the unit is (up to 120 characters).</small> }
-            </label>
-            @if (previewQuery()) {
-              <div class="form-field wide location-preview"><app-map-embed [query]="previewQuery()" [label]="previewQuery()" [zoom]="15" /></div>
-            }
-            <label class="form-field">AC make
-              <input type="text" formControlName="make" maxlength="60" placeholder="e.g. Samsung" />
-            </label>
-            <label class="form-field">AC type
-              <select formControlName="acType">
-                <option value="">Select type</option>
-                @for (type of acTypes; track type) { <option [value]="type">{{ type }}</option> }
-              </select>
-            </label>
-            <label class="form-field">AC tonnage
-              <input type="number" step="0.1" min="0.1" max="100" formControlName="tonnage" placeholder="e.g. 1.5" />
-              @if (form.controls.tonnage.invalid && form.controls.tonnage.touched) { <small class="validation-error">Tonnage is between 0.1 and 100.</small> }
-            </label>
-            <label class="form-field">Device type
-              <input type="text" formControlName="deviceType" maxlength="60" placeholder="e.g. Device 1" />
-            </label>
-            <label class="form-field">Hazard min temp (°C)
-              <select formControlName="hazardMinTemp">
-                <option value="">Not set</option>
-                @for (temperature of hazardTemperatures; track temperature) { <option [value]="temperature">{{ temperature }}°</option> }
-              </select>
-            </label>
-            <label class="form-field">Hazard max temp (°C)
-              <select formControlName="hazardMaxTemp">
-                <option value="">Not set</option>
-                @for (temperature of hazardTemperatures; track temperature) { <option [value]="temperature">{{ temperature }}°</option> }
-              </select>
-            </label>
-            <label class="form-field">Filter cleaning date
-              <input type="date" formControlName="filterCleaningDate" />
-            </label>
-            <label class="form-field temp-lock">
-              <span class="lock-row"><input type="checkbox" formControlName="tempLock" /> Temp lock</span>
-              <small class="form-hint">Recorded only. No command is sent to the AC.</small>
-            </label>
-          </div>
-          @if (editingId()) { <p class="form-hint">Site, gateway, node and slave address identify the device, so they cannot be changed. Remove the unit and add it again to move it.</p> }
-          @if (formError()) { <p class="form-error" role="alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> {{ formError() }}</p> }
-          <footer class="modal-actions">
-            <button type="button" class="secondary-button" [disabled]="saving()" (click)="closeForm()">Cancel</button>
-            <button type="submit" class="primary-button" [disabled]="saving()">
-              @if (saving()) { <span class="loading-spinner"></span> Saving… } @else { {{ editingId() ? "Save changes" : "Register AC unit" }} }
-            </button>
-          </footer>
-        </form>
-      </section>
-    </div>
+  @if (confirmingFilterReset()) {
+    <app-confirm-dialog title="Filter cleaned" [message]="'Record that the filter of ' + (selected()?.name ?? '') + ' was cleaned today?'" confirmLabel="Reset" (confirmed)="confirmFilterReset()" (cancelled)="cancelFilterReset()" />
+  }
+
+  @if (confirmingId()) {
+    <app-confirm-dialog title="Remove AC unit" [message]="'Remove ' + confirmingName() + ' from the network? Its history is kept.'" confirmLabel="Remove" (confirmed)="confirmRemove()" (cancelled)="cancelRemove()" />
   }
 </section>

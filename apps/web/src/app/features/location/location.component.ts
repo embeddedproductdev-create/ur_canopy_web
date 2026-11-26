@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnInit, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { RouterLink } from "@angular/router";
+import { Router, RouterLink } from "@angular/router";
 import { forkJoin } from "rxjs";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
@@ -8,7 +8,6 @@ import { toDataScope, type Site } from "../../core/models";
 import { relativeTimeLabel } from "../../core/relative-time";
 import { SiteFormDialogComponent } from "./site-form-dialog.component";
 import { ConfirmDialogComponent } from "../../shared/dialog/confirm-dialog.component";
-import { MapEmbedComponent } from "../../shared/map/map-embed.component";
 
 interface LocationRow {
   readonly id: string;
@@ -23,12 +22,17 @@ interface LocationRow {
   readonly seen: string;
 }
 
+interface LocationGroup {
+  readonly state: string;
+  readonly cities: readonly { readonly city: string; readonly rows: readonly LocationRow[] }[];
+}
+
 const WRITER_ROLES: readonly string[] = ["platform_admin", "company_admin"];
 
 @Component({
   selector: "app-location",
   standalone: true,
-  imports: [MapEmbedComponent, SiteFormDialogComponent, ConfirmDialogComponent, RouterLink],
+  imports: [SiteFormDialogComponent, ConfirmDialogComponent, RouterLink],
   templateUrl: "./location.component.html",
   styleUrl: "./location.component.css",
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -37,16 +41,28 @@ export class LocationComponent implements OnInit {
   private readonly dataPort = inject(ENERGY_DATA);
   private readonly destroyRef = inject(DestroyRef);
   private readonly claims = inject(AuthService).claims;
+  private readonly router = inject(Router);
   readonly rows = signal<readonly LocationRow[]>([]);
-  private readonly selectedId = signal<string | null>(null);
-  readonly selected = computed(() => {
-    const all = this.rows();
-    return all.find((row) => row.id === this.selectedId()) ?? all[0] ?? null;
+  readonly search = signal("");
+  /** The rows matching the search box (site, city, state or zone). */
+  readonly visibleRows = computed(() => {
+    const term = this.search().trim().toLocaleLowerCase();
+    if (term.length === 0) return this.rows();
+    return this.rows().filter((row) => [row.name, row.city, row.state, row.zone].some((value) => value.toLocaleLowerCase().includes(term)));
   });
-  readonly mapQuery = computed(() => {
-    const row = this.selected();
-    if (row === null) return "";
-    return row.address.length > 0 ? row.address : [row.name, row.city, row.state].filter((part) => part.length > 0).join(", ");
+  /** The visible sites grouped State > City (the proposal's hierarchy), both in alphabetical order. */
+  readonly groups = computed<readonly LocationGroup[]>(() => {
+    const byState = new Map<string, Map<string, LocationRow[]>>();
+    for (const row of this.visibleRows()) {
+      const cities = byState.get(row.state) ?? new Map<string, LocationRow[]>();
+      cities.set(row.city, [...(cities.get(row.city) ?? []), row]);
+      byState.set(row.state, cities);
+    }
+    const sorted = <T,>(items: Iterable<[string, T]>) => [...items].sort(([left], [right]) => left.localeCompare(right));
+    return sorted(byState).map(([state, cities]) => ({
+      state,
+      cities: sorted(cities).map(([city, rows]) => ({ city, rows: [...rows].sort((left, right) => left.name.localeCompare(right.name)) }))
+    }));
   });
   readonly sites = signal<readonly Site[]>([]);
   /** The site being edited; "new" while the Add site popup is open. */
@@ -63,8 +79,9 @@ export class LocationComponent implements OnInit {
     this.load();
   }
 
-  select(id: string): void {
-    this.selectedId.set(id);
+  /** A card click opens the site's Location page. */
+  open(id: string): void {
+    void this.router.navigate(["/location", id]);
   }
 
   openAdd(): void {

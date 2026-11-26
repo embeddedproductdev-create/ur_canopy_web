@@ -1,4 +1,4 @@
-import { columnOptions, comboOptions, groupedOptions, redAreaOptions, twoLineOptions } from "./analytics-charts";
+import { acTemperatureOptions, columnOptions, comboOptions, groupedOptions, redAreaOptions, twoLineOptions } from "./analytics-charts";
 
 const tooltipText = (options: ReturnType<typeof columnOptions>, value: number): string => {
   const formatter = (options.tooltip?.y as { formatter?: (v: number) => string } | undefined)?.formatter;
@@ -20,10 +20,6 @@ describe("analytics chart options", () => {
 
   it("keeps the plain tooltip when no unit is given", () => {
     expect(tooltipText(columnOptions(["Oct"], [1200], "#000"), 1200)).toBe("1,200");
-  });
-
-  it("tells today and yesterday apart with a legend", () => {
-    expect(twoLineOptions(["00"], [1], [2]).legend?.show).toBeTrue();
   });
 
   it("draws set and room temperature in different colours, with a legend and °C values", () => {
@@ -54,5 +50,22 @@ describe("analytics chart options", () => {
     const temperature = axes.find((axis) => axis.opposite);
     expect(temperature?.min).toBeUndefined();
     expect(temperature?.max).toBeUndefined();
+  });
+
+  it("draws an AC's set and room temperature as two smooth areas and keeps gaps where it did not report", () => {
+    const options = acTemperatureOptions(["10:00", "11:00"], [24, null], [26.5, null]);
+    expect(options.chart?.type).toBe("area");
+    expect(options.series).toEqual([
+      { name: "Set temperature", data: [24, null] },
+      { name: "Room temperature", data: [26.5, null] }
+    ]);
+    expect(options.colors).toEqual(["#ef3b4f", "#a21ad6"]);
+    expect(options.stroke?.curve).toBe("smooth");
+  });
+
+  it("draws the today-versus-yesterday lines without a legend, as in the design", () => {
+    expect(twoLineOptions(["00"], [1], [2]).legend?.show).toBe(false);
+    expect((twoLineOptions(["00"], [1], [2]).series as Array<{ name: string }>).map((entry) => entry.name)).toEqual(["Today", "Yesterday"]);
+    expect((twoLineOptions(["00"], [1], [2], 190, "Same Day Last Week").series as Array<{ name: string }>).map((entry) => entry.name)).toEqual(["Today", "Same Day Last Week"]);
   });
 });

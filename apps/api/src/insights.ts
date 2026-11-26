@@ -1,6 +1,7 @@
+import { runningMs } from "./ac-running-hours.js";
 import { AC_ONLINE_WINDOW_MS, acIsOn, acIsOnline } from "./ac-state.js";
 import { ApiError } from "./meter-service.js";
-import type { AcTemperatureDay, EnergyGrain, InsightsStore, SiteInfo } from "./ports.js";
+import type { AcStore, AcTemperatureDay, EnergyGrain, InsightsStore, SiteInfo } from "./ports.js";
 import type { AlertSeverity, Claims } from "./types.js";
 
 /** A meter counts as online when its last packet is newer than 3 publish periods (60 s default). */
@@ -37,7 +38,7 @@ export interface DashboardOverviewView {
   locations: LocationSummaryView[];
 }
 
-export const COMPARISON_PERIODS = ["1d", "1w", "1m", "3m", "6m", "1y"] as const;
+export const COMPARISON_PERIODS = ["1d", "1w", "1m", "3m", "6m", "1y", "2y", "3y"] as const;
 export type ComparisonPeriod = (typeof COMPARISON_PERIODS)[number];
 
 export interface ComparisonQuery {
@@ -65,6 +66,8 @@ export interface SiteEnergyView {
   powerFactor: number | null;
   frequencyHz: number | null;
   voltages: Array<{ meterId: string; label: string; voltage: number | null }>;
+  /** Energy of the site's active meters today, yesterday and so far this month (the Location page card). */
+  totals: { todayKwh: number; yesterdayKwh: number; monthKwh: number };
 }
 
 export interface AnalyticsQuery {
@@ -84,7 +87,16 @@ export interface AnalyticsView {
   };
   months: string[];
   monthly: { storeLabel: string; totalKw: number; changeKwh: number; values: number[] };
-  today: { hours: string[]; totalKw: number; deltaKwh: number; today: number[]; yesterday: number[] };
+  today: {
+    hours: string[];
+    totalKw: number;
+    deltaKwh: number;
+    today: number[];
+    yesterday: number[];
+    /** The same weekday one week ago, hour by hour, and today's total minus that day's total. */
+    lastWeek: number[];
+    deltaLastWeekKwh: number;
+  };
   energySaved: null;
   co2: null;
   temperature: { labels: string[]; set: number[]; room: number[] } | null;
@@ -92,8 +104,10 @@ export interface AnalyticsView {
   siteBreakdown: Array<{ name: string; value: number }>;
   assetHealth: {
     highEnergySites: Array<{ name: string; value: string }>;
-    highUtilization: null;
-    filterCleaned: null;
+    /** ACs ranked by the hours they were on in the chosen dates; null when no AC has history. */
+    highUtilization: Array<{ name: string; value: string }> | null;
+    /** ACs ranked by the days since their filter was cleaned (manual date); null when no AC has a date. */
+    filterCleaned: Array<{ name: string; value: string }> | null;
     filterStatus: null;
   };
   roomVsOutside: null;
@@ -104,7 +118,7 @@ export interface AnalyticsView {
 }
 
 export interface InsightsDeps {
-  store: InsightsStore;
+  store: InsightsStore & Pick<AcStore, "acHistory">;
   now?: () => Date;
   timeZone?: string;
   onlineWindowMs?: number;
@@ -340,6 +354,36 @@ export function createInsightsService(deps: InsightsDeps) {
     );
   }
 
+  /** The Asset Health lists that come from the ACs: running hours in the chosen dates and days since the filter was cleaned. */
+  async function acAssetLists(claims: Claims, sites: readonly SiteInfo[], from: Date, to: Date, current: Date, today: string) {
+    const siteName = new Map(sites.map((site) => [site.id, site.name]));
+    const units = sites.length === 0 ? [] : await store.listAcUnits(claims.tenantId, sites.map((site) => site.id));
+    const until = new Date(Math.min(to.getTime(), current.getTime()));
+    const windowMs = deps.acOnlineWindowMs ?? AC_ONLINE_WINDOW_MS;
+    const label = (unit: (typeof units)[number]) => `${unit.name} - ${siteName.get(unit.siteId) ?? unit.siteId}`;
+    const hours = await Promise.all(
+      units.map(async (unit) => {
+        const history = [...(await store.acHistory({ tenantId: claims.tenantId, acId: unit.acId, from, to: until }))].sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime());
+        const ms = history.reduce((sum, sample, position) => sum + runningMs(sample.state, sample.receivedAt, history[position + 1]?.receivedAt ?? until, windowMs), 0);
+        return { name: label(unit), hours: ms / 3_600_000 };
+      }),
+    );
+    const running = hours
+      .filter((row) => row.hours > 0)
+      .sort((left, right) => right.hours - left.hours || left.name.localeCompare(right.name))
+      .map((row) => ({ name: row.name, value: `${(Math.round(row.hours * 100) / 100).toLocaleString("en-IN")} Hrs` }));
+    const todayMs = Date.parse(`${today}T00:00:00Z`);
+    const cleaned = units
+      .flatMap((unit) => {
+        const date = unit.details?.filterCleaningDate;
+        const cleanedMs = typeof date === "string" ? Date.parse(`${date}T00:00:00Z`) : Number.NaN;
+        return Number.isNaN(cleanedMs) ? [] : [{ name: label(unit), days: Math.max(0, Math.round((todayMs - cleanedMs) / DAY_MS)) }];
+      })
+      .sort((left, right) => right.days - left.days || left.name.localeCompare(right.name))
+      .map((row) => ({ name: row.name, value: `${row.days} days` }));
+    return { highUtilization: running.length === 0 ? null : running, filterCleaned: cleaned.length === 0 ? null : cleaned };
+  }
+
   async function analytics(claims: Claims, query: AnalyticsQuery): Promise<AnalyticsView> {
     const { from, to } = validateRange(query);
     const sites = (await store.listSites(claims)).filter((site) => matchesFilters(site, query));
@@ -350,12 +394,15 @@ export function createInsightsService(deps: InsightsDeps) {
     const todayDay = zonedDay(current, timeZone);
     const todayStart = startOfZonedDay(todayDay, timeZone);
     const yesterdayStart = new Date(todayStart.getTime() - DAY_MS);
+    const lastWeekStart = new Date(todayStart.getTime() - 7 * DAY_MS);
 
-    const [monthBuckets, hourBuckets, temperatureDays] = siteIds.length === 0
-      ? [[], [], []]
+    const [monthBuckets, hourBuckets, lastWeekBuckets, temperatureDays] = siteIds.length === 0
+      ? [[], [], [], []]
       : await Promise.all([
           store.energyBuckets({ tenantId: claims.tenantId, siteIds, from, to, grain: "month", timeZone }),
           store.energyBuckets({ tenantId: claims.tenantId, siteIds, from: yesterdayStart, to: current, grain: "hour", timeZone }),
+          // From the day before, so the first hour of the day is measured against the reading before it.
+          store.energyBuckets({ tenantId: claims.tenantId, siteIds, from: new Date(lastWeekStart.getTime() - DAY_MS), to: new Date(lastWeekStart.getTime() + DAY_MS), grain: "hour", timeZone }),
           store.acTemperatureByDay({ tenantId: claims.tenantId, siteIds, from, to, timeZone }),
         ]);
 
@@ -378,6 +425,11 @@ export function createInsightsService(deps: InsightsDeps) {
     const yesterdaySeries = hours.map((hour) => round(byHour.get(`${yesterdayDay}T${hour}`) ?? 0));
     const todayTotal = round(todaySeries.reduce((sum, value) => sum + value, 0));
     const yesterdayTotal = round(yesterdaySeries.reduce((sum, value) => sum + value, 0));
+    const byLastWeekHour = sumBy(bucketDeltas(lastWeekBuckets.filter((row) => activeIds.has(row.meterId))), (row) => row.bucket, (row) => row.kwh);
+    const lastWeekDay = zonedDay(lastWeekStart, timeZone);
+    const lastWeekSeries = hours.map((hour) => round(byLastWeekHour.get(`${lastWeekDay}T${hour}`) ?? 0));
+    const lastWeekTotal = round(lastWeekSeries.reduce((sum, value) => sum + value, 0));
+    const assetLists = await acAssetLists(claims, sites, from, to, current, todayDay);
     const lastMonth = monthValues.at(-1) ?? 0;
     const previousMonth = monthValues.at(-2) ?? 0;
 
@@ -396,6 +448,8 @@ export function createInsightsService(deps: InsightsDeps) {
         deltaKwh: round(todayTotal - yesterdayTotal),
         today: todaySeries,
         yesterday: yesterdaySeries,
+        lastWeek: lastWeekSeries,
+        deltaLastWeekKwh: round(todayTotal - lastWeekTotal),
       },
       energySaved: null,
       co2: null,
@@ -404,8 +458,8 @@ export function createInsightsService(deps: InsightsDeps) {
       siteBreakdown: ranked,
       assetHealth: {
         highEnergySites: ranked.map((row) => ({ name: row.name, value: `${row.value.toLocaleString("en-IN")} kWh` })),
-        highUtilization: null,
-        filterCleaned: null,
+        highUtilization: assetLists.highUtilization,
+        filterCleaned: assetLists.filterCleaned,
         filterStatus: null,
       },
       roomVsOutside: null,
@@ -441,7 +495,7 @@ export function createInsightsService(deps: InsightsDeps) {
         to: new Date(startOfZonedDay(today, timeZone).getTime() + DAY_MS),
       };
     }
-    const length = period === "3m" ? 3 : period === "6m" ? 6 : 12;
+    const length = period === "3m" ? 3 : period === "6m" ? 6 : period === "1y" ? 12 : period === "2y" ? 24 : 36;
     const thisMonth = today.slice(0, 7);
     const keys = Array.from({ length }, (_, index) => addMonths(thisMonth, index - (length - 1)));
     return {
@@ -455,7 +509,7 @@ export function createInsightsService(deps: InsightsDeps) {
 
   async function comparison(claims: Claims, query: ComparisonQuery): Promise<ComparisonView> {
     if (!COMPARISON_PERIODS.includes(query.period as ComparisonPeriod)) {
-      throw new ApiError(400, "period must be one of 1d, 1w, 1m, 3m, 6m or 1y.");
+      throw new ApiError(400, "period must be one of 1d, 1w, 1m, 3m, 6m, 1y, 2y or 3y.");
     }
     if (!query.siteA || !query.siteB) throw new ApiError(400, "Choose two stores to compare (siteA and siteB).");
     const period = query.period as ComparisonPeriod;
@@ -489,9 +543,23 @@ export function createInsightsService(deps: InsightsDeps) {
     };
   }
 
+  /** Today, yesterday and this month's energy of a site, in the site time zone. */
+  async function siteTotals(tenantId: string, siteId: string, activeIds: ReadonlySet<string>): Promise<SiteEnergyView["totals"]> {
+    const today = energyBucketKey(now(), "day", timeZone);
+    const yesterday = addDays(today, -1);
+    const month = today.slice(0, 7);
+    const [dayRows, monthRows] = await Promise.all([
+      store.energyBuckets({ tenantId, siteIds: [siteId], from: startOfZonedDay(addDays(today, -3), timeZone), to: startOfZonedDay(addDays(today, 1), timeZone), grain: "day", timeZone }),
+      store.energyBuckets({ tenantId, siteIds: [siteId], from: startOfZonedDay(`${addMonths(month, -1)}-01`, timeZone), to: startOfZonedDay(`${addMonths(month, 1)}-01`, timeZone), grain: "month", timeZone }),
+    ]);
+    const days = sumBy(bucketDeltas(dayRows.filter((row) => activeIds.has(row.meterId))), (row) => row.bucket, (row) => row.kwh);
+    const months = sumBy(bucketDeltas(monthRows.filter((row) => activeIds.has(row.meterId))), (row) => row.bucket, (row) => row.kwh);
+    return { todayKwh: round(days.get(today) ?? 0), yesterdayKwh: round(days.get(yesterday) ?? 0), monthKwh: round(months.get(month) ?? 0) };
+  }
+
   async function siteEnergy(claims: Claims, siteId: string, periodText: string): Promise<SiteEnergyView> {
     if (!COMPARISON_PERIODS.includes(periodText as ComparisonPeriod)) {
-      throw new ApiError(400, "period must be one of 1d, 1w, 1m, 3m, 6m or 1y.");
+      throw new ApiError(400, "period must be one of 1d, 1w, 1m, 3m, 6m, 1y, 2y or 3y.");
     }
     const period = periodText as ComparisonPeriod;
     const site = (await store.listSites(claims)).find((candidate) => candidate.id === siteId);
@@ -507,6 +575,7 @@ export function createInsightsService(deps: InsightsDeps) {
     const deltas = bucketDeltas(buckets.filter((row) => activeIds.has(row.meterId)));
     const byBucket = sumBy(deltas, (row) => row.bucket, (row) => row.kwh);
 
+    const totals = await siteTotals(claims.tenantId, site.id, activeIds);
     const valuesOf = new Map(latest.filter((row) => activeIds.has(row.meterId)).map((row) => [row.meterId, row.values]));
     const average = (key: string, digits: number): number | null => {
       const numbers = [...valuesOf.values()]
@@ -523,6 +592,7 @@ export function createInsightsService(deps: InsightsDeps) {
       kwh: window.keys.map((key) => round(byBucket.get(key) ?? 0)),
       powerFactor: average("power_factor", 2),
       frequencyHz: average("frequency_hz", 2),
+      totals,
       voltages: meters.map((meter) => {
         const voltage = valuesOf.get(meter.meterId)?.voltage_v;
         return { meterId: meter.meterId, label: meter.label ?? meter.meterId, voltage: typeof voltage === "number" ? voltage : null };

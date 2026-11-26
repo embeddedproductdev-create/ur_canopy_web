@@ -1,10 +1,10 @@
 <section class="analytics-page">
   <form class="filter-row" (submit)="$event.preventDefault(); submit()">
     <label>Start date
-      <input type="date" name="startDate" [value]="filters().startDate" [max]="filters().endDate" (change)="setFilter('startDate', $any($event.target).value)" />
+      <app-date-field [name]="'startDate'" label="Start date" [value]="filters().startDate" [max]="filters().endDate" (valueChange)="setFilter('startDate', $event)" />
     </label>
     <label>End date
-      <input type="date" name="endDate" [value]="filters().endDate" [min]="filters().startDate" (change)="setFilter('endDate', $any($event.target).value)" />
+      <app-date-field [name]="'endDate'" label="End date" [value]="filters().endDate" [min]="filters().startDate" (valueChange)="setFilter('endDate', $event)" />
     </label>
     <label>State
       <select name="state" (change)="setFilter('state', $any($event.target).value)">
@@ -53,10 +53,11 @@
     </div>
 
     <div class="report-group">
+      <button type="button" class="share-button" aria-label="Open the report graphs" (click)="openGraph('overview')"><i class="fa-solid fa-share-from-square" aria-hidden="true"></i></button>
       <div class="grid-two">
         <article class="report-card hero-card">
           <header>
-            <span class="card-icon"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i></span>
+            <span class="card-icon"><svg class="sync-bolt" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 10.6a7.6 7.6 0 0 1 13-3.4" /><path d="M16.4 4.6l1.3 2.6-2.8.9" /><path d="M19.4 13.4a7.6 7.6 0 0 1-13 3.4" /><path d="M7.6 19.4l-1.3-2.6 2.8-.9" /><path d="M12.7 7.6 9.4 12.6h3l-1 4.2 3.2-5.2h-3z" /></svg></span>
             <span class="tag-stack">
               <span class="tag-light">{{ report.monthly.storeLabel }}</span>
               <span class="tag-dark">This month vs last month</span>
@@ -68,23 +69,23 @@
           <h2>Monthly Energy Consumption</h2>
           <div class="headline-row">
             <strong class="headline green">{{ formatNumber(report.monthly.totalKw) }} kWh</strong>
-            <span class="delta red">+{{ formatNumber(report.monthly.changeKwh) }} kWh</span>
+            <span class="delta" [class.red]="report.monthly.changeKwh > 0" [class.green]="report.monthly.changeKwh <= 0">{{ signedKwh(report.monthly.changeKwh) }}</span>
           </div>
           <app-apex-view [options]="monthlyOptions()" />
         </article>
 
         <article class="report-card hero-card">
           <header>
-            <span class="card-icon"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i></span>
+            <span class="card-icon"><svg class="sync-bolt" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 10.6a7.6 7.6 0 0 1 13-3.4" /><path d="M16.4 4.6l1.3 2.6-2.8.9" /><path d="M19.4 13.4a7.6 7.6 0 0 1-13 3.4" /><path d="M7.6 19.4l-1.3-2.6 2.8-.9" /><path d="M12.7 7.6 9.4 12.6h3l-1 4.2 3.2-5.2h-3z" /></svg></span>
             <span class="tag-stack">
-              <span class="tag-dark">Today Energy Consumption VS Yesterday</span>
-              <span class="tag-light">Today Energy Consumption VS Same Day Last Week</span>
+              <button type="button" class="compare-tag" [class.tag-dark]="todayCompare() === 'yesterday'" [class.tag-light]="todayCompare() !== 'yesterday'" [attr.aria-pressed]="todayCompare() === 'yesterday'" (click)="todayCompare.set('yesterday')">Today Energy Consumption VS Yesterday</button>
+              <button type="button" class="compare-tag" [class.tag-dark]="todayCompare() === 'lastWeek'" [class.tag-light]="todayCompare() !== 'lastWeek'" [attr.aria-pressed]="todayCompare() === 'lastWeek'" [disabled]="!hasLastWeek()" (click)="todayCompare.set('lastWeek')">Today Energy Consumption VS Same Day Last Week</button>
             </span>
           </header>
           <h2>Today Energy Consumption</h2>
           <div class="headline-row">
             <strong class="headline green">{{ formatNumber(report.today.totalKw) }} kWh</strong>
-            <span class="delta green">{{ formatNumber(report.today.deltaKwh) }} kWh<small>vs Yesterday</small></span>
+            <span class="delta green">{{ formatNumber(todayDelta().value) }} kWh<small>{{ todayDelta().caption }}</small></span>
           </div>
           <app-apex-view [options]="todayOptions()" />
         </article>
@@ -92,18 +93,17 @@
         <article class="report-card">
           <header class="card-head">
             <h2>Energy Saved</h2>
-            @if (report.energySaved) {
-              <span class="unit-toggle" role="group" aria-label="Energy saved unit">
-                <button type="button" [attr.aria-pressed]="savedUnit() === 'inr'" (click)="setSavedUnit('inr')">INR</button>
-                <button type="button" [attr.aria-pressed]="savedUnit() === 'kwh'" (click)="setSavedUnit('kwh')">KWH</button>
-              </span>
-            }
+            <span class="unit-toggle" role="group" aria-label="Energy saved unit">
+              <button type="button" [disabled]="!report.energySaved" [attr.aria-pressed]="savedUnit() === 'inr'" (click)="setSavedUnit('inr')">INR</button>
+              <button type="button" [disabled]="!report.energySaved" [attr.aria-pressed]="savedUnit() === 'kwh'" (click)="setSavedUnit('kwh')">KWH</button>
+            </span>
           </header>
           @if (report.energySaved) {
             <p class="side-total"><strong class="saved-total green">{{ savedTotal() }}</strong><small>Saved this year</small></p>
             <app-apex-view [options]="savedOptions()" />
           } @else {
-            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs an approved baseline and tariff.' }" />
+            <div class="ghost-chart ghost-months" aria-hidden="true"><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div>
+            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs the client baseline and tariff (open question C3).' }" />
           }
         </article>
 
@@ -117,7 +117,8 @@
           @if (report.co2) {
             <app-apex-view [options]="co2Options()" />
           } @else {
-            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs an approved baseline and emission factor.' }" />
+            <div class="ghost-chart ghost-months" aria-hidden="true"><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div>
+            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs the client emission factor (open question C4).' }" />
           }
         </article>
 
@@ -127,7 +128,8 @@
             <app-apex-view [options]="temperatureOptions()" />
             <p class="axis-note"><span>°C</span><span>Selected dates</span></p>
           } @else {
-            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs AC state data from the AC nodes.' }" />
+            <div class="ghost-chart" aria-hidden="true"></div>
+            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'No AC history in these dates yet.' }" />
           }
         </article>
 
@@ -139,13 +141,18 @@
               <strong class="gauge-value">{{ report.efficacyRatioPct }}%</strong>
             </div>
           } @else {
-            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs an approved efficacy formula.' }" />
+            <div class="gauge-wrap gauge-ghost">
+              <app-apex-view [options]="gaugeChart()" />
+              <strong class="gauge-value">—</strong>
+            </div>
+            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs the agreed efficacy formula (open question C5).' }" />
           }
         </article>
       </div>
     </div>
 
     <article class="report-card asset-card">
+      <button type="button" class="share-button" aria-label="Open Asset Health Monitoring" (click)="openGraph('asset')"><i class="fa-solid fa-share-from-square" aria-hidden="true"></i></button>
       <h2>Asset Health Monitoring</h2>
       <div class="grid-two">
         <section class="asset-panel rank-list-energy">
@@ -171,7 +178,7 @@
               <button type="button" class="show-more" (click)="toggleRows('utilization')">{{ expanded().utilization ? "Show Less" : "Show More" }}</button>
             }
           } @else {
-            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs running-hour registers configured on the meters.' }" />
+            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'No AC history in these dates.' }" />
           }
         </section>
       </div>
@@ -188,7 +195,7 @@
               <button type="button" class="show-more" (click)="toggleRows('filters')">{{ expanded().filters ? "Show Less" : "Show More" }}</button>
             }
           } @else {
-            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs filter-cleaning records for the ACs.' }" />
+            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Enter the filter cleaning date in the AC details (Settings).' }" />
           }
         </div>
         @if (report.assetHealth.filterStatus; as filterStatus) {
@@ -198,6 +205,8 @@
             <li><span class="swatch sw-blue"></span>Missed <strong>{{ filterStatus.missed }}%</strong></li>
           </ul>
           <app-apex-view class="donut-chart" [options]="donutChart()" />
+        } @else {
+          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs the agreed Delayed and Missed day limits (open question C1).' }" />
         }
       </section>
     </article>
@@ -205,35 +214,40 @@
     <div class="grid-two">
       <article class="report-card trend-card">
         <h2>Room Temperature Versus Outside Temperature</h2>
+        <button type="button" class="share-button" aria-label="Open Room Temperature Versus Outside Temperature graph" [disabled]="!report.roomVsOutside" (click)="openGraph('room')"><i class="fa-solid fa-share-from-square" aria-hidden="true"></i></button>
+        <div class="pill-row" role="group" aria-label="Period">
+          @for (period of periods; track period.id) {
+            <button type="button" class="period-pill" [attr.aria-pressed]="roomPeriod() === period.id" (click)="roomPeriod.set(period.id)">{{ period.label }}</button>
+          }
+        </div>
+        <div class="location-row"><select disabled aria-label="Choose location" title="Per-location trends need live data"><option>Choose Location</option></select><button type="button" class="search-button" disabled>Search</button></div>
         @if (report.roomVsOutside) {
-          <div class="pill-row" role="group" aria-label="Period">
-            @for (period of periods; track period.id) {
-              <button type="button" class="period-pill" [attr.aria-pressed]="roomPeriod() === period.id" (click)="roomPeriod.set(period.id)">{{ period.label }}</button>
-            }
-          </div>
-          <div class="location-row"><select disabled aria-label="Choose location" title="Per-location trends need live data"><option>Choose Location</option></select><button type="button" class="search-button" disabled>Search</button></div>
           <app-apex-view [options]="roomOptions()" />
         } @else {
-          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs room temperature from AC nodes and an outside-weather source.' }" />
+          <div class="ghost-chart ghost-months" aria-hidden="true"><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div>
+          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs an outside-weather source (open question C6).' }" />
         }
       </article>
       <article class="report-card trend-card">
         <h2>KWH &amp; weather outside</h2>
+        <button type="button" class="share-button" aria-label="Open KWH &amp; weather outside graph" [disabled]="!report.kwhWeather" (click)="openGraph('weather')"><i class="fa-solid fa-share-from-square" aria-hidden="true"></i></button>
+        <div class="pill-row" role="group" aria-label="Period">
+          @for (period of periods; track period.id) {
+            <button type="button" class="period-pill" [attr.aria-pressed]="weatherPeriod() === period.id" (click)="weatherPeriod.set(period.id)">{{ period.label }}</button>
+          }
+        </div>
+        <div class="location-row"><select disabled aria-label="Choose location" title="Per-location trends need live data"><option>Choose Location</option></select><button type="button" class="search-button" disabled>Search</button></div>
         @if (report.kwhWeather) {
-          <div class="pill-row" role="group" aria-label="Period">
-            @for (period of periods; track period.id) {
-              <button type="button" class="period-pill" [attr.aria-pressed]="weatherPeriod() === period.id" (click)="weatherPeriod.set(period.id)">{{ period.label }}</button>
-            }
-          </div>
-          <div class="location-row"><select disabled aria-label="Choose location" title="Per-location trends need live data"><option>Choose Location</option></select><button type="button" class="search-button" disabled>Search</button></div>
           <app-apex-view [options]="weatherOptions()" />
         } @else {
-          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs an outside-weather data source.' }" />
+          <div class="ghost-chart ghost-months" aria-hidden="true"><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div>
+          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs an outside-weather source (open question C6).' }" />
         }
       </article>
     </div>
 
     <article class="report-card comparison-card">
+      <button type="button" class="share-button" aria-label="Open Comparison Graph / Trend graph" [disabled]="!comparisonResult()" (click)="openGraph('comparison')"><i class="fa-solid fa-share-from-square" aria-hidden="true"></i></button>
       <h2>Comparison Graph / Trend</h2>
       <div class="comparison-filters">
         <select name="locationA" aria-label="Location A" (change)="setCompare('locationA', $any($event.target).value)">
@@ -302,10 +316,49 @@
             </tbody>
           </table>
         } @else {
-          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs an approved baseline, tariff and emission factor.' }" />
+          <table class="matrix-table">
+            <thead><tr><th>location wise</th><th>CO2 Reduction (tons)</th><th>Energy Saved in INR</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs the client baseline, tariff and emission factor (open questions C3 and C4).' }" />
         }
       </article>
     </div>
+
+    @if (graphPopup(); as kind) {
+      <app-modal [title]="graphTitle(kind)" (closed)="closeGraph()">
+        <div class="graph-popup" [attr.data-graph]="kind">
+          @switch (kind) {
+            @case ("overview") {
+              <h3>Monthly Energy Consumption</h3>
+              <app-apex-view [options]="tall(monthlyOptions())" />
+              <h3>Today Energy Consumption</h3>
+              <app-apex-view [options]="tall(todayOptions())" />
+            }
+            @case ("asset") {
+              <div class="popup-lists">
+                @for (list of [["energy", "High Energy Consumption Sites"], ["utilization", "High Utilization Asset (Running Hours)"], ["filters", "Longest Filter Cleaned AC's"]]; track list[0]) {
+                  <section>
+                    <h3>{{ list[1] }}</h3>
+                    <ol>
+                      @for (row of allRows($any(list[0])); track $index) {
+                        <li class="rank-row"><span class="rank-index">{{ $index + 1 }}</span><span class="rank-name">{{ row.name }}</span><span class="rank-value">{{ row.value }}</span></li>
+                      } @empty {
+                        <li class="rank-row"><span class="rank-name">Not available</span></li>
+                      }
+                    </ol>
+                  </section>
+                }
+              </div>
+              @if (data()?.assetHealth?.filterStatus) { <app-apex-view [options]="tall(donutChart())" /> }
+            }
+            @case ("room") { <app-apex-view [options]="tall(roomOptions())" /> }
+            @case ("weather") { <app-apex-view [options]="tall(weatherOptions())" /> }
+            @case ("comparison") { <app-apex-view [options]="tall(comparisonOptions())" /> }
+          }
+        </div>
+      </app-modal>
+    }
 
     @if (popupOpen()) {
       <div class="popup-scrim">
