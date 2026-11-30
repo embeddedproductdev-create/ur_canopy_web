@@ -106,112 +106,32 @@ t_web_mock_mode_on_request() {
   [[ "$(WEB_DATA=mock web_npm_script)" == "start" ]]
 }
 
-t_sim_is_part_of_all_by_default() {
-  [[ " $(SIM= targets_for all) " == *" sim "* ]]
+# --- The simulator is gone: Node-RED's "Auto traffic" tab sends the test packets ---
+t_sim_is_not_a_service() {
+  [[ " $(targets_for all) " != *" sim "* ]]
 }
 
-t_sim_off_leaves_it_out() {
-  [[ " $(SIM=off targets_for all) " != *" sim "* ]]
+t_asking_for_sim_is_refused() {
+  ! (targets_for sim) >/dev/null 2>&1
 }
 
-t_sim_can_still_be_started_by_name_when_off() {
-  [[ "$(SIM=off targets_for sim)" == "sim" ]]
+t_usage_does_not_mention_the_simulator() {
+  [[ "$(usage)" != *[Ss]imulat* && "$(usage)" != *" sim "* ]]
 }
 
-t_sim_starts_last_so_ingest_is_listening() {
-  local all
-  all="$(SIM= targets_for all)"
-  [[ "${all##* }" == "sim" ]]
-}
-
-t_sim_streams_a_small_fleet_in_real_time() {
-  local args
-  args="$(SIM_METERS= SIM_DAYS= sim_args)"
-  [[ "$args" == "run --meters 10 --days 1 --speed 1" ]]
-}
-
-t_sim_size_is_configurable() {
-  [[ "$(SIM_METERS=4 SIM_DAYS=2 sim_args)" == "run --meters 4 --days 2 --speed 1" ]]
-}
-
-t_sim_does_not_need_docker() {
+t_watchdog_ignores_a_leftover_sim_entry() {
   reset
-  DOCKER_STUB_RC=1
-  (preflight_docker start sim) >/dev/null 2>&1
-}
-
-t_watchdog_restarts_a_stopped_sim() {
-  reset
-  watch_add_targets sim
+  printf 'sim
+web
+' >"$WATCH_TARGETS_FILE"
   UP=" "
   watch_once >/dev/null
-  [[ "${STARTED[*]}" == "sim" ]]
-}
-
-# --- sim detection: ask which simulator processes exist; never trust a launcher pid ---
-# (On Windows the launcher exits early while the simulator keeps running, which made the watchdog
-# start a new simulator every ~40 s.)
-t_sim_counts_as_running_when_a_simulator_process_exists_even_with_a_stale_pid_file() {
-  SIM_PID_FILE="$WORK/.app-sim.pid"
-  echo 999999 >"$SIM_PID_FILE"
-  sim_pids() { echo 77; }
-  sim_running
-}
-
-t_sim_is_not_running_without_a_simulator_process() {
-  SIM_PID_FILE="$WORK/.app-sim.pid"
-  echo 4242 >"$SIM_PID_FILE"
-  sim_pids() { :; }
-  ! sim_running
-}
-
-# The stubs below run in subshells (command substitution, background job), so they report through
-# a marker file instead of shell variables.
-t_sim_start_never_launches_a_second_copy() {
-  rm -f "$WORK/launched"
-  sim_pids() { echo 77; }
-  nohup() { touch "$WORK/launched"; }
-  local out
-  out="$(sim_start 2>&1)"
-  unset -f nohup
-  [[ ! -e "$WORK/launched" && "$out" == *"already running"* ]]
-}
-
-t_sim_start_launches_once_and_waits_for_the_process() {
-  rm -f "$WORK/launched"
-  # No simulator until the launcher ran; then it shows up.
-  sim_pids() { [[ -e "$WORK/launched" ]] && echo 55; return 0; }
-  nohup() { touch "$WORK/launched"; }
-  sleep() { :; }
-  local out rc
-  out="$(sim_start 2>&1)"; rc=$?
-  unset -f nohup sleep
-  [[ $rc -eq 0 && -e "$WORK/launched" && "$out" == *"sim is up"* ]]
-}
-
-t_sim_start_gives_up_when_the_launcher_dies_without_a_simulator() {
-  rm -f "$WORK/launched"
-  sim_pids() { :; }
-  nohup() { :; }
-  sleep() { :; }
-  local out rc
-  out="$(sim_start 2>&1)"; rc=$?
-  unset -f nohup sleep
-  [[ $rc -ne 0 && "$out" == *"sim did not start"* ]]
-}
-
-t_sim_stop_ends_every_simulator_process() {
-  SIM_PID_FILE="$WORK/.app-sim.pid"
-  KILLED=()
-  sim_pids() { printf '11\n22\n'; }
-  kill_tree() { KILLED+=("$1"); }
-  sim_stop >/dev/null
-  [[ "${KILLED[*]}" == "11 22" ]]
+  [[ "${STARTED[*]}" == "web" ]]
 }
 
 # --- Mosquitto is gone: Node-RED hosts the broker; the Mongo browser UI is a service ---
 t_mosquitto_is_not_a_service() {
-  [[ " $(SIM= targets_for all) " != *" mosquitto "* ]]
+  [[ " $(targets_for all) " != *" mosquitto "* ]]
 }
 
 t_asking_for_mosquitto_is_refused() {
@@ -223,7 +143,7 @@ t_usage_does_not_mention_mosquitto() {
 }
 
 t_mongo_browser_ui_is_part_of_all_and_docker() {
-  [[ " $(SIM= targets_for all) " == *" mongoui "* && " $(targets_for docker) " == *" mongoui "* ]]
+  [[ " $(targets_for all) " == *" mongoui "* && " $(targets_for docker) " == *" mongoui "* ]]
 }
 
 t_mongo_browser_ui_runs_as_the_mongo_express_container() {
@@ -261,20 +181,10 @@ check "status reports Docker and watchdog" t_status_reports_docker_and_watchdog
 check "exit action is accepted" t_exit_action_is_accepted
 check "web runs on real API data by default" t_web_uses_real_api_data_by_default
 check "WEB_DATA=mock runs the web app on demo data" t_web_mock_mode_on_request
-check "sim is part of 'all' by default" t_sim_is_part_of_all_by_default
-check "SIM=off leaves sim out of 'all'" t_sim_off_leaves_it_out
-check "sim can still be started by name when SIM=off" t_sim_can_still_be_started_by_name_when_off
-check "sim starts last, after ingest" t_sim_starts_last_so_ingest_is_listening
-check "sim streams a small fleet in real time" t_sim_streams_a_small_fleet_in_real_time
-check "sim size is configurable" t_sim_size_is_configurable
-check "sim does not need Docker" t_sim_does_not_need_docker
-check "watchdog restarts a stopped sim" t_watchdog_restarts_a_stopped_sim
-check "sim is running when a simulator process exists, even with a stale pid file" t_sim_counts_as_running_when_a_simulator_process_exists_even_with_a_stale_pid_file
-check "sim is not running without a simulator process" t_sim_is_not_running_without_a_simulator_process
-check "sim start never launches a second copy" t_sim_start_never_launches_a_second_copy
-check "sim start launches once and waits for the process" t_sim_start_launches_once_and_waits_for_the_process
-check "sim start gives up when no simulator appears" t_sim_start_gives_up_when_the_launcher_dies_without_a_simulator
-check "sim stop ends every simulator process" t_sim_stop_ends_every_simulator_process
+check "sim is not a service" t_sim_is_not_a_service
+check "asking for sim is refused" t_asking_for_sim_is_refused
+check "usage does not mention the simulator" t_usage_does_not_mention_the_simulator
+check "watchdog ignores a leftover sim entry" t_watchdog_ignores_a_leftover_sim_entry
 check "mosquitto is not a service" t_mosquitto_is_not_a_service
 check "asking for mosquitto is refused" t_asking_for_mosquitto_is_refused
 check "usage does not mention mosquitto" t_usage_does_not_mention_mosquitto
