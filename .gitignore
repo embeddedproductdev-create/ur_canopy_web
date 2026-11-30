@@ -1,8 +1,6 @@
 .env
 .app-web.pid
 .app-web.log
-.app-sim.pid
-.app-sim.log
 .logs/
 node_modules/
 **/node_modules/
@@ -12,9 +10,10 @@ dist/
 **/.angular/
 *.tsbuildinfo
 coverage/
-.app-watch.pid
-.app-watch.log
-.app-watch.targets
+.app-watch*
+.app-sim*
 docs/
 screenshots/
 CLAUDE.md
+# MongoDB backups made by scripts/mongo-backup.sh (real data, never commit)
+backups/

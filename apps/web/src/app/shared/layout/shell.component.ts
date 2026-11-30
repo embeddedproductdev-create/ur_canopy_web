@@ -4,7 +4,6 @@ import {
   computed,
   HostListener,
   inject,
-  OnInit,
   signal,
   ViewChild
 } from "@angular/core";
@@ -14,14 +13,11 @@ import { Router, RouterLink, RouterLinkActive, RouterOutlet, NavigationEnd } fro
 import { BsDropdownDirective, BsDropdownModule } from "ngx-bootstrap/dropdown";
 import { filter } from "rxjs";
 import { AuthService } from "../../core/auth.service";
-import { ENERGY_DATA } from "../../core/data/data.providers";
 import { LiveClockComponent } from "../components/live-clock.component";
 import { BackNavigationService } from "./back-navigation.service";
 import { PageDetailService } from "./page-detail.service";
 import {
   ROLE_LABELS,
-  toDataScope,
-  type EnergyAlert,
   type UserRole
 } from "../../core/models";
 
@@ -40,6 +36,8 @@ interface NavigationItem {
   readonly children?: readonly NavigationChild[];
   /** The item stays highlighted for every URL that starts with this prefix. */
   readonly activePrefix?: string;
+  /** Not in the agreed scope: shown greyed out and not linked. */
+  readonly disabled?: boolean;
 }
 
 const SIDEBAR_STORAGE_KEY = "unimation.sidebar.collapsed";
@@ -70,12 +68,21 @@ const adminsAndManagers: readonly UserRole[] = ["platform_admin", "company_admin
 const admins: readonly UserRole[] = ["platform_admin", "company_admin"];
 
 const NAVIGATION: readonly NavigationItem[] = [
-  { label: "Dashboard", path: "/dashboard", icon: "fa-table-cells-large", roles: allRoles },
+  { label: "Dashboard", path: "/dashboard", icon: "fa-table-cells-large", roles: allRoles, disabled: true },
   { label: "Location", path: "/location", icon: "fa-location-dot", roles: adminsAndManagers, activePrefix: "/location" },
   { label: "Analytics", path: "/analytics", icon: "fa-chart-column", roles: allRoles },
   { label: "Alerts", path: "/alerts", icon: "fa-triangle-exclamation", roles: allRoles },
-  { label: "Users", path: "/users", icon: "fa-user", roles: admins },
-  { label: "Settings", path: "/settings/ac", icon: "fa-gear", roles: admins, activePrefix: "/settings" },
+  { label: "Users", path: "/users", icon: "fa-user", roles: admins, disabled: true },
+  { label: "Settings",
+    path: "/settings/ac",
+    icon: "fa-gear",
+    roles: admins,
+    activePrefix: "/settings",
+    children: [
+      { label: "Meters", path: "/settings/meters", roles: admins },
+      { label: "AC list", path: "/settings/ac", roles: admins }
+    ]
+  },
   { label: "Testing", path: "/testing", icon: "fa-flask", roles: ["platform_admin"] }
 ];
 
@@ -84,6 +91,7 @@ const PAGE_HEADINGS: Readonly<Record<string, PageHeading>> = {
   "/alerts": { title: "Alerts", subtitle: "Dashboard > ALERTS" },
   "/location": { title: "Location", subtitle: "Dashboard > LOCATION" },
   "/settings/ac": { title: "Settings", subtitle: "Dashboard > SETTINGS" },
+  "/settings/meters": { title: "Meters", subtitle: "Settings > METERS" },
   "/settings/ac/new": { title: "Add New Ac Unit", subtitle: "AC > ADD NEW" },
   "/users": { title: "Users", subtitle: "Dashboard > USERS" },
   "/testing": { title: "Testing", subtitle: "Dashboard > TESTING" }
@@ -123,10 +131,9 @@ export function formatHeaderDate(date: Date): string {
   styleUrl: "./shell.component.css",
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class ShellComponent implements OnInit {
+export class ShellComponent {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
-  private readonly dataPort = inject(ENERGY_DATA);
   private readonly pageDetail = inject(PageDetailService);
   /** Created with the shell so it counts the app's navigations from the first page. */
   private readonly backNavigation = inject(BackNavigationService);
@@ -147,14 +154,6 @@ export class ShellComponent implements OnInit {
   });
   /** The Date/Time block of the design shows on the Location, site and Energy pages. */
   readonly showClock = computed(() => /^\/location(\/[^/]+(\/energy)?)?$/.test(this.currentPath()));
-  readonly openAlertCount = signal(0);
-  readonly openAlertLabel = computed(() => String(this.openAlertCount()).padStart(2, "0"));
-  readonly notifications = signal<readonly EnergyAlert[]>([]);
-  readonly notificationsLoading = signal(true);
-  readonly notificationsError = signal("");
-  readonly notificationCountLabel = computed(() =>
-    this.openAlertCount() > 99 ? "99+" : String(this.openAlertCount())
-  );
   readonly roleLabel = computed(() => {
     const role = this.claims()?.role;
     return role === undefined ? "" : ROLE_LABELS[role];
@@ -189,29 +188,6 @@ export class ShellComponent implements OnInit {
   @HostListener("document:keydown.escape")
   closeNotifications(): void {
     this.notificationMenu?.hide();
-  }
-
-  ngOnInit(): void {
-    const claims = this.claims();
-    if (claims === null) {
-      this.notificationsLoading.set(false);
-      this.notificationsError.set("Sign in again to view notifications.");
-      return;
-    }
-    this.dataPort.getNotifications(toDataScope(claims)).subscribe({
-      next: (feed) => {
-        this.openAlertCount.set(feed.count);
-        this.notifications.set(feed.items);
-        this.notificationsLoading.set(false);
-        this.notificationsError.set("");
-      },
-      error: () => {
-        this.openAlertCount.set(0);
-        this.notifications.set([]);
-        this.notificationsLoading.set(false);
-        this.notificationsError.set("Notifications could not be loaded.");
-      }
-    });
   }
 
   toggleSidebar(): void {

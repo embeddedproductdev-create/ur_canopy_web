@@ -1,0 +1,50 @@
+{
+  "$schema": "./app-settings.schema.json",
+  "presence": {
+    "acHeartbeatSec": 300,
+    "acOfflineAfterSec": 360,
+    "meterPublishPeriodSec": 60,
+    "meterOfflineAfterSec": 180,
+    "siteStaleAfterSec": 600,
+    "packetFreshSec": 600
+  },
+  "commands": {
+    "retries": 0,
+    "timeoutMs": 30000
+  },
+  "alerts": {
+    "engineIntervalSec": 60,
+    "filterCleaningIntervalDays": 365,
+    "hazardTemperatureMinC": 10,
+    "hazardTemperatureMaxC": 40
+  },
+  "ingest": {
+    "duplicateWindowHours": 24
+  },
+  "reports": {
+    "timeZone": "Asia/Kolkata",
+    "maxRangeDays": 366
+  },
+  "ui": {
+    "alertsPageSize": 5,
+    "locationRefreshSec": 30,
+    "frequencyGaugeMinHz": 45,
+    "frequencyGaugeMaxHz": 55
+  },
+  "planned": {
+    "filterCleaning": {
+      "defaultIntervalDays": 30,
+      "upcomingWithinDays": 7,
+      "missedAfterDaysLate": 7
+    },
+    "co2": {
+      "emissionFactorKgPerKwh": 0.716,
+      "source": "CEA grid emission factor (provisional, to be validated)"
+    },
+    "abnormalConsumptionDeviationPercent": {
+      "warning": 10,
+      "high": 20,
+      "critical": 30
+    }
+  }
+}

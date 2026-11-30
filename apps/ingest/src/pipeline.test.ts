@@ -576,6 +576,23 @@ describe("ingest foundation", () => {
     ).toBe(false);
   });
 
+  it("treats the Addendum gateway timeout (ErrorSource GATEWAY, code 8, NODE_COMM_TIMEOUT) as a timeout", () => {
+    const acknowledgement: EnergyMeterAckPacket = {
+      JsonPacketID: 160,
+      GwySerNo: identity.GwySerNo,
+      NodeSerNo: identity.NodeSerNo,
+      ElementAddr: identity.ElementAddr,
+      NodeType: identity.NodeType,
+      MsgSeqNo: 22,
+      ErrorSource: "GATEWAY",
+      ErrorCode: 8,
+      ErrorMsg: "NODE_COMM_TIMEOUT",
+      Rssi: -128,
+    };
+    expect(meterCommandAcknowledgementUpdate(acknowledgement, receivedAt)).toMatchObject({ status: "timeout", errorCode: 8 });
+    expect(meterCommandAcknowledgementUpdate({ ...acknowledgement, ErrorSource: "NODE", ErrorCode: 45, ErrorMsg: "MODBUS_DEVICE_ALREADY_EXISTS", Rssi: -63 }, receivedAt)).toMatchObject({ status: "failed", errorCode: 45 });
+  });
+
   it("resolves the pending meter command from a gateway-side 151 error ACK (v2 section 11)", async () => {
     const store = new MemoryStore();
     const result = await processIncomingMessage(
@@ -710,6 +727,72 @@ describe("ingest foundation", () => {
     expect(store.deadLetters[0]?.reason).toContain("No pending meter command");
   });
 
+  it("stores readings keyed Idx without ModbusAddr (Addendum v1.1), decoded by the DataType of the register map", async () => {
+    const store = new MemoryStore();
+    const message = packet([
+      { Idx: 0, Available: 1, Raw: 0x4495_4000 },
+      { Idx: 1, Available: 1, Raw: 0x0001_0007 },
+    ]);
+    delete message.ReadingCount;
+    const result = await processIncomingMessage("GWY00013/message", Buffer.from(JSON.stringify(message)), {
+      store,
+      clock: { now: () => receivedAt },
+    });
+
+    expect(result.status).toBe("processed");
+    expect(store.readings[0]?.values).toEqual({ placeholder_voltage: 1194, placeholder_current: 7 });
+  });
+
+  it("keeps rejecting a reading whose ModbusAddr contradicts the register map when it is sent", async () => {
+    const store = new MemoryStore();
+    const result = await processIncomingMessage(
+      "GWY00013/message",
+      Buffer.from(JSON.stringify(packet([{ ParamIdx: 0, Available: 1, ModbusAddr: 1, Raw: floatOne }]))),
+      { store, clock: { now: () => receivedAt } },
+    );
+    expect(result.status).toBe("rejected");
+    expect(store.deadLetters[0]?.reason).toContain("ModbusAddr does not match");
+  });
+
+  it("dead-letters a float reading that decodes to NaN", async () => {
+    const store = new MemoryStore();
+    const result = await processIncomingMessage(
+      "GWY00013/message",
+      Buffer.from(JSON.stringify(packet([{ ParamIdx: 0, Available: 1, ModbusAddr: 4000, Raw: 0x7fc0_0000 }]))),
+      { store, clock: { now: () => receivedAt } },
+    );
+    expect(result.status).toBe("rejected");
+    expect(store.deadLetters[0]?.reason).toContain("not a finite number");
+    expect(store.readings).toHaveLength(0);
+  });
+
+  it("decodes with a catalog row that has only ParamIdx, key, unit and description", async () => {
+    const store = new MemoryStore();
+    store.parameters = [
+      { ParamIdx: 0, key: "voltage_L1", unit: "V", description: "L1 voltage" },
+      { ParamIdx: 1, key: "current_L1", unit: "A", description: "L1 current" },
+    ] as unknown as ParameterCatalogEntry[];
+    const result = await processIncomingMessage(
+      "GWY00013/message",
+      Buffer.from(JSON.stringify(packet([{ ParamIdx: 0, Available: 1, ModbusAddr: 4000, Raw: floatOne }]))),
+      { store, clock: { now: () => receivedAt } },
+    );
+    expect(result.status).toBe("processed");
+    expect(store.readings[0]?.values).toEqual({ voltage_L1: 1 });
+  });
+
+  it("does not keep a copy of each packet: only the processed data is stored", async () => {
+    const store = new MemoryStore();
+    const result = await processIncomingMessage(
+      "GWY00013/message",
+      Buffer.from(JSON.stringify(packet([{ ParamIdx: 0, Available: 1, ModbusAddr: 4000, Raw: floatOne }]))),
+      { store, clock: { now: () => receivedAt } },
+    );
+    expect(result.status).toBe("processed");
+    expect(store.readings).toHaveLength(1);
+    expect(store.rawPackets).toHaveLength(0);
+  });
+
   it("stores named values, nulls unavailable values, and ignores a duplicate reading", async () => {
     const store = new MemoryStore();
     const message = packet([
@@ -720,13 +803,11 @@ describe("ingest foundation", () => {
     const first = await processIncomingMessage("GWY00013/message", body, {
       store,
       clock: { now: () => receivedAt },
-      environment: { NODE_ENV: "production", SIM_CLOCK: "true" },
     });
 
     const second = await processIncomingMessage("GWY00013/message", body, {
       store,
       clock: { now: () => new Date(receivedAt.getTime() + 1_000) },
-      environment: { NODE_ENV: "production", SIM_CLOCK: "true" },
     });
 
     expect(first.status).toBe("processed");
@@ -751,7 +832,6 @@ describe("ingest foundation", () => {
       {
         store,
         clock: { now: () => new Date(receivedAt.getTime() + 2_000) },
-        environment: { NODE_ENV: "production" },
       },
     );
     const reorderedResult = await processIncomingMessage(
@@ -765,7 +845,6 @@ describe("ingest foundation", () => {
       {
         store,
         clock: { now: () => new Date(receivedAt.getTime() + 3_000) },
-        environment: { NODE_ENV: "production" },
       },
     );
     expect(changedResult.status).toBe("processed");
@@ -834,48 +913,22 @@ describe("ingest foundation", () => {
     );
 
     expect(result.status).toBe("rejected");
-    expect(store.rawPackets).toHaveLength(1);
+    expect(store.rawPackets).toHaveLength(0);
     expect(store.deadLetters).toHaveLength(1);
     expect(store.deadLetters[0]?.reason).toEqual(expect.stringContaining("required"));
   });
 
-  it("uses simulated timestamps only when explicitly enabled in development", async () => {
+  it("stores the arrival time even when a packet carries an old simulator timestamp (_simTs)", async () => {
     const store = new MemoryStore();
     const message = {
       ...packet([{ ParamIdx: 0, Available: 1, ModbusAddr: 4000, Raw: floatOne }]),
       _simTs: "2025-12-31T23:00:00.000Z",
     };
-    await processIncomingMessage(
-      "GWY00013/message",
-      Buffer.from(JSON.stringify(message)),
-      {
-        store,
-        clock: { now: () => receivedAt },
-        environment: { NODE_ENV: "development", SIM_CLOCK: "true" },
-      },
-    );
-    expect(store.readings[0]?.receivedAt.toISOString()).toBe("2025-12-31T23:00:00.000Z");
-    const duplicate = await processIncomingMessage(
-      "GWY00013/message",
-      Buffer.from(JSON.stringify(message)),
-      {
-        store,
-        clock: { now: () => new Date(receivedAt.getTime() + 1_000) },
-        environment: { NODE_ENV: "development", SIM_CLOCK: "true" },
-      },
-    );
-    expect(duplicate.status).toBe("duplicate");
-
-    const productionStore = new MemoryStore();
-    await processIncomingMessage(
-      "GWY00013/message",
-      Buffer.from(JSON.stringify(message)),
-      {
-        store: productionStore,
-        clock: { now: () => receivedAt },
-        environment: { NODE_ENV: "production", SIM_CLOCK: "true" },
-      },
-    );
-    expect(productionStore.readings[0]?.receivedAt).toEqual(receivedAt);
+    const result = await processIncomingMessage("GWY00013/message", Buffer.from(JSON.stringify(message)), {
+      store,
+      clock: { now: () => receivedAt },
+    });
+    expect(result.status).toBe("processed");
+    expect(store.readings[0]?.receivedAt).toEqual(receivedAt);
   });
 });

@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Unimation application settings",
+  "description": "Key values of the platform in one place. Read by the API and ingest when they start (restart them after a change) and built into the web app. COMMAND_RETRIES, COMMAND_TIMEOUT_MS and REPORT_TIME_ZONE in .env override the file; APP_SETTINGS_FILE points to another file.",
+  "type": "object",
+  "required": ["presence", "commands", "alerts", "ingest", "reports", "ui", "planned"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "presence": {
+      "type": "object",
+      "description": "When a device counts as online.",
+      "properties": {
+        "acHeartbeatSec": { "type": "integer", "minimum": 1, "description": "How often an AC node sends a heartbeat (firmware answer: every 5 minutes). Node-RED Auto traffic uses the same period." },
+        "acOfflineAfterSec": { "type": "integer", "minimum": 1, "description": "An AC is offline after this long without data (firmware answer: 6 minutes or more). Must be longer than the heartbeat." },
+        "meterPublishPeriodSec": { "type": "integer", "minimum": 10, "description": "How often a meter sends readings (RS485 document: default 60 s, minimum 10 s)." },
+        "meterOfflineAfterSec": { "type": "integer", "minimum": 1, "description": "A meter is offline after this long without readings (3 publish periods)." },
+        "siteStaleAfterSec": { "type": "integer", "minimum": 1, "description": "A site's data counts as stale after this long without packets." },
+        "packetFreshSec": { "type": "integer", "minimum": 1, "description": "The Testing page warns when the newest packet is older than this." }
+      }
+    },
+    "commands": {
+      "type": "object",
+      "description": "Meter commands sent from the cloud (packet 151).",
+      "properties": {
+        "retries": { "type": "integer", "minimum": 0, "description": "Retries before a command is marked failed and an alert is raised (proposal: configurable, e.g. 3)." },
+        "timeoutMs": { "type": "integer", "minimum": 1, "description": "How long to wait for an acknowledgement. Keep it above the gateway's 20 s node timeout." }
+      }
+    },
+    "alerts": {
+      "type": "object",
+      "properties": {
+        "engineIntervalSec": { "type": "integer", "minimum": 1, "description": "How often the alert rules are checked." },
+        "filterCleaningIntervalDays": { "type": "integer", "minimum": 1, "description": "Days after the last cleaning when 'filter cleaning due' is raised (today's rule; the client's per-AC schedule is planned below)." },
+        "hazardTemperatureMinC": { "type": "number", "description": "Lowest hazard temperature an administrator may set on an AC." },
+        "hazardTemperatureMaxC": { "type": "number", "description": "Highest hazard temperature an administrator may set on an AC." }
+      }
+    },
+    "ingest": {
+      "type": "object",
+      "properties": {
+        "duplicateWindowHours": { "type": "integer", "minimum": 1, "description": "A packet identical to one received within this window is ignored." }
+      }
+    },
+    "reports": {
+      "type": "object",
+      "properties": {
+        "timeZone": { "type": "string", "minLength": 1, "description": "Calendar for 'today', hours and months in reports." },
+        "maxRangeDays": { "type": "integer", "minimum": 1, "description": "Longest date range an Analytics query may ask for." }
+      }
+    },
+    "ui": {
+      "type": "object",
+      "properties": {
+        "alertsPageSize": { "type": "integer", "minimum": 1 },
+        "locationRefreshSec": { "type": "integer", "minimum": 1 },
+        "frequencyGaugeMinHz": { "type": "number" },
+        "frequencyGaugeMaxHz": { "type": "number" }
+      }
+    },
+    "planned": {
+      "type": "object",
+      "description": "Values the client gave on 2026-11-28 for modules that are not built yet. Nothing reads them today.",
+      "properties": {
+        "filterCleaning": {
+          "type": "object",
+          "properties": {
+            "defaultIntervalDays": { "type": "integer", "minimum": 1, "description": "Default cleaning interval per AC (client: 30 days, configurable per AC or group)." },
+            "upcomingWithinDays": { "type": "integer", "minimum": 0, "description": "Upcoming when due within this many days." },
+            "missedAfterDaysLate": { "type": "integer", "minimum": 0, "description": "Delayed for 1 to this many days after the due date, Missed after." }
+          }
+        },
+        "co2": {
+          "type": "object",
+          "properties": {
+            "emissionFactorKgPerKwh": { "type": "number", "minimum": 0 },
+            "source": { "type": "string" }
+          }
+        },
+        "abnormalConsumptionDeviationPercent": {
+          "type": "object",
+          "properties": {
+            "warning": { "type": "number" },
+            "high": { "type": "number" },
+            "critical": { "type": "number" }
+          }
+        }
+      }
+    }
+  }
+}

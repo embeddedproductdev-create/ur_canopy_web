@@ -131,7 +131,8 @@ describe("DashboardComponent", () => {
     const root: HTMLElement = render({ ...OVERVIEW, lastSeenAt: minutesAgo(125) }).nativeElement;
     const note = root.querySelector(".stale-note")?.textContent ?? "";
     expect(note).toContain("2 h ago");
-    expect(note).toContain("simulator");
+    expect(note).toContain("Node-RED");
+    expect(note).not.toMatch(/simulator/i);
   });
 
   it("filters the location list by site name, city or state as the user types", () => {

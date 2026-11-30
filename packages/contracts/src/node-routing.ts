@@ -7,6 +7,7 @@ import type { NodeType } from "./types.js";
 const allowedCommands: Readonly<Record<NodeType, ReadonlySet<number>>> = {
   0: new Set([103, 105, 108, 109, 114, 115, 118]),
   1: new Set([107, 151, 154, 155, 158, 159]),
+  2: new Set([107, 151, 154, 155, 158, 159]),
 };
 
 export function nodeTypeAllows(packetId: number, nodeType: NodeType): boolean {

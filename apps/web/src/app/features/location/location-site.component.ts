@@ -8,6 +8,7 @@ import { toDataScope, type AcUnit, type Site, type SiteEnergy } from "../../core
 import { SevenSegmentComponent } from "../../shared/components/seven-segment.component";
 import { BackNavigationService } from "../../shared/layout/back-navigation.service";
 import { PageDetailService } from "../../shared/layout/page-detail.service";
+import { APP_SETTINGS } from "../../core/app-settings";
 
 const DASH = "—";
 const OUT_OF_SCOPE = "Not in the agreed scope";
@@ -33,7 +34,7 @@ interface AcCard {
 type FilterName = "temperature" | "fan" | "mode" | "power" | "type";
 const NO_FILTERS: Readonly<Record<FilterName, string>> = { temperature: "", fan: "", mode: "", power: "", type: "" };
 /** The site page refreshes the AC state this often. */
-const REFRESH_MS = 30_000;
+export const REFRESH_MS = APP_SETTINGS.ui.locationRefreshSec * 1000;
 
 const MODE_ICONS: Readonly<Record<string, string>> = {
   cool: "fa-snowflake",

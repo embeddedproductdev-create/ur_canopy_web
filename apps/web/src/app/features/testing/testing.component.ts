@@ -5,6 +5,7 @@ import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
 import { toDataScope, type DashboardOverview, type SystemHealth } from "../../core/models";
 import { relativeTimeLabel } from "../../core/relative-time";
+import { APP_SETTINGS } from "../../core/app-settings";
 
 interface HealthRow {
   readonly name: string;
@@ -23,8 +24,8 @@ const LINKS = {
   devices: { label: "Open Analytics", href: "/analytics", internal: true }
 } as const;
 
-/** Packets older than this mean the devices (or the simulator) are not reaching the app. */
-const PACKET_FRESH_MS = 10 * 60_000;
+/** Packets older than this mean the devices (or Node-RED's Auto traffic) are not reaching the app. */
+export const PACKET_FRESH_MS = APP_SETTINGS.presence.packetFreshSec * 1000;
 
 const SUMMARY: Readonly<Record<SystemHealth["status"], string>> = {
   ok: "All systems working",
@@ -117,8 +118,8 @@ export class TestingComponent implements OnInit {
       good: false,
       log:
         ago === null
-          ? "No packet has been received yet. Start the simulator or check the gateways, ingest and the broker."
-          : `The last packet arrived ${ago}. Check the simulator or gateways, ingest and the broker.`
+          ? "No packet has been received yet. Check that Node-RED Auto traffic (or a gateway) is publishing, and that ingest and the broker are up."
+          : `The last packet arrived ${ago}. Check that Node-RED Auto traffic (or a gateway) is publishing, and that ingest and the broker are up.`
     };
   }
 

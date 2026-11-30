@@ -38,7 +38,7 @@ describe("device error messages", () => {
   });
 });
 
-describe("broker guard (shared with the simulator)", () => {
+describe("broker guard", () => {
   it("refuses a remote broker unless explicitly allowed", () => {
     expect(() => resolveMqttUrl({ MQTT_URL: "mqtts://broker.example.net:8883" })).toThrow(
       /Refusing non-local MQTT broker/,
@@ -48,5 +48,19 @@ describe("broker guard (shared with the simulator)", () => {
 
   it("never permits publishing to remote command topics", () => {
     expect(() => ensurePublishTopicAllowed("GWY00013/command", false)).toThrow(/Refusing to publish/);
+  });
+});
+
+describe("Addendum v1.1 error codes", () => {
+  it("names the node codes 41, 43, 44 and 45", () => {
+    expect(describeDeviceError("NODE", 41)).toMatch(/slave address/i);
+    expect(describeDeviceError("NODE", 43)).toMatch(/not found/i);
+    expect(describeDeviceError("NODE", 44)).toMatch(/registry full/i);
+    expect(describeDeviceError("NODE", 45)).toMatch(/already exists/i);
+  });
+
+  it("names the gateway codes 8 and 104 from lte.h", () => {
+    expect(describeDeviceError("GATEWAY", 8)).toMatch(/timeout/i);
+    expect(describeDeviceError("GATEWAY", 104)).toMatch(/label/i);
   });
 });

@@ -108,15 +108,18 @@ describe("TestingComponent", () => {
     expect(rows(root)[3]).toEqual(["Device data", "No recent packets"]);
     const log = root.querySelectorAll(".health-row")[3]?.querySelector(".health-log")?.textContent ?? "";
     expect(log).toContain("45 min ago");
+    expect(log).toContain("Node-RED Auto traffic");
+    expect(log).not.toMatch(/simulator/i);
   });
 
   it("flags device data when no packet has ever arrived", () => {
     const root: HTMLElement = render(HEALTHY, overview(null)).nativeElement;
     expect(rows(root)[3]).toEqual(["Device data", "No recent packets"]);
     expect(root.querySelectorAll(".health-row")[3]?.querySelector(".health-log")?.textContent).toContain("No packet has been received yet");
+    expect(root.querySelectorAll(".health-row")[3]?.querySelector(".health-log")?.textContent).not.toMatch(/simulator/i);
   });
 
-  it("links every row to the tool that shows more, each opening in a new tab", () => {
+  it("links every row to the tool that shows more, each opening in a new tab, including the MongoDB browser", () => {
     const root: HTMLElement = render(HEALTHY).nativeElement;
     const links = Array.from(root.querySelectorAll(".health-row")).map((row) => {
       const link = row.querySelector<HTMLAnchorElement>("a.health-link");
@@ -142,6 +145,7 @@ describe("TestingComponent", () => {
   it("keeps the links visible when a service is down", () => {
     const root: HTMLElement = render({ ...HEALTHY, status: "degraded", mongo: "down", mqtt: "disconnected" }).nativeElement;
     expect(root.querySelectorAll("a.health-link")).toHaveSize(4);
+    expect(root.querySelectorAll(".health-link.disabled")).toHaveSize(0);
   });
 
   it("shows how many meters are online and when the newest packet arrived", () => {

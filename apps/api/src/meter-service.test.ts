@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { validatePacket, type EnergyMeterAckPacket } from "@energy/contracts";
-import { CommandResponder } from "../../simulator/src/commands.js";
-import { config } from "../../simulator/src/config.js";
-import { createFleet, type SimulatorMeter } from "../../simulator/src/fleet.js";
+import { GatewayResponder, sampleMeters, type SampleMeter } from "./gateway-responder.test-support.js";
 import { MemoryMeterStore } from "./memory-store.js";
 import { ApiError, createMeterService } from "./meter-service.js";
 import type { Claims } from "./types.js";
 
-const fleet = createFleet(10);
+const fleet = { meters: sampleMeters() };
+const MAX_DEVICES_PER_GATEWAY = 256;
 const admin1: Claims = {
   tenantId: "tenant-001",
   role: "company_admin",
@@ -33,7 +32,7 @@ function newMeter(overrides: Record<string, unknown> = {}) {
 
 interface HarnessOptions {
   timeoutMeterIds?: ReadonlySet<string>;
-  deviceMeters?: readonly SimulatorMeter[];
+  deviceMeters?: readonly SampleMeter[];
   deviceLatencyMs?: number;
   timeoutMs?: number;
   retries?: number;
@@ -64,10 +63,11 @@ function harness(options: HarnessOptions = {}) {
   store.seedNode("GWY00013", "N2", 27);
   store.seedNode("GWY00014", "N3", 28);
   const published: Array<{ topic: string; packet: Record<string, unknown> }> = [];
-  const responder = new CommandResponder({
+  // A fixed answer delay keeps the concurrency tests deterministic.
+  const responder = new GatewayResponder({
     meters: options.deviceMeters ?? fleet.meters,
-    random: () => 1,
-    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    maxDevicesPerGateway: MAX_DEVICES_PER_GATEWAY,
+    latencyMs: options.deviceLatencyMs ?? 0,
     ...(options.timeoutMeterIds ? { timeoutMeterIds: options.timeoutMeterIds } : {}),
     publish: async (_topic, body) => {
       const ack = JSON.parse(body) as EnergyMeterAckPacket;
@@ -75,10 +75,6 @@ function harness(options: HarnessOptions = {}) {
       store.applyAck(ack);
     },
   });
-  // Pin the responder latency for deterministic concurrency tests.
-  const latency = options.deviceLatencyMs ?? 0;
-  config.commandResponder.minimumLatencyMs = latency;
-  config.commandResponder.maximumLatencyMs = latency;
   const service = createMeterService({
     store,
     watcher: store,
@@ -104,7 +100,7 @@ async function expectApiError(promise: Promise<unknown>, status: number) {
   return error as ApiError;
 }
 
-describe("meter command flow against the simulator responder", () => {
+describe("meter command flow against a fake gateway", () => {
   it("ADD succeeds: publishes a 151, stores the meter, marks configStatus ok", async () => {
     const { service, store, published } = harness();
     const result = await service.submit(admin1, "ADD", { body: newMeter() });
@@ -113,7 +109,7 @@ describe("meter command flow against the simulator responder", () => {
     expect(published[0]?.topic).toBe("GWY00013/command");
     expect(published[0]?.packet).toMatchObject({
       JsonPacketID: 151,
-      Action: 0,
+      Action: "ADD",
       ElementAddr: 25,
       NodeType: 1,
       Label: "New meter",
@@ -149,7 +145,7 @@ describe("meter command flow against the simulator responder", () => {
     const target = fleet.meters[1]!;
     const result = await service.submit(admin1, "REMOVE", { meterId: target.meterId });
     expect(result.status).toBe("success");
-    expect(published[0]?.packet).toMatchObject({ Action: 2, Label: `Sample ${target.meterId.slice(-5)}` });
+    expect(published[0]?.packet).toMatchObject({ Action: "REMOVE", Label: `Sample ${target.meterId.slice(-5)}` });
     expect(store.meters.get(target.meterId)).toMatchObject({ enabled: false, configStatus: "ok" });
     const history = await service.listCommands(admin1, target.meterId);
     expect(history).toHaveLength(1);
@@ -198,7 +194,7 @@ describe("meter command flow against the simulator responder", () => {
 
   it("reports a full gateway registry", async () => {
     const template = fleet.meters[0]!;
-    const full = Array.from({ length: config.commandResponder.maxDevicesPerGateway }, (_, index) => ({
+    const full = Array.from({ length: MAX_DEVICES_PER_GATEWAY }, (_, index) => ({
       ...template,
       meterId: `capacity-${index}`,
       NodeSerNo: `CAP${index}`,

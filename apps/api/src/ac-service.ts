@@ -1,3 +1,4 @@
+import { appSettings } from "@energy/contracts";
 import { AC_ONLINE_WINDOW_MS, acIsOnline, toAcStateView, type AcStateView } from "./ac-state.js";
 import { ApiError } from "./meter-service.js";
 import type { AcStore, InsightsStore, MeterStore } from "./ports.js";
@@ -88,8 +89,9 @@ function parseLocation(value: unknown, errors: string[]): AcLocation {
   return { label, lat: lat as number, lng: lng as number };
 }
 
-const HAZARD_MIN = 10;
-const HAZARD_MAX = 40;
+/** Limits of the hazard temperatures an administrator may set (alerts.hazardTemperatureMinC/MaxC). */
+export const HAZARD_MIN = appSettings().alerts.hazardTemperatureMinC;
+export const HAZARD_MAX = appSettings().alerts.hazardTemperatureMaxC;
 
 function optionalText(record: Record<string, unknown>, field: string, max: number, errors: string[]): string | null {
   const value = record[field];

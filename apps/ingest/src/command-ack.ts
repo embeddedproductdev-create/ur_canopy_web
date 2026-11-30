@@ -1,10 +1,10 @@
-import type { ErrorSource, MeterCommandAcknowledgement } from "@energy/contracts";
+import type { ErrorSource, MeterCommandAcknowledgement, Rs485NodeType } from "@energy/contracts";
 
 export interface PendingMeterCommand {
   GwySerNo: string;
   NodeSerNo: string;
   ElementAddr: number;
-  NodeType: 1;
+  NodeType: Rs485NodeType;
   MsgSeqNo: number;
   status: string;
   [key: string]: unknown;
@@ -37,11 +37,15 @@ function errorSourceOf(acknowledgement: MeterCommandAcknowledgement): ErrorSourc
   return acknowledgement.ErrorSource ?? "NODE";
 }
 
-/** RS485 v2 section 11: the gateway reports a 20 s node timeout as GATEWAY / -1 / NODE_COMM_TIMEOUT. */
+/**
+ * The gateway reports a node timeout as GATEWAY / NODE_COMM_TIMEOUT: code -1 in RS485 v2 section 11, code 8 in the
+ * Addendum v1.1 (lte.h numbering).
+ */
 function isGatewayTimeout(acknowledgement: MeterCommandAcknowledgement): boolean {
+  const code = Number(acknowledgement.ErrorCode);
   return (
     errorSourceOf(acknowledgement) === "GATEWAY" &&
-    Number(acknowledgement.ErrorCode) === -1 &&
+    (code === -1 || code === 8) &&
     acknowledgement.ErrorMsg === "NODE_COMM_TIMEOUT"
   );
 }

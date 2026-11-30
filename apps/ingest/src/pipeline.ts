@@ -3,23 +3,13 @@ import {
   validatePacket,
   type DevicePacket,
 } from "@energy/contracts";
-import {
-  resolveReceivedAt,
-  systemClock,
-  type Clock,
-  type ClockEnvironment,
-} from "./clock.js";
+import { systemClock, type Clock } from "./clock.js";
 import { handlePacket, RejectPacketError } from "./handlers.js";
 import type { DuplicatePacket, IngestStore, TenantSiteScope } from "./store.js";
-
-export interface PipelineEnvironment extends ClockEnvironment {
-  MQTT_URL?: string;
-}
 
 export interface PipelineContext {
   store: IngestStore;
   clock?: Clock;
-  environment?: PipelineEnvironment;
 }
 
 export type ProcessingResult =
@@ -48,7 +38,6 @@ function stableValue(value: unknown, parentKey?: string): unknown {
   if (!isRecord(value)) return value;
   return Object.fromEntries(
     Object.keys(value)
-      .filter((key) => key !== "_simTs")
       .sort()
       .map((key) => [key, stableValue(value[key], key)]),
   );
@@ -133,7 +122,6 @@ export async function processIncomingMessage(
   context: PipelineContext,
 ): Promise<ProcessingResult> {
   const clock = context.clock ?? systemClock;
-  const environment = context.environment ?? process.env;
   const payloadText = Buffer.from(payload).toString("utf8");
   const topicMatch = /^([^/]+)\/message$/.exec(topic);
   const topicGateway = topicMatch?.[1];
@@ -147,34 +135,13 @@ export async function processIncomingMessage(
   }
 
   const firstSeenAt = clock.now();
-  let receivedAt = firstSeenAt;
-  let clockReason: string | undefined;
-  if (isRecord(packetValue)) {
-    try {
-      receivedAt = resolveReceivedAt(packetValue, clock, environment, receivedAt);
-    } catch (error) {
-      clockReason = error instanceof Error ? error.message : "Invalid simulated timestamp";
-    }
-  }
+  const receivedAt = firstSeenAt;
 
   const scope = getScopeOrUnknown(
     topicGateway ? await context.store.findGatewayScope(topicGateway) : null,
   );
-  const rawHash = createHash("sha256").update(payload).digest("hex");
-  await context.store.insertRawPacket({
-    tenantId: scope.tenantId,
-    siteId: scope.siteId,
-    topic,
-    payloadText,
-    rawHash,
-    receivedAt,
-    ...(topicGateway === undefined ? {} : { GwySerNo: topicGateway }),
-    ...(isRecord(packetValue) && typeof packetValue.JsonPacketID === "number"
-      ? { JsonPacketID: packetValue.JsonPacketID }
-      : {}),
-  });
 
-  const rejection = parseReason ?? clockReason;
+  const rejection = parseReason;
   if (rejection) {
     return rejectPacket(context, {
       ...scope,

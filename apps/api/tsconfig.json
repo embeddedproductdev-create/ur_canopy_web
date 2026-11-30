@@ -7,7 +7,7 @@
     "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo"
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["src/**/*.test.ts", "src/memory-store.ts"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.test-support.ts", "src/memory-store.ts"],
   "references": [
     { "path": "../../packages/contracts" }
   ]

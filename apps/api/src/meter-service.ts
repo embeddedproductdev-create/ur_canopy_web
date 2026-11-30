@@ -2,7 +2,6 @@ import {
   assertNodeTypeAllows,
   buildPacket,
   describeDeviceError,
-  toWireAction,
   toWireDataType,
   TIMEOUT_MESSAGE,
   type EnergyMeterCommandPacket,
@@ -205,7 +204,7 @@ export function createMeterService(deps: MeterServiceDeps) {
       NodeType: 1,
       SlaveAddr: input.SlaveAddr,
       MsgSeqNo,
-      Action: toWireAction(action),
+      Action: action,
       Label: input.Label,
       RegCount: input.RegCount,
       RegisterMap: input.RegisterMap.map((register) => {

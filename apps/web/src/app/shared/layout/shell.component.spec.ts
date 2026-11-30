@@ -85,19 +85,21 @@ describe("ShellComponent blocked screens and header", () => {
     TestBed.resetTestingModule();
   });
 
-  it("enables every menu item for the platform administrator, with no sub-links (Meters is gone)", () => {
+  it("disables the screens that are not in the proposal (Dashboard, Users) and links the others", () => {
     TestBed.inject(AuthService).loginAs("platform_admin");
     const fixture = TestBed.createComponent(ShellComponent);
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
-    expect(root.querySelectorAll("nav [aria-disabled='true']")).toHaveSize(0);
+    const disabled = Array.from(root.querySelectorAll<HTMLElement>("nav [aria-disabled='true']"));
+    expect(disabled.map((item) => item.textContent?.trim())).toEqual(["Dashboard", "Users"]);
+    expect(disabled.every((item) => item.getAttribute("href") === null)).toBeTrue();
     const enabled = Array.from(root.querySelectorAll<HTMLAnchorElement>("nav a[href]"));
     expect(enabled.map((item) => item.getAttribute("href"))).toEqual([
-      "/dashboard",
       "/location",
       "/analytics",
       "/alerts",
-      "/users",
+      "/settings/ac",
+      "/settings/meters",
       "/settings/ac",
       "/testing"
     ]);
@@ -109,7 +111,9 @@ describe("ShellComponent blocked screens and header", () => {
     fixture.detectChanges();
     const settings = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>("nav a.nav-link")).find((link) => link.textContent?.trim() === "Settings");
     expect(settings?.getAttribute("href")).toBe("/settings/ac");
-    expect((fixture.nativeElement as HTMLElement).querySelector("nav .nav-sublink")).toBeNull();
+    const sublinks = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>("nav .nav-sublink"));
+    expect(sublinks.map((link) => link.getAttribute("href"))).toEqual(["/settings/meters", "/settings/ac"]);
+    expect(sublinks.map((link) => link.textContent?.trim())).toEqual(["Meters", "AC list"]);
   });
 
   it("shows the chat button beside the bell, as in the design", () => {
@@ -133,32 +137,30 @@ describe("ShellComponent blocked screens and header", () => {
     expect(hrefs).not.toContain("/settings/sites");
   });
 
-  it("shows the open alert count on the Alerts item", fakeAsync(() => {
+  it("does not load the notification feed: no alert count on the menu and no count on the bell", fakeAsync(() => {
+    const port = TestBed.inject(ENERGY_DATA);
+    const feed = spyOn(port, "getNotifications").and.callThrough();
     TestBed.inject(AuthService).loginAs("platform_admin");
     const fixture = TestBed.createComponent(ShellComponent);
     fixture.detectChanges();
     tick(300);
     fixture.detectChanges();
-    const badge = fixture.nativeElement.querySelector("nav .nav-count") as HTMLElement | null;
-    expect(badge?.textContent?.trim()).toBe("03");
+    const root: HTMLElement = fixture.nativeElement;
+    expect(feed).not.toHaveBeenCalled();
+    expect(root.querySelector("nav .nav-count")).toBeNull();
+    expect(root.querySelector(".notification-count")).toBeNull();
   }));
 
-  it("shows live open-alert notifications with links to their alert rows", fakeAsync(() => {
+  it("tells the user in the bell panel that notifications are not available", fakeAsync(() => {
     TestBed.inject(AuthService).loginAs("viewer");
     const fixture = TestBed.createComponent(ShellComponent);
-    fixture.detectChanges();
-    tick(200);
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
     root.querySelector<HTMLButtonElement>(".notification-trigger")?.click();
     flushMicrotasks();
     fixture.detectChanges();
-    const badge = root.querySelector(".notification-count");
-    expect(badge?.textContent?.trim()).toBe("1");
-    const items = Array.from(root.querySelectorAll<HTMLAnchorElement>(".notification-item"));
-    expect(items).toHaveSize(1);
-    expect(items[0]?.getAttribute("href")).toBe("/alerts?alertId=ALT-1048");
-    expect(items[0]?.textContent).toContain("AHU-03");
+    expect(root.querySelector(".notification-state")?.textContent).toContain("Notifications are not available yet");
+    expect(root.querySelectorAll(".notification-item")).toHaveSize(0);
   }));
 
   function openNotificationPanel(role: DemoRole = "viewer") {
@@ -188,10 +190,10 @@ describe("ShellComponent blocked screens and header", () => {
     expect(panelVisible(fixture.nativeElement)).toBeFalse();
   }));
 
-  it("closes the notification panel after a notification is clicked", fakeAsync(() => {
+  it("closes the notification panel after its View all alerts link is clicked", fakeAsync(() => {
     const { fixture, root } = openNotificationPanel();
     expect(panelVisible(root)).toBeTrue();
-    root.querySelector<HTMLAnchorElement>(".notification-item")?.click();
+    root.querySelector<HTMLAnchorElement>(".notification-panel a[href='/alerts']")?.click();
     tick();
     fixture.detectChanges();
     expect(panelVisible(root)).toBeFalse();

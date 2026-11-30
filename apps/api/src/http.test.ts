@@ -1,19 +1,17 @@
 import { SignJWT } from "jose";
 import { describe, expect, it } from "vitest";
-import { CommandResponder } from "../../simulator/src/commands.js";
-import { config } from "../../simulator/src/config.js";
-import { createFleet } from "../../simulator/src/fleet.js";
 import { createAcReportService } from "./ac-report.js";
 import { createAcService } from "./ac-service.js";
 import { createHandler, type HttpResponse } from "./http.js";
 import { createInsightsService } from "./insights.js";
 import { MemoryMeterStore } from "./memory-store.js";
 import { createMeterService } from "./meter-service.js";
+import { GatewayResponder, sampleMeters } from "./gateway-responder.test-support.js";
 import { createSiteService } from "./site-service.js";
 import type { AlertRecord } from "./types.js";
 
 const SECRET = "test-dev-secret-test-dev-secret-1234";
-const fleet = createFleet(10);
+const fleet = { meters: sampleMeters() };
 const registers = [
   { ParamIdx: 1, Available: 1, ModbusAddr: 0, DataType: "float32" },
   { ParamIdx: 2, Available: 1, ModbusAddr: 2, DataType: "float32" },
@@ -77,12 +75,8 @@ function setup(
     });
   }
   store.seedNode("GWY00013", "NODE-NEW", 25);
-  config.commandResponder.minimumLatencyMs = 0;
-  config.commandResponder.maximumLatencyMs = 0;
-  const responder = new CommandResponder({
+  const responder = new GatewayResponder({
     meters: fleet.meters,
-    random: () => 1,
-    wait: async () => undefined,
     ...(options.timeoutMeterIds ? { timeoutMeterIds: options.timeoutMeterIds } : {}),
     publish: async (_topic, body) => {
       store.applyAck(JSON.parse(body));

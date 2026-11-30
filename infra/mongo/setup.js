@@ -3,24 +3,16 @@ const database = db.getSiblingDB(dbName);
 const existingCollections = new Set(database.getCollectionNames());
 
 const collections = {
-  tenants: "updatedAt",
   sites: "updatedAt",
   gateways: "updatedAt",
   energy_meters: "updatedAt",
-  energy_meter_brands: "updatedAt",
   parameter_catalog: "updatedAt",
   meter_commands: "createdAt",
   readings_energy: "receivedAt",
   ac_units: "updatedAt",
   ac_state_events: "receivedAt",
-  rollups_hourly: "periodStart",
-  rollups_daily: "periodStart",
-  rollups_monthly: "periodStart",
-  alert_rules: "updatedAt",
   alerts: "createdAt",
-  kpi_settings: "updatedAt",
   dead_letters: "receivedAt",
-  raw_packets: "receivedAt",
   packet_dedup: "receivedAt"
 };
 
@@ -58,7 +50,6 @@ for (const [name, timeField] of Object.entries(collections)) {
   );
 }
 
-database.tenants.createIndex({ tenantId: 1, slug: 1 }, { unique: true });
 database.sites.createIndex({ tenantId: 1, siteId: 1 }, { unique: true });
 database.gateways.createIndex(
   { tenantId: 1, siteId: 1, GwySerNo: 1 },
@@ -68,10 +59,6 @@ database.energy_meters.createIndex(
   { tenantId: 1, siteId: 1, GwySerNo: 1, NodeSerNo: 1, SlaveAddr: 1 },
   { unique: true, name: "meter_device_identity" }
 );
-database.energy_meter_brands.createIndex(
-  { tenantId: 1, siteId: 1, brandKey: 1 },
-  { unique: true, name: "brand_scope_key" }
-);
 database.parameter_catalog.createIndex(
   { tenantId: 1, siteId: 1, key: 1 },
   { unique: true, name: "parameter_scope_key" }
@@ -80,19 +67,10 @@ database.parameter_catalog.createIndex(
   { tenantId: 1, siteId: 1, ParamIdx: 1 },
   { unique: true, name: "parameter_scope_index" }
 );
-// Raw packets are the audit log and are kept forever. Earlier setups created a 7-day TTL
-// index; drop it so existing databases stop expiring packets.
-if (
-  database.raw_packets
-    .getIndexes()
-    .some((index) => index.name === "raw_packets_ttl_7d")
-) {
-  database.raw_packets.dropIndex("raw_packets_ttl_7d");
+// The app no longer keeps a copy of every packet (user decision 2026-11-28): drop the old collection.
+if (existingCollections.has("raw_packets")) {
+  database.raw_packets.drop();
 }
-database.raw_packets.createIndex(
-  { receivedAt: 1 },
-  { name: "raw_packets_received_at" }
-);
 database.packet_dedup.createIndex(
   {
     tenantId: 1,

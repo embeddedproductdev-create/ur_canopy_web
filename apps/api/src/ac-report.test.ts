@@ -93,13 +93,13 @@ describe("temperature trend", () => {
     expect(view.temperature.set[index - 1]).toBeNull();
   });
 
-  it("reads the older simulator field names too", async () => {
+  it("does not read the old simulator field names", async () => {
     const { report, sample } = setup();
     sample(60, { Power: "ON", SetTemperature: 22, RoomTemperature: 25 });
     const view = await report(admin, "1d");
     const index = view.temperature.labels.indexOf("11:00");
-    expect(view.temperature.set[index]).toBe(22);
-    expect(view.temperature.room[index]).toBe(25);
+    expect(view.temperature.set[index]).toBeNull();
+    expect(view.temperature.room[index]).toBeNull();
   });
 
   it("uses days for a week and a month, and months for a year", async () => {
@@ -149,9 +149,9 @@ describe("running hours", () => {
     expect(view.runningHours.hours.reduce((sum, hours) => sum + hours, 0)).toBeCloseTo(3 / 60, 2);
   });
 
-  it("reads the official Power 1 and the old ON, and treats an AC without a power value as off", async () => {
+  it("reads Power 1 as on, and treats an AC without a power value as off", async () => {
     const { report, sample } = setup();
-    sample(120, { Power: "ON" });
+    sample(120, { Power: 1 });
     sample(116, { Temperature: 24 });
     sample(110, { Power: 0 });
     const view = await report(admin, "1d");

@@ -37,14 +37,3 @@ export function toWireDataType(dataType: RegisterDataType): WireDataType {
 export function fromWireDataType(dataType: WireDataType): RegisterDataType {
   return registerDataTypes[dataType];
 }
-
-export function toWireAction(action: "ADD" | "UPDATE" | "REMOVE"): 0 | 1 | 2 {
-  switch (action) {
-    case "ADD":
-      return 0;
-    case "UPDATE":
-      return 1;
-    case "REMOVE":
-      return 2;
-  }
-}

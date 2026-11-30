@@ -1,0 +1,92 @@
+{
+  "sites": [
+    { "tenantId": "tenant-001", "siteId": "site-001", "name": "Sample Office", "state": "Maharashtra", "city": "Pune", "zone": "West", "address": "Hinjewadi Phase 1, Pune, Maharashtra" },
+    { "tenantId": "tenant-001", "siteId": "site-002", "name": "Sample Mall", "state": "Maharashtra", "city": "Mumbai", "zone": "West", "address": "Phoenix Marketcity, Kurla West, Mumbai, Maharashtra" },
+    { "tenantId": "tenant-002", "siteId": "site-003", "name": "Sample Factory", "state": "Karnataka", "city": "Bengaluru", "zone": "South", "address": "Peenya Industrial Area, Bengaluru, Karnataka" }
+  ],
+  "gateways": [
+    { "tenantId": "tenant-001", "siteId": "site-001", "GwySerNo": "GWY00013" },
+    { "tenantId": "tenant-001", "siteId": "site-002", "GwySerNo": "GWY00014" },
+    { "tenantId": "tenant-002", "siteId": "site-003", "GwySerNo": "GWY00015" }
+  ],
+  "nodes": [
+    { "meterId": "meter-00001", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00001", "ElementAddr": 5, "SlaveAddr": 1 },
+    { "meterId": "meter-00002", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00002", "ElementAddr": 6, "SlaveAddr": 2 },
+    { "meterId": "meter-00003", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00003", "ElementAddr": 7, "SlaveAddr": 3 },
+    { "meterId": "meter-00004", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00004", "ElementAddr": 8, "SlaveAddr": 4 },
+    { "meterId": "meter-00005", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00005", "ElementAddr": 9, "SlaveAddr": 1 },
+    { "meterId": "meter-00006", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00006", "ElementAddr": 10, "SlaveAddr": 2 },
+    { "meterId": "meter-00007", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00007", "ElementAddr": 11, "SlaveAddr": 3 },
+    { "meterId": "meter-00008", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00008", "ElementAddr": 12, "SlaveAddr": 4 },
+    { "meterId": "meter-00009", "GwySerNo": "GWY00015", "NodeSerNo": "NODE00009", "ElementAddr": 13, "SlaveAddr": 1 },
+    { "meterId": "meter-00010", "GwySerNo": "GWY00015", "NodeSerNo": "NODE00010", "ElementAddr": 14, "SlaveAddr": 2 }
+  ],
+  "acUnits": [
+    { "name": "Reception AC", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00021", "ElementAddr": 21, "SlaveAddr": 1, "setTemperature": 23, "location": {"label": "Pune Office, ground floor", "lat": 18.5204, "lng": 73.8567} },
+    { "name": "Meeting room AC", "GwySerNo": "GWY00013", "NodeSerNo": "NODE00021", "ElementAddr": 21, "SlaveAddr": 2, "setTemperature": 24, "location": {"label": "Pune Office, 2nd floor", "lat": 18.5314, "lng": 73.8446} },
+    { "name": "Food court AC", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00022", "ElementAddr": 22, "SlaveAddr": 1, "setTemperature": 22, "location": {"label": "Mumbai Mall, level 3", "lat": 19.076, "lng": 72.8777} },
+    { "name": "Atrium AC", "GwySerNo": "GWY00014", "NodeSerNo": "NODE00022", "ElementAddr": 22, "SlaveAddr": 2, "setTemperature": 24, "location": {"label": "Mumbai Mall, atrium", "lat": 19.0896, "lng": 72.8656} },
+    { "name": "Assembly line AC", "GwySerNo": "GWY00015", "NodeSerNo": "NODE00023", "ElementAddr": 23, "SlaveAddr": 1, "setTemperature": 21, "location": {"label": "Bengaluru Factory, bay 2", "lat": 12.9716, "lng": 77.5946} }
+  ],
+  "meterDefaults": {
+    "labelPrefix": "Sample meter",
+    "registerTemplate": [
+      { "ParamIdx": 0, "Available": 1, "ModbusAddr": 0, "DataType": "FLOAT" },
+      { "ParamIdx": 1, "Available": 1, "ModbusAddr": 2, "DataType": "FLOAT" },
+      { "ParamIdx": 2, "Available": 1, "ModbusAddr": 4, "DataType": "FLOAT" },
+      { "ParamIdx": 3, "Available": 1, "ModbusAddr": 6, "DataType": "FLOAT" },
+      { "ParamIdx": 4, "Available": 1, "ModbusAddr": 8, "DataType": "FLOAT" },
+      { "ParamIdx": 5, "Available": 1, "ModbusAddr": 10, "DataType": "FLOAT" },
+      { "ParamIdx": 6, "Available": 1, "ModbusAddr": 12, "DataType": "FLOAT" },
+      { "ParamIdx": 7, "Available": 1, "ModbusAddr": 14, "DataType": "FLOAT" },
+      { "ParamIdx": 8, "Available": 1, "ModbusAddr": 16, "DataType": "FLOAT" },
+      { "ParamIdx": 9, "Available": 1, "ModbusAddr": 18, "DataType": "FLOAT" },
+      { "ParamIdx": 10, "Available": 1, "ModbusAddr": 20, "DataType": "FLOAT" },
+      { "ParamIdx": 11, "Available": 1, "ModbusAddr": 22, "DataType": "FLOAT" },
+      { "ParamIdx": 12, "Available": 1, "ModbusAddr": 24, "DataType": "FLOAT" },
+      { "ParamIdx": 13, "Available": 1, "ModbusAddr": 26, "DataType": "FLOAT" },
+      { "ParamIdx": 14, "Available": 1, "ModbusAddr": 28, "DataType": "FLOAT" },
+      { "ParamIdx": 15, "Available": 1, "ModbusAddr": 30, "DataType": "FLOAT" },
+      { "ParamIdx": 16, "Available": 1, "ModbusAddr": 32, "DataType": "FLOAT" },
+      { "ParamIdx": 17, "Available": 0, "ModbusAddr": 34, "DataType": "FLOAT" },
+      { "ParamIdx": 18, "Available": 1, "ModbusAddr": 36, "DataType": "FLOAT" },
+      { "ParamIdx": 19, "Available": 1, "ModbusAddr": 38, "DataType": "FLOAT" },
+      { "ParamIdx": 20, "Available": 1, "ModbusAddr": 40, "DataType": "FLOAT" },
+      { "ParamIdx": 21, "Available": 1, "ModbusAddr": 42, "DataType": "FLOAT" },
+      { "ParamIdx": 22, "Available": 1, "ModbusAddr": 44, "DataType": "FLOAT" },
+      { "ParamIdx": 23, "Available": 1, "ModbusAddr": 46, "DataType": "FLOAT" },
+      { "ParamIdx": 24, "Available": 1, "ModbusAddr": 48, "DataType": "FLOAT" },
+      { "ParamIdx": 25, "Available": 1, "ModbusAddr": 50, "DataType": "FLOAT" },
+      { "ParamIdx": 26, "Available": 1, "ModbusAddr": 52, "DataType": "LONG_INVERSE" }
+    ]
+  },
+  "parameters": [
+    { "ParamIdx": 0, "key": "active_energy", "unit": "kWh", "description": "Cumulative imported energy" },
+    { "ParamIdx": 1, "key": "total_power", "unit": "kW", "description": "Total active power" },
+    { "ParamIdx": 2, "key": "voltage_L1", "unit": "V", "description": "L1 voltage" },
+    { "ParamIdx": 3, "key": "voltage_L2", "unit": "V", "description": "L2 voltage" },
+    { "ParamIdx": 4, "key": "voltage_L3", "unit": "V", "description": "L3 voltage" },
+    { "ParamIdx": 5, "key": "current_L1", "unit": "A", "description": "L1 current" },
+    { "ParamIdx": 6, "key": "current_L2", "unit": "A", "description": "L2 current" },
+    { "ParamIdx": 7, "key": "current_L3", "unit": "A", "description": "L3 current" },
+    { "ParamIdx": 8, "key": "current_average", "unit": "A", "description": "Overall Current averaging" },
+    { "ParamIdx": 9, "key": "power_L1", "unit": "kW", "description": "L1 active power" },
+    { "ParamIdx": 10, "key": "power_L2", "unit": "kW", "description": "L2 active power" },
+    { "ParamIdx": 11, "key": "power_L3", "unit": "kW", "description": "L3 active power" },
+    { "ParamIdx": 12, "key": "power_factor_L1", "unit": "ratio", "description": "L1 power factor" },
+    { "ParamIdx": 13, "key": "power_factor_L2", "unit": "ratio", "description": "L2 power factor" },
+    { "ParamIdx": 14, "key": "power_factor_L3", "unit": "ratio", "description": "L3 power factor" },
+    { "ParamIdx": 15, "key": "total_power_factor", "unit": "ratio", "description": "Overall power factor" },
+    { "ParamIdx": 16, "key": "frequency", "unit": "Hz", "description": "Supply frequency" },
+    { "ParamIdx": 17, "key": "active_energy_export", "unit": "kWh", "description": "Cumulative exported energy, if applicable" },
+    { "ParamIdx": 18, "key": "reactive_power", "unit": "kVAR", "description": "Total reactive power" },
+    { "ParamIdx": 19, "key": "apparent_power", "unit": "kVA", "description": "Total apparent power" },
+    { "ParamIdx": 20, "key": "voltage_thd_L1", "unit": "%", "description": "Voltage THD on L1" },
+    { "ParamIdx": 21, "key": "voltage_thd_L2", "unit": "%", "description": "Voltage THD on L2" },
+    { "ParamIdx": 22, "key": "voltage_thd_L3", "unit": "%", "description": "Voltage THD on L3" },
+    { "ParamIdx": 23, "key": "current_thd_L1", "unit": "%", "description": "Current THD on L1" },
+    { "ParamIdx": 24, "key": "current_thd_L2", "unit": "%", "description": "Current THD on L2" },
+    { "ParamIdx": 25, "key": "current_thd_L3", "unit": "%", "description": "Current THD on L3" },
+    { "ParamIdx": 26, "key": "running_hours", "unit": "Hrs", "description": "Running hours in hours" }
+  ]
+}

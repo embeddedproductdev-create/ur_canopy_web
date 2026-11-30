@@ -1,13 +1,15 @@
+import { appSettings, METER_PARAMETER } from "@energy/contracts";
 import { runningMs } from "./ac-running-hours.js";
 import { AC_ONLINE_WINDOW_MS, acIsOn, acIsOnline } from "./ac-state.js";
 import { ApiError } from "./meter-service.js";
 import type { AcStore, AcTemperatureDay, EnergyGrain, InsightsStore, SiteInfo } from "./ports.js";
 import type { AlertSeverity, Claims } from "./types.js";
 
-/** A meter counts as online when its last packet is newer than 3 publish periods (60 s default). */
-export const ONLINE_WINDOW_MS = 3 * 60_000;
-export const DEFAULT_TIME_ZONE = "Asia/Kolkata";
-const MAX_RANGE_DAYS = 366;
+/** A meter counts as online when its last packet is newer than presence.meterOfflineAfterSec (config/app-settings.json). */
+export const ONLINE_WINDOW_MS = appSettings().presence.meterOfflineAfterSec * 1000;
+export const DEFAULT_TIME_ZONE = appSettings().reports.timeZone;
+/** Longest Analytics date range (reports.maxRangeDays). */
+export const MAX_RANGE_DAYS = appSettings().reports.maxRangeDays;
 const DAY_MS = 86_400_000;
 
 export interface LocationSummaryView {
@@ -590,12 +592,16 @@ export function createInsightsService(deps: InsightsDeps) {
       period,
       labels: window.labels,
       kwh: window.keys.map((key) => round(byBucket.get(key) ?? 0)),
-      powerFactor: average("power_factor", 2),
-      frequencyHz: average("frequency_hz", 2),
+      powerFactor: average(METER_PARAMETER.powerFactor, 2),
+      frequencyHz: average(METER_PARAMETER.frequency, 2),
       totals,
       voltages: meters.map((meter) => {
-        const voltage = valuesOf.get(meter.meterId)?.voltage_v;
-        return { meterId: meter.meterId, label: meter.label ?? meter.meterId, voltage: typeof voltage === "number" ? voltage : null };
+        const values = valuesOf.get(meter.meterId);
+        const phases = METER_PARAMETER.voltagePhases
+          .map((key) => values?.[key])
+          .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+        const voltage = phases.length === 0 ? null : Math.round((phases.reduce((sum, value) => sum + value, 0) / phases.length) * 100) / 100;
+        return { meterId: meter.meterId, label: meter.label ?? meter.meterId, voltage };
       }),
     };
   }

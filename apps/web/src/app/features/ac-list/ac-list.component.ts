@@ -2,14 +2,17 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnIni
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { RouterLink } from "@angular/router";
 import { ConfirmDialogComponent } from "../../shared/dialog/confirm-dialog.component";
+import { SettingsTabsComponent } from "../../shared/components/settings-tabs.component";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
 import { toDataScope, type AcDetails, type AcUnit } from "../../core/models";
+import { APP_SETTINGS } from "../../core/app-settings";
 
 const WRITER_ROLES: readonly string[] = ["platform_admin", "company_admin"];
 
 /** Days over which a filter is expected to be cleaned (the design shows "100/365"); confirm with Q-AC-8. */
-const FILTER_CYCLE_DAYS = 365;
+/** Days between filter cleanings (alerts.filterCleaningIntervalDays in config/app-settings.json). */
+export const FILTER_CYCLE_DAYS = APP_SETTINGS.alerts.filterCleaningIntervalDays;
 const DAY_MS = 86_400_000;
 
 interface AcRow {
@@ -49,7 +52,7 @@ function filterDays(date: string | null | undefined, now: number): number | null
 @Component({
   selector: "app-ac-list",
   standalone: true,
-  imports: [RouterLink, ConfirmDialogComponent],
+  imports: [RouterLink, ConfirmDialogComponent, SettingsTabsComponent],
   templateUrl: "./ac-list.component.html",
   styleUrl: "./ac-list.component.css",
   changeDetection: ChangeDetectionStrategy.OnPush

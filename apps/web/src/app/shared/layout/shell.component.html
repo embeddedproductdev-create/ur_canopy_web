@@ -18,19 +18,30 @@
 
     <nav aria-label="Main navigation">
       @for (item of visibleNavigation(); track item.path) {
-        <a
-          class="nav-link"
-          [class.nav-group-active]="isGroupActive(item)"
-          [routerLink]="item.path"
-          routerLinkActive="nav-link-active"
-          [routerLinkActiveOptions]="{ exact: true }"
-          [attr.aria-label]="item.label"
-          [attr.title]="item.label"
-        >
-          <i [class]="'fa-solid ' + item.icon" aria-hidden="true"></i>
-          <span class="nav-label">{{ item.label }}</span>
-          @if (item.path === "/alerts" && openAlertCount() > 0) { <span class="nav-count">{{ openAlertLabel() }}</span> }
-        </a>
+        @if (item.disabled) {
+          <span
+            class="nav-link nav-disabled"
+            aria-disabled="true"
+            [attr.aria-label]="item.label + ' (not in the agreed scope)'"
+            [attr.title]="item.label + ' (not in the agreed scope)'"
+          >
+            <i [class]="'fa-solid ' + item.icon" aria-hidden="true"></i>
+            <span class="nav-label">{{ item.label }}</span>
+          </span>
+        } @else {
+          <a
+            class="nav-link"
+            [class.nav-group-active]="isGroupActive(item)"
+            [routerLink]="item.path"
+            routerLinkActive="nav-link-active"
+            [routerLinkActiveOptions]="{ exact: true }"
+            [attr.aria-label]="item.label"
+            [attr.title]="item.label"
+          >
+            <i [class]="'fa-solid ' + item.icon" aria-hidden="true"></i>
+            <span class="nav-label">{{ item.label }}</span>
+          </a>
+        }
         @if (!collapsed()) {
           @for (child of childrenOf(item); track child.path) {
             <a
@@ -77,33 +88,13 @@
             class="icon-button notification-trigger"
             dropdownToggle
             type="button"
-            [attr.aria-label]="openAlertCount() > 0 ? 'Notifications, ' + openAlertCount() + ' open alerts' : 'Notifications'"
+            aria-label="Notifications"
           >
             <i class="fa-solid fa-bell" aria-hidden="true"></i>
-            @if (openAlertCount() > 0) {
-              <span class="notification-count" aria-hidden="true">{{ notificationCountLabel() }}</span>
-            }
           </button>
           <div *dropdownMenu class="dropdown-menu dropdown-menu-end notification-panel">
-            <strong>Notifications <span>{{ openAlertCount() }}</span></strong>
-            @if (notificationsLoading()) {
-              <p class="notification-state" role="status">Loading notifications…</p>
-            } @else if (notificationsError()) {
-              <p class="notification-state" role="alert">{{ notificationsError() }}</p>
-            } @else if (notifications().length === 0) {
-              <p class="notification-state">No open alerts.</p>
-            } @else {
-              @for (notification of notifications(); track notification.id) {
-                <a
-                  class="notification-item"
-                  [routerLink]="['/alerts']"
-                  [queryParams]="{ alertId: notification.id }"
-                >
-                  <span [class]="'notification-pip ' + notification.severity"></span>
-                  <span><strong>{{ notification.deviceName }}</strong>{{ notification.message }}</span>
-                </a>
-              }
-            }
+            <strong>Notifications</strong>
+            <p class="notification-state">Notifications are not available yet.</p>
             <a routerLink="/alerts">View all alerts</a>
           </div>
         </div>

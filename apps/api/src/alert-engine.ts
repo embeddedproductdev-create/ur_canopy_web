@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
+import { appSettings } from "@energy/contracts";
 import { AC_ONLINE_WINDOW_MS, acIsOnline, toAcStateView } from "./ac-state.js";
 import type { AlertStore, InsightsStore } from "./ports.js";
 import type { AcUnitRecord, AlertRecord, AlertRuleKey, AlertSeverity, Claims } from "./types.js";
 
-/** A meter is silent after three publish periods (3 x 60 s). */
-export const METER_SILENT_WINDOW_MS = 3 * 60_000;
-/** Filter cleaning is due a year after the last cleaning (assumption; open question C1). */
-export const FILTER_CLEANING_CYCLE_DAYS = 365;
+// Values from config/app-settings.json.
+/** A meter is silent after presence.meterOfflineAfterSec (three publish periods). */
+export const METER_SILENT_WINDOW_MS = appSettings().presence.meterOfflineAfterSec * 1000;
+/** "Filter cleaning due" is raised this many days after the last cleaning (alerts.filterCleaningIntervalDays). */
+export const FILTER_CLEANING_CYCLE_DAYS = appSettings().alerts.filterCleaningIntervalDays;
+/** How often the rules are checked (alerts.engineIntervalSec). */
+export const ALERT_ENGINE_INTERVAL_MS = appSettings().alerts.engineIntervalSec * 1000;
 
 const DAY_MS = 86_400_000;
 
@@ -167,7 +171,7 @@ export function createAlertEngine(deps: AlertEngineDeps): AlertEngine {
     return { created, resolved };
   }
 
-  function start(intervalMs = 60_000): () => void {
+  function start(intervalMs = ALERT_ENGINE_INTERVAL_MS): () => void {
     let running = false;
     const tick = () => {
       if (running) return;

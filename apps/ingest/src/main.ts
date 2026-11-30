@@ -56,7 +56,6 @@ export async function startIngest(
         : packet.payload;
     void processIncomingMessage(packet.topic, payload, {
       store,
-      environment,
     }).then(
       () => callback(),
       (error: unknown) =>

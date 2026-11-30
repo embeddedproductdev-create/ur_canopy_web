@@ -5,9 +5,10 @@ import { toDataScope, type DashboardOverview } from "../../core/models";
 import { relativeTimeLabel } from "../../core/relative-time";
 import { RouterLink } from "@angular/router";
 import { MapEmbedComponent } from "../../shared/map/map-embed.component";
+import { APP_SETTINGS } from "../../core/app-settings";
 
 /** Meters report every minute; ten silent minutes means the data on screen is not live. */
-const STALE_AFTER_MS = 10 * 60_000;
+export const STALE_AFTER_MS = APP_SETTINGS.presence.siteStaleAfterSec * 1000;
 
 interface StatTile {
   readonly label: string;
@@ -66,7 +67,7 @@ export class DashboardComponent implements OnInit {
   readonly staleNote = computed(() => {
     const data = this.overview();
     if (data === null) return "";
-    const advice = "Start the simulator or check that a gateway is publishing.";
+    const advice = "Check that Node-RED Auto traffic or a gateway is publishing.";
     if (data.lastSeenAt === null) return `No packets have been received yet. ${advice}`;
     const age = Date.now() - Date.parse(data.lastSeenAt);
     if (!(age > STALE_AFTER_MS)) return "";

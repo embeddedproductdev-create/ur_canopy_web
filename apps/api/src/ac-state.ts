@@ -1,13 +1,13 @@
+import { appSettings } from "@energy/contracts";
 import type { AcUnitRecord } from "./types.js";
 
-/** An AC is offline after six minutes without data (it sends a heartbeat every five minutes). */
-export const AC_ONLINE_WINDOW_MS = 6 * 60_000;
+/** An AC is offline after presence.acOfflineAfterSec without data (config/app-settings.json; 6 minutes). */
+export const AC_ONLINE_WINDOW_MS = appSettings().presence.acOfflineAfterSec * 1000;
 
 /**
  * What the UI shows of an AC unit's last `currACState`. The field names are the ones in the MQTT AC
  * control specification (`Power` 1/0, `Temperature` = set point, `AmbientTemperature(Analog)` = room
- * temperature, integer `FanSpeed`). State stored before that (simulator names such as `SetTemperature`)
- * is still readable. A value of an unexpected type becomes null rather than being passed on.
+ * temperature, integer `FanSpeed`). Only these names are read; a value of an unexpected type becomes null.
  */
 export interface AcStateView {
   power: string | null;
@@ -22,16 +22,16 @@ const text = (value: unknown): string | null => (typeof value === "string" ? val
 const number = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
 
-/** Official Power is 1 or 0; older state stored "ON" or "OFF". */
+/** Power is 1 (on) or 0 (off). */
 function power(value: unknown): string | null {
   if (value === 1) return "ON";
   if (value === 0) return "OFF";
-  return text(value);
+  return null;
 }
 
-/** Official FanSpeed is an integer level; older state stored a word such as "AUTO". */
+/** FanSpeed is an integer level: 0 = Auto, 1 to 5. */
 function fanSpeed(value: unknown): string | null {
-  return typeof value === "number" && Number.isFinite(value) ? String(value) : text(value);
+  return typeof value === "number" && Number.isFinite(value) ? String(value) : null;
 }
 
 export function toAcStateView(state: Record<string, unknown> | null): AcStateView | null {
@@ -40,10 +40,10 @@ export function toAcStateView(state: Record<string, unknown> | null): AcStateVie
   return {
     power: power(state.Power),
     mode: text(state.Mode),
-    setTemperature: number(state.Temperature) ?? number(state.SetTemperature),
-    roomTemperature: analogAmbient ?? number(state.RoomTemperature),
+    setTemperature: number(state.Temperature),
+    roomTemperature: analogAmbient,
     fanSpeed: fanSpeed(state.FanSpeed),
-    ambientTemperature: analogAmbient ?? number(state.AmbientTemperature),
+    ambientTemperature: analogAmbient,
   };
 }
 

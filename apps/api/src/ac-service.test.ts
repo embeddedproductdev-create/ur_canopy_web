@@ -284,12 +284,11 @@ describe("listing and reading AC units", () => {
 
 describe("the state an AC unit reports", () => {
   const reported = {
-    Power: "ON",
-    Mode: "COOL",
-    SetTemperature: 23,
-    RoomTemperature: 26.5,
-    FanSpeed: "AUTO",
-    AmbientTemperature: 28.5,
+    Power: 1,
+    Mode: "Cool",
+    Temperature: 23,
+    "AmbientTemperature(Analog)": 26.5,
+    FanSpeed: 0,
   };
 
   async function reporting(lastSeenAt: Date, state: Record<string, unknown> = reported) {
@@ -306,11 +305,11 @@ describe("the state an AC unit reports", () => {
     expect(unit?.lastSeenAt).toBe("2026-11-23T06:29:00.000Z");
     expect(unit?.state).toEqual({
       power: "ON",
-      mode: "COOL",
+      mode: "Cool",
       setTemperature: 23,
       roomTemperature: 26.5,
-      fanSpeed: "AUTO",
-      ambientTemperature: 28.5,
+      fanSpeed: "0",
+      ambientTemperature: 26.5,
     });
   });
 
@@ -328,7 +327,7 @@ describe("the state an AC unit reports", () => {
   });
 
   it("turns values of the wrong type into null instead of passing them on", async () => {
-    const service = await reporting(NOW, { Power: 2, SetTemperature: "hot", Mode: "HEAT" });
+    const service = await reporting(NOW, { Power: 2, Temperature: "hot", Mode: "HEAT" });
     const [unit] = await service.list(admin);
     expect(unit?.state).toEqual({
       power: null,

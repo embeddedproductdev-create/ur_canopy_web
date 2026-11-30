@@ -41,7 +41,11 @@ export function decodeRegisterValue(
       const buffer = new ArrayBuffer(4);
       const view = new DataView(buffer);
       view.setUint32(0, raw, false);
-      return view.getFloat32(0, false);
+      const value = view.getFloat32(0, false);
+      if (!Number.isFinite(value)) {
+        throw new Error("FLOAT register value is not a finite number (NaN or infinity)");
+      }
+      return value;
     }
     case 1:
       return (((raw & 0xffff) << 16) | (raw >>> 16)) >>> 0;

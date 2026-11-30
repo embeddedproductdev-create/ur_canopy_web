@@ -79,6 +79,7 @@ function protocolConstraintErrors(input: unknown): ErrorObject[] {
   if (
     (packet.JsonPacketID === 152 || packet.JsonPacketID === 153) &&
     Array.isArray(packet.Readings) &&
+    packet.ReadingCount !== undefined &&
     packet.ReadingCount !== packet.Readings.length
   ) {
     addError("/ReadingCount", "must equal the Readings length");

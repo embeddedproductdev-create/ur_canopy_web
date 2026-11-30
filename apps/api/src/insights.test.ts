@@ -55,7 +55,7 @@ function setup() {
   store.seedMeterStatus({ tenantId: "tenant-001", siteId: "site-002", meterId: "meter-c", status: "communication_lost", lastCommunicationAt: new Date(NOW.getTime() - 30_000) });
 
   const reading = (meterId: string, siteId: string, at: string, energyKwh: number, tenantId = "tenant-001") =>
-    store.seedReading({ tenantId, siteId, meterId, receivedAt: ist(at), values: { energy_kwh: energyKwh } });
+    store.seedReading({ tenantId, siteId, meterId, receivedAt: ist(at), values: { active_energy: energyKwh } });
   reading("meter-a", "site-001", "2026-11-20T23:00:00", 90); // yesterday: not part of today
   reading("meter-a", "site-001", "2026-11-21T00:30:00", 100);
   reading("meter-a", "site-001", "2026-11-21T11:00:00", 112.5);
@@ -82,10 +82,10 @@ function setup() {
       updatedAt: NOW,
       ...overrides,
     });
-  acUnit("a1", "site-001", { state: { Power: "ON" }, lastSeenAt: new Date(NOW.getTime() - 60_000) });
-  acUnit("a2", "site-001", { state: { Power: "OFF" }, lastSeenAt: new Date(NOW.getTime() - 90_000) });
-  acUnit("a3", "site-001", { enabled: false, state: { Power: "ON" }, lastSeenAt: NOW }); // removed: ignored
-  acUnit("a4", "site-002", { state: { Power: "ON" }, lastSeenAt: new Date(NOW.getTime() - 10 * 60_000) }); // silent: offline
+  acUnit("a1", "site-001", { state: { Power: 1 }, lastSeenAt: new Date(NOW.getTime() - 60_000) });
+  acUnit("a2", "site-001", { state: { Power: 0 }, lastSeenAt: new Date(NOW.getTime() - 90_000) });
+  acUnit("a3", "site-001", { enabled: false, state: { Power: 1 }, lastSeenAt: NOW }); // removed: ignored
+  acUnit("a4", "site-002", { state: { Power: 1 }, lastSeenAt: new Date(NOW.getTime() - 10 * 60_000) }); // silent: offline
   store.seedAcUnit({
     acId: "a5",
     tenantId: "tenant-002",
@@ -96,7 +96,7 @@ function setup() {
     SlaveAddr: 1,
     location: { label: "x", lat: null, lng: null },
     enabled: true,
-    state: { Power: "ON" },
+    state: { Power: 1 },
     lastSeenAt: NOW,
     createdAt: NOW,
     updatedAt: NOW,
@@ -258,7 +258,7 @@ describe("analytics", () => {
     store.seedSite({ id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West" });
     store.seedMeter({ meterId: "meter-a", tenantId: "tenant-001", siteId: "site-001", GwySerNo: "GWY", NodeSerNo: "a", SlaveAddr: 1, registerTemplate: [], enabled: true });
     const reading = (at: string, energyKwh: number) =>
-      store.seedReading({ tenantId: "tenant-001", siteId: "site-001", meterId: "meter-a", receivedAt: ist(at), values: { energy_kwh: energyKwh } });
+      store.seedReading({ tenantId: "tenant-001", siteId: "site-001", meterId: "meter-a", receivedAt: ist(at), values: { active_energy: energyKwh } });
     reading("2026-11-13T23:00:00", 300);
     reading("2026-11-14T10:30:00", 304);
     reading("2026-11-14T11:30:00", 310);
@@ -417,12 +417,12 @@ describe("site energy detail", () => {
     if (withReadings) {
       const reading = (meterId: string, siteId: string, at: string, values: Record<string, number>, tenantId = "tenant-001") =>
         store.seedReading({ tenantId, siteId, meterId, receivedAt: ist(at), values });
-      reading("meter-a", "site-001", "2026-11-21T09:00:00", { energy_kwh: 100, power_factor: 0.9, frequency_hz: 50, voltage_v: 230 });
-      reading("meter-a", "site-001", "2026-11-21T11:00:00", { energy_kwh: 112.5, power_factor: 0.92, frequency_hz: 49.9, voltage_v: 231 });
-      reading("meter-b", "site-001", "2026-11-21T10:00:00", { energy_kwh: 50, power_factor: 0.88, frequency_hz: 50.1, voltage_v: 229 });
-      reading("meter-off", "site-001", "2026-11-21T11:30:00", { energy_kwh: 5, power_factor: 0.1, frequency_hz: 10, voltage_v: 1 });
-      reading("meter-c", "site-002", "2026-11-21T11:00:00", { energy_kwh: 10, power_factor: 0.5, frequency_hz: 50, voltage_v: 400 });
-      reading("meter-x", "site-003", "2026-11-21T11:00:00", { energy_kwh: 9, power_factor: 0.7, frequency_hz: 50, voltage_v: 222 }, "tenant-002");
+      reading("meter-a", "site-001", "2026-11-21T09:00:00", { active_energy: 100, total_power_factor: 0.9, frequency: 50, voltage_L1: 230, voltage_L2: 230, voltage_L3: 230 });
+      reading("meter-a", "site-001", "2026-11-21T11:00:00", { active_energy: 112.5, total_power_factor: 0.92, frequency: 49.9, voltage_L1: 231, voltage_L2: 231, voltage_L3: 231 });
+      reading("meter-b", "site-001", "2026-11-21T10:00:00", { active_energy: 50, total_power_factor: 0.88, frequency: 50.1, voltage_L1: 229, voltage_L2: 229, voltage_L3: 229 });
+      reading("meter-off", "site-001", "2026-11-21T11:30:00", { active_energy: 5, total_power_factor: 0.1, frequency: 10, voltage_L1: 1, voltage_L2: 1, voltage_L3: 1 });
+      reading("meter-c", "site-002", "2026-11-21T11:00:00", { active_energy: 10, total_power_factor: 0.5, frequency: 50, voltage_L1: 400, voltage_L2: 400, voltage_L3: 400 });
+      reading("meter-x", "site-003", "2026-11-21T11:00:00", { active_energy: 9, total_power_factor: 0.7, frequency: 50, voltage_L1: 222, voltage_L2: 222, voltage_L3: 222 }, "tenant-002");
     }
     return createInsightsService({ store, now: () => NOW, timeZone: "Asia/Kolkata" });
   }
@@ -486,7 +486,7 @@ describe("site energy detail", () => {
     store.seedSite({ id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West" });
     store.seedMeter({ meterId: "meter-a", tenantId: "tenant-001", siteId: "site-001", GwySerNo: "GWY", NodeSerNo: "a", SlaveAddr: 1, registerTemplate: [], enabled: true });
     const reading = (at: string, energyKwh: number) =>
-      store.seedReading({ tenantId: "tenant-001", siteId: "site-001", meterId: "meter-a", receivedAt: ist(at), values: { energy_kwh: energyKwh } });
+      store.seedReading({ tenantId: "tenant-001", siteId: "site-001", meterId: "meter-a", receivedAt: ist(at), values: { active_energy: energyKwh } });
     reading("2026-10-31T23:00:00", 70);
     reading("2026-11-19T22:00:00", 80);
     reading("2026-11-20T09:00:00", 90);

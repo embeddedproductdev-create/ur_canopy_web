@@ -11,12 +11,18 @@ interface IndexCall {
 
 function runSetup(existing: Record<string, string[]> = {}) {
   const created: IndexCall[] = [];
+  const collectionsCreated: string[] = [];
+  const droppedCollections: string[] = [];
   const dropped: Array<{ collection: string; name: string }> = [];
   const collection = (name: string) => ({
     createIndex: (keys: Record<string, unknown>, options: Record<string, unknown> = {}) => {
       created.push({ collection: name, keys, options });
     },
     getIndexes: () => (existing[name] ?? []).map((indexName) => ({ name: indexName })),
+    drop: () => {
+      droppedCollections.push(name);
+      return true;
+    },
     dropIndex: (indexName: string) => {
       dropped.push({ collection: name, name: indexName });
     },
@@ -25,7 +31,10 @@ function runSetup(existing: Record<string, string[]> = {}) {
     {
       getCollectionNames: () => Object.keys(existing),
       runCommand: () => ({ ok: 1 }),
-      createCollection: () => ({ ok: 1 }),
+      createCollection: (name: string) => {
+        collectionsCreated.push(name);
+        return { ok: 1 };
+      },
       getCollection: collection,
     } as Record<string, unknown>,
     {
@@ -39,7 +48,7 @@ function runSetup(existing: Record<string, string[]> = {}) {
     "utf8",
   );
   new Function("db", "print", source)(db, () => undefined);
-  return { created, dropped };
+  return { created, dropped, collectionsCreated, droppedCollections };
 }
 
 describe("MongoDB setup script AC units", () => {
@@ -68,17 +77,15 @@ describe("MongoDB setup script AC units", () => {
 });
 
 describe("MongoDB setup script retention", () => {
-  it("keeps raw packets forever: no TTL index on raw_packets", () => {
-    const { created } = runSetup();
-    const rawTtl = created.filter(
-      (call) => call.collection === "raw_packets" && "expireAfterSeconds" in call.options,
-    );
-    expect(rawTtl).toEqual([]);
+  it("no longer keeps a copy of every packet: raw_packets is neither created nor indexed", () => {
+    const { created, collectionsCreated } = runSetup();
+    expect(collectionsCreated).not.toContain("raw_packets");
+    expect(created.filter((call) => call.collection === "raw_packets")).toEqual([]);
   });
 
-  it("drops the old 7-day raw_packets TTL index on an existing database", () => {
-    const { dropped } = runSetup({ raw_packets: ["_id_", "raw_packets_ttl_7d"] });
-    expect(dropped).toEqual([{ collection: "raw_packets", name: "raw_packets_ttl_7d" }]);
+  it("drops the raw_packets collection of an existing database", () => {
+    const { droppedCollections } = runSetup({ raw_packets: ["_id_"] });
+    expect(droppedCollections).toEqual(["raw_packets"]);
   });
 
   it("keeps the 24 h duplicate-detection TTL", () => {
@@ -91,5 +98,17 @@ describe("MongoDB setup script retention", () => {
           call.options.expireAfterSeconds === 0,
       ),
     ).toBe(true);
+  });
+});
+
+describe("MongoDB setup script collections", () => {
+  it("creates only collections the application reads or writes", () => {
+    const { collectionsCreated } = runSetup();
+    for (const unused of ["tenants", "energy_meter_brands", "kpi_settings", "alert_rules", "rollups_hourly", "rollups_daily", "rollups_monthly"]) {
+      expect(collectionsCreated).not.toContain(unused);
+    }
+    expect(collectionsCreated).toEqual(
+      expect.arrayContaining(["sites", "gateways", "energy_meters", "parameter_catalog", "meter_commands", "readings_energy", "ac_units", "ac_state_events", "alerts", "dead_letters", "packet_dedup"]),
+    );
   });
 });

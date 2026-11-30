@@ -41,7 +41,7 @@ services:
       - ./infra/mongo/init-replica-set.js:/scripts/init-replica-set.js:ro
       - ./infra/mongo/setup.js:/scripts/setup.js:ro
       - ./infra/mongo/seed.js:/scripts/seed.js:ro
-      - ./apps/simulator/config/fleet.json:/scripts/fleet.json:ro
+      - ./infra/mongo/fleet.json:/scripts/fleet.json:ro
     restart: "no"
 
   # MongoDB in the browser: http://localhost:8081 (local only; asks for the user and password from .env).
@@ -94,7 +94,6 @@ services:
       target: development
     environment:
       NODE_ENV: development
-      SIM_CLOCK: ${SIM_CLOCK:-false}
       MONGO_URI: mongodb://mongo:27017/energy?directConnection=true
       MQTT_URL: ${APP_MQTT_URL:-mqtt://node-red:1883}
       MQTT_USERNAME: ${MQTT_USERNAME:-}
@@ -111,6 +110,8 @@ services:
     volumes:
       - ./apps/ingest:/workspace/apps/ingest
       - ./packages/contracts:/workspace/packages/contracts
+      # Key values (config/app-settings.json); restart the service after a change.
+      - ./config:/workspace/config:ro
       - ingest_node_modules:/workspace/node_modules
     working_dir: /workspace
     restart: unless-stopped
@@ -131,10 +132,10 @@ services:
       NODE_ENV: development
       API_PORT: 3000
       JWT_DEV_SECRET: ${JWT_DEV_SECRET:-local-dev-signing-key-change-me-0123456789}
-      COMMAND_TIMEOUT_MS: ${COMMAND_TIMEOUT_MS:-30000}
-      COMMAND_RETRIES: ${COMMAND_RETRIES:-0}
+      # Empty = use config/app-settings.json; set in .env to override.
+      COMMAND_TIMEOUT_MS: ${COMMAND_TIMEOUT_MS:-}
+      COMMAND_RETRIES: ${COMMAND_RETRIES:-}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:4200}
-      SIM_CLOCK: ${SIM_CLOCK:-false}
       MONGO_URI: mongodb://mongo:27017/energy?directConnection=true
       MQTT_URL: ${APP_MQTT_URL:-mqtt://node-red:1883}
       MQTT_USERNAME: ${MQTT_USERNAME:-}
@@ -149,6 +150,8 @@ services:
     volumes:
       - ./apps/api:/workspace/apps/api
       - ./packages/contracts:/workspace/packages/contracts
+      # Key values (config/app-settings.json); restart the service after a change.
+      - ./config:/workspace/config:ro
       - api_node_modules:/workspace/node_modules
     working_dir: /workspace
     command:

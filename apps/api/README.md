@@ -13,6 +13,5 @@ re-publishes the same MsgSeqNo.
 Environment: `JWT_DEV_SECRET` (required), `API_PORT`, `MONGO_URI`, `MQTT_URL`,
 `WEB_ORIGIN`. Remote brokers are refused unless `ALLOW_REMOTE=true`.
 
-Run locally: `docker compose --profile apps up -d`, start the simulator
-(`npm run dev --workspace=@energy/simulator -- run --meters 10`), then
+Run locally: `docker compose --profile apps up -d` (Node-RED's "Auto traffic" tab sends test packets), then
 `npm run start:api --workspace=@energy/web`.

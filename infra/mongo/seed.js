@@ -3,7 +3,6 @@ const now = new Date();
 const fleetConfig = JSON.parse(
   fs.readFileSync("/scripts/fleet.json", "utf8")
 );
-const tenantRows = fleetConfig.tenants;
 const siteRows = fleetConfig.sites;
 const gatewayRows = fleetConfig.gateways;
 const registerTemplate = fleetConfig.meterDefaults.registerTemplate;
@@ -22,11 +21,11 @@ const meters = fleetConfig.nodes.map((node) => {
     ...node,
     tenantId: gateway.tenantId,
     siteId: gateway.siteId,
-    siteType: site.siteType,
-    brandKey: fleetConfig.meterDefaults.brandKey,
+    NodeType: 1,
+    // The same label the meter's readings carry (Node-RED auto traffic).
+    label: `${fleetConfig.meterDefaults.labelPrefix} ${node.meterId.slice(-5)}`.slice(0, 19),
     registerTemplate,
     enabled: true,
-    siteName: site.name,
     createdAt: now,
     updatedAt: now
   };
@@ -40,9 +39,6 @@ function upsertBy(collection, filter, document) {
   );
 }
 
-for (const tenant of tenantRows) {
-  upsertBy("tenants", { tenantId: tenant.tenantId }, tenant);
-}
 for (const site of siteRows) {
   // Insert only: sites are editable in the app, so a re-seed must not undo an administrator's changes.
   database.sites.updateOne(
@@ -59,21 +55,6 @@ for (const gateway of gatewayRows) {
   );
 }
 for (const site of siteRows) {
-  upsertBy(
-    "energy_meter_brands",
-    {
-      tenantId: site.tenantId,
-      siteId: site.siteId,
-      brandKey: fleetConfig.meterDefaults.brandKey
-    },
-    {
-      tenantId: site.tenantId,
-      siteId: site.siteId,
-      brandKey: fleetConfig.meterDefaults.brandKey,
-      name: "Placeholder brand template",
-      registerTemplate
-    }
-  );
   // Remove catalog rows that clash with the configured numbering (for example the old
   // 1-based ParamIdx rows) so the upserts below do not hit the unique key/ParamIdx indexes.
   database.getCollection("parameter_catalog").deleteMany({
@@ -92,12 +73,19 @@ for (const site of siteRows) {
         siteId: site.siteId,
         ParamIdx: parameter.ParamIdx
       },
-      { tenantId: site.tenantId, siteId: site.siteId, ...parameter }
+      // The catalog row as the Parameter List has it.
+      {
+        tenantId: site.tenantId,
+        siteId: site.siteId,
+        ParamIdx: parameter.ParamIdx,
+        key: parameter.key,
+        unit: parameter.unit,
+        description: parameter.description
+      }
     );
   }
 }
 for (const meter of meters) {
-  const site = siteRows.find((row) => row.siteId === meter.siteId);
   upsertBy(
     "energy_meters",
     {
@@ -107,8 +95,33 @@ for (const meter of meters) {
       NodeSerNo: meter.NodeSerNo,
       SlaveAddr: meter.SlaveAddr
     },
-    { ...meter, siteName: site.name }
+    meter
   );
 }
 
-print(`Seeded ${tenantRows.length} tenants, ${siteRows.length} sites, ${gatewayRows.length} gateways, ${meters.length} meters, and shared simulator templates.`);
+// AC units: insert only, so a rename, a removal or a recorded state survives a re-seed.
+for (const unit of fleetConfig.acUnits) {
+  const gateway = gatewayBySerial.get(unit.GwySerNo);
+  if (!gateway) {
+    throw new Error(`Fleet seed has no gateway ${unit.GwySerNo} for AC unit "${unit.name}"`);
+  }
+  database.ac_units.updateOne(
+    { tenantId: gateway.tenantId, GwySerNo: unit.GwySerNo, NodeSerNo: unit.NodeSerNo, SlaveAddr: unit.SlaveAddr },
+    {
+      $setOnInsert: {
+        acId: `ac-${unit.GwySerNo}-${unit.NodeSerNo}-${unit.SlaveAddr}`,
+        siteId: gateway.siteId,
+        name: unit.name,
+        location: unit.location,
+        enabled: true,
+        state: null,
+        lastSeenAt: null,
+        createdAt: now,
+        updatedAt: now
+      }
+    },
+    { upsert: true }
+  );
+}
+
+print(`Seeded ${siteRows.length} sites, ${gatewayRows.length} gateways, ${meters.length} meters, ${fleetConfig.acUnits.length} AC units and the meter parameter catalog.`);

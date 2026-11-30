@@ -40,7 +40,7 @@
     <div class="report-state report-empty">
       <i class="fa-regular fa-chart-bar" aria-hidden="true"></i>
       <strong>No data for these filters</strong>
-      <span>Try a different state, city, store or date range. If no meters are reporting, start the simulator or check the gateways.</span>
+      <span>Try a different state, city, store or date range. If no meters are reporting, check Node-RED Auto traffic or the gateways.</span>
     </div>
   } @else if (data(); as report) {
     <div class="kpi-row">
@@ -225,7 +225,7 @@
           <app-apex-view [options]="roomOptions()" />
         } @else {
           <div class="ghost-chart ghost-months" aria-hidden="true"><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div>
-          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs an outside-weather source (open question C6).' }" />
+          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs an outside-weather source, which is not in the proposal.' }" />
         }
       </article>
       <article class="report-card trend-card">
@@ -241,7 +241,7 @@
           <app-apex-view [options]="weatherOptions()" />
         } @else {
           <div class="ghost-chart ghost-months" aria-hidden="true"><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div>
-          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs an outside-weather source (open question C6).' }" />
+          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs an outside-weather source, which is not in the proposal.' }" />
         }
       </article>
     </div>

@@ -9,6 +9,7 @@ import { BackNavigationService } from "../../shared/layout/back-navigation.servi
 import { PageDetailService } from "../../shared/layout/page-detail.service";
 import { ApexViewComponent } from "../../shared/components/apex-view.component";
 import { CHART_COLORS, columnOptions, gaugeOptions, ringOptions } from "../analytics/analytics-charts";
+import { APP_SETTINGS } from "../../core/app-settings";
 
 const PERIODS: readonly { readonly id: SiteEnergyPeriod; readonly label: string }[] = [
   { id: "1d", label: "1 Day" },
@@ -22,8 +23,8 @@ const PERIODS: readonly { readonly id: SiteEnergyPeriod; readonly label: string 
 ];
 
 /** The mains frequency gauge spans 45 to 55 Hz around the nominal 50 Hz. */
-const FREQUENCY_MIN = 45;
-const FREQUENCY_SPAN = 10;
+export const FREQUENCY_MIN = APP_SETTINGS.ui.frequencyGaugeMinHz;
+export const FREQUENCY_SPAN = APP_SETTINGS.ui.frequencyGaugeMaxHz - APP_SETTINGS.ui.frequencyGaugeMinHz;
 
 /** Location > Energy consumption (kWh): trend, power factor, frequency and each meter's voltage. */
 @Component({

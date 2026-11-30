@@ -174,7 +174,7 @@ const acDocument = {
   SlaveAddr: 3,
   location: { label: "Pune HQ", lat: 18.52, lng: 73.85 },
   enabled: true,
-  state: { Power: "ON" },
+  state: { Power: 1 },
   lastSeenAt: new Date("2026-11-23T06:00:00.000Z"),
   createdAt: new Date("2026-11-22T06:00:00.000Z"),
   updatedAt: new Date("2026-11-23T06:00:00.000Z"),
@@ -357,8 +357,8 @@ describe("MongoMeterStore AC temperature history", () => {
     const grouped = JSON.stringify(group);
     expect(grouped).toContain("$currACState.Temperature");
     expect(grouped).toContain("AmbientTemperature(Analog)");
-    expect(grouped).toContain("$currACState.SetTemperature");
-    expect(grouped).toContain("$currACState.RoomTemperature");
+    expect(grouped).not.toContain("SetTemperature");
+    expect(grouped).not.toContain("RoomTemperature");
     expect(JSON.stringify(group)).toContain("Asia/Kolkata");
   });
 

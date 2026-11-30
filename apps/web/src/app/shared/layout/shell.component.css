@@ -10,6 +10,7 @@
 .nav-link { display: flex; min-height: 44px; align-items: center; gap: 12px; padding: 0 14px; border-radius: 12px; color: #2a2f35; font-size: 14px; font-weight: 500; text-decoration: none; }
 .nav-link i { width: 18px; font-size: 15px; text-align: center; }
 a.nav-link:hover { background: #f4f6f7; }
+.nav-disabled { opacity: 0.45; cursor: not-allowed; }
 .nav-link-active, a.nav-link-active:hover, .nav-group-active, a.nav-group-active:hover { background: var(--u-brand); color: #fff; }
 .nav-sublink { display: block; padding: 8px 14px 8px 44px; border-radius: 10px; color: var(--u-muted); font-size: 13px; text-decoration: none; }
 .nav-sublink:hover { background: #f4f6f7; }

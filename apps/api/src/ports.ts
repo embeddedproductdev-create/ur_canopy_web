@@ -97,7 +97,7 @@ export interface EnergyBucketQuery {
 }
 
 /**
- * First and last cumulative `energy_kwh` reading of one meter inside one calendar bucket.
+ * First and last cumulative `active_energy` reading of one meter inside one calendar bucket.
  * Bucket keys: hour `YYYY-MM-DDTHH`, day `YYYY-MM-DD`, month `YYYY-MM`, in the query time zone.
  */
 export interface EnergyBucket {
@@ -108,7 +108,7 @@ export interface EnergyBucket {
   last: number;
 }
 
-/** The newest reading a meter sent: its electrical values (voltage_v, power_factor, frequency_hz, ...). */
+/** The newest reading a meter sent: its electrical values (voltage_L1, total_power_factor, frequency, ...). */
 export interface MeterLatestValues {
   meterId: string;
   siteId: string;

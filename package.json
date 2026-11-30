@@ -9,13 +9,12 @@
     "packages/contracts",
     "apps/ingest",
     "apps/api",
-    "apps/simulator",
     "apps/web"
   ],
   "scripts": {
-    "build": "tsc -b packages/contracts apps/ingest apps/api apps/simulator",
+    "build": "tsc -b packages/contracts apps/ingest apps/api",
     "test": "npm run build && vitest run && npm run test --workspace=@energy/web",
-    "typecheck": "tsc -b --pretty false packages/contracts apps/ingest apps/api apps/simulator",
+    "typecheck": "tsc -b --pretty false packages/contracts apps/ingest apps/api",
     "start": "npm run start --workspace=@energy/web",
     "web:build": "npm run build --workspace=@energy/web",
     "web:test": "npm run test --workspace=@energy/web",

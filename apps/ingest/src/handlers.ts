@@ -174,9 +174,7 @@ function isParameterEntry(value: unknown): value is ParameterCatalogEntry {
   return (
     typeof parameter.ParamIdx === "number" &&
     typeof parameter.key === "string" &&
-    typeof parameter.unit === "string" &&
-    typeof parameter.group === "string" &&
-    typeof parameter.rollupType === "string"
+    typeof parameter.unit === "string"
   );
 }
 
@@ -237,12 +235,15 @@ async function handleEnergyMeterReadings(
   const registerByIndex = new Map(
     template.map((register) => [register.ParamIdx, register]),
   );
+  /** The v2 document names the register index ParamIdx, the Addendum v1.1 names it Idx. */
+  const indexOf = (reading: { ParamIdx?: unknown; Idx?: unknown }): unknown => reading.ParamIdx ?? reading.Idx;
   const values: Record<string, number | null> = {};
   const seenParamIdx = new Set<number>();
 
   for (const reading of packet.Readings) {
+    const paramIdx = indexOf(reading);
     if (
-      typeof reading.ParamIdx !== "number" ||
+      typeof paramIdx !== "number" ||
       (reading.Available !== 0 && reading.Available !== 1) ||
       !Number.isInteger(reading.Raw) ||
       reading.Raw < 0 ||
@@ -251,20 +252,20 @@ async function handleEnergyMeterReadings(
       throw new RejectPacketError("Reading is missing valid ParamIdx, Available, or Raw");
     }
 
-    if (seenParamIdx.has(reading.ParamIdx)) {
-      throw new RejectPacketError(`Duplicate reading ParamIdx ${reading.ParamIdx}`);
+    if (seenParamIdx.has(paramIdx)) {
+      throw new RejectPacketError(`Duplicate reading ParamIdx ${paramIdx}`);
     }
-    seenParamIdx.add(reading.ParamIdx);
-    const register = registerByIndex.get(reading.ParamIdx);
-    const parameter = parameterByIndex.get(reading.ParamIdx);
+    seenParamIdx.add(paramIdx);
+    const register = registerByIndex.get(paramIdx);
+    const parameter = parameterByIndex.get(paramIdx);
     if (!register || !parameter) {
       throw new RejectPacketError(
-        `No register and parameter catalog mapping exists for ParamIdx ${reading.ParamIdx}`,
+        `No register and parameter catalog mapping exists for ParamIdx ${paramIdx}`,
       );
     }
-    if (reading.ModbusAddr !== register.ModbusAddr) {
+    if (reading.ModbusAddr !== undefined && reading.ModbusAddr !== register.ModbusAddr) {
       throw new RejectPacketError(
-        `ModbusAddr does not match the register map for ParamIdx ${reading.ParamIdx}`,
+        `ModbusAddr does not match the register map for ParamIdx ${paramIdx}`,
       );
     }
 
@@ -279,7 +280,7 @@ async function handleEnergyMeterReadings(
       );
     } catch (error) {
       throw new RejectPacketError(
-        `Unable to decode ParamIdx ${reading.ParamIdx}: ${
+        `Unable to decode ParamIdx ${paramIdx}: ${
           error instanceof Error ? error.message : "invalid register value"
         }`,
       );

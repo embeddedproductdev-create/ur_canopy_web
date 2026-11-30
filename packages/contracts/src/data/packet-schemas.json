@@ -48,21 +48,21 @@
         "GwySerNo": { "type": "string", "minLength": 1 },
         "NodeSerNo": { "type": "string", "minLength": 1 },
         "ElementAddr": { "type": "integer", "minimum": 1 },
-        "NodeType": { "const": 1 },
+        "NodeType": { "enum": [1, 2] },
         "SlaveAddr": { "type": "integer", "minimum": 1, "maximum": 247 },
         "MsgSeqNo": { "type": "integer", "minimum": 0 },
-        "Action": { "enum": [0, 1, 2] },
+        "Action": { "enum": [0, 1, 2, "ADD", "UPDATE", "REMOVE"] },
         "Label": { "type": "string", "maxLength": 19 },
-        "RegCount": { "type": "integer", "minimum": 1, "maximum": 26 },
+        "RegCount": { "type": "integer", "minimum": 0, "maximum": 30 },
         "RegisterMap": {
           "type": "array",
-          "minItems": 1,
-          "maxItems": 26,
+          "minItems": 0,
+          "maxItems": 30,
           "items": {
             "type": "object",
             "required": ["ParamIdx", "Available", "ModbusAddr", "DataType"],
             "properties": {
-              "ParamIdx": { "type": "integer", "minimum": 0, "maximum": 25 },
+              "ParamIdx": { "type": "integer", "minimum": 0, "maximum": 29 },
               "Available": { "enum": [0, 1] },
               "ModbusAddr": { "type": "integer" },
               "DataType": { "enum": [0, 1, 2, 3] }
@@ -91,7 +91,7 @@
         "GwySerNo": { "type": "string", "minLength": 1 },
         "NodeSerNo": { "type": "string", "minLength": 1 },
         "ElementAddr": { "type": "integer", "minimum": 1 },
-        "NodeType": { "const": 1 },
+        "NodeType": { "enum": [1, 2] },
         "MsgSeqNo": { "type": "integer", "minimum": 0 },
         "ErrorSource": { "enum": ["GATEWAY", "NODE"] },
         "ErrorCode": { "type": "integer" },
@@ -211,10 +211,12 @@
         "GwySerNo": { "type": "string", "minLength": 1 },
         "NodeSerNo": { "type": "string", "minLength": 1 },
         "ElementAddr": { "type": "integer", "minimum": 1 },
-        "NodeType": { "const": 1 },
+        "NodeType": { "enum": [1, 2] },
         "MsgSeqNo": { "type": "integer", "minimum": 0 },
+        "ErrorSource": { "enum": ["GATEWAY", "NODE"] },
         "ErrorCode": { "type": "integer" },
-        "ErrorMsg": { "type": "string" }
+        "ErrorMsg": { "type": "string" },
+        "Rssi": { "type": "integer" }
       },
       "additionalProperties": true
     },
@@ -230,7 +232,6 @@
         "SlaveAddr",
         "MsgSeqNo",
         "Label",
-        "ReadingCount",
         "Readings",
         "ErrorCode",
         "ErrorMsg"
@@ -240,11 +241,11 @@
         "GwySerNo": { "type": "string", "minLength": 1 },
         "NodeSerNo": { "type": "string", "minLength": 1 },
         "ElementAddr": { "type": "integer", "minimum": 1 },
-        "NodeType": { "const": 1 },
+        "NodeType": { "enum": [1, 2] },
         "SlaveAddr": { "type": "integer", "minimum": 1, "maximum": 247 },
         "MsgSeqNo": { "type": "integer", "minimum": 0 },
         "Label": { "type": "string", "maxLength": 19 },
-        "ReadingCount": { "type": "integer", "minimum": 0, "maximum": 26 },
+        "ReadingCount": { "type": "integer", "minimum": 0, "maximum": 30 },
         "Readings": { "$ref": "#/definitions/readings" },
         "ErrorCode": { "type": "integer" },
         "ErrorMsg": { "type": "string" }
@@ -263,7 +264,6 @@
         "SlaveAddr",
         "MsgSeqNo",
         "Label",
-        "ReadingCount",
         "Readings",
         "ErrorCode",
         "ErrorMsg"
@@ -273,11 +273,11 @@
         "GwySerNo": { "type": "string", "minLength": 1 },
         "NodeSerNo": { "type": "string", "minLength": 1 },
         "ElementAddr": { "type": "integer", "minimum": 1 },
-        "NodeType": { "const": 1 },
+        "NodeType": { "enum": [1, 2] },
         "SlaveAddr": { "type": "integer", "minimum": 1, "maximum": 247 },
         "MsgSeqNo": { "type": "integer", "minimum": 0 },
         "Label": { "type": "string", "maxLength": 19 },
-        "ReadingCount": { "type": "integer", "minimum": 0, "maximum": 26 },
+        "ReadingCount": { "type": "integer", "minimum": 0, "maximum": 30 },
         "Readings": { "$ref": "#/definitions/readings" },
         "ErrorCode": { "type": "integer" },
         "ErrorMsg": { "type": "string" }
@@ -409,12 +409,14 @@
   "definitions": {
     "readings": {
       "type": "array",
-      "maxItems": 26,
+      "maxItems": 30,
       "items": {
         "type": "object",
-        "required": ["ParamIdx", "Available", "ModbusAddr", "Raw"],
+        "required": ["Available", "Raw"],
+        "anyOf": [{ "required": ["ParamIdx"] }, { "required": ["Idx"] }],
         "properties": {
-          "ParamIdx": { "type": "integer", "minimum": 0, "maximum": 25 },
+          "ParamIdx": { "type": "integer", "minimum": 0, "maximum": 29 },
+          "Idx": { "type": "integer", "minimum": 0, "maximum": 29 },
           "Available": { "enum": [0, 1] },
           "ModbusAddr": { "type": "integer" },
           "Raw": { "type": "integer", "minimum": 0, "maximum": 4294967295 }

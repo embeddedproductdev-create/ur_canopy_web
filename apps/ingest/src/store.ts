@@ -2,6 +2,7 @@ import type {
   MeterCommandAcknowledgement,
   MeterIdentity,
   NodeType,
+  Rs485NodeType,
   NodeHeartbeatPacket,
   PublishPeriodConfigAckPacket,
   ParameterCatalogEntry,
@@ -36,14 +37,14 @@ export interface NodePublishPeriodAckUpdate extends TenantSiteScope {
 export interface EnergyMeterRecord extends MeterIdentity, TenantSiteScope {
   meterId: string;
   ElementAddr?: number;
-  NodeType?: 1;
+  NodeType?: Rs485NodeType;
   registerTemplate: RegisterDefinition[];
 }
 
 export interface ReadingDocument extends TenantSiteScope, MeterIdentity {
   meterId: string;
   ElementAddr: number;
-  NodeType: 1;
+  NodeType: Rs485NodeType;
   Label: string;
   JsonPacketID: number;
   MsgSeqNo?: number | string;
@@ -55,7 +56,7 @@ export interface ReadingDocument extends TenantSiteScope, MeterIdentity {
 export interface MeterCommunicationUpdate extends TenantSiteScope, MeterIdentity {
   meterId: string;
   ElementAddr: number;
-  NodeType: 1;
+  NodeType: Rs485NodeType;
   status: "online" | "communication_lost";
   receivedAt: Date;
   ErrorCode: number;
@@ -72,7 +73,7 @@ export interface DuplicatePacket extends TenantSiteScope, MeterIdentity {
 /**
  * How an AC packet names its unit. The MQTT AC control PDF identifies an AC by gateway serial (an AC on
  * the gateway itself) or by gateway and node serial; it has no slave address. A slave address is used
- * only when a packet carries one (older simulator packets).
+ * only when a packet carries one.
  */
 export interface AcUnitIdentity {
   GwySerNo: string;
@@ -102,7 +103,6 @@ export interface AcStateUpdate {
 
 export interface IngestStore {
   findGatewayScope(GwySerNo: string): Promise<TenantSiteScope | null>;
-  insertRawPacket(document: Record<string, unknown>): Promise<void>;
   insertDeadLetter(document: Record<string, unknown>): Promise<void>;
   findMeter(identity: MeterIdentity): Promise<EnergyMeterRecord | null>;
   provisionNode(node: NodeProvisionUpdate): Promise<void>;

@@ -1,4 +1,5 @@
 <section class="ac-page">
+  <app-settings-tabs />
   @if (message(); as note) {
     <div class="ac-message" [class.success]="note.kind === 'success'" [class.error]="note.kind === 'error'" role="status">
       <i [class]="'fa-solid ' + (note.kind === 'success' ? 'fa-circle-check' : 'fa-circle-exclamation')" aria-hidden="true"></i>

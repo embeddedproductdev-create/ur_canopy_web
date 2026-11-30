@@ -45,7 +45,6 @@ function hasDuplicateKeyCode(error: unknown): boolean {
 }
 
 export class MongoIngestStore implements IngestStore {
-  private readonly rawPacketWriter: UnorderedBatchWriter<Document>;
   private readonly deadLetterWriter: UnorderedBatchWriter<Document>;
   private readonly readingsWriter: UnorderedBatchWriter<Document>;
 
@@ -59,16 +58,12 @@ export class MongoIngestStore implements IngestStore {
       readings: Collection<Document>;
       meterStatus: Collection<Document>;
       nodes: Collection<Document>;
-      rawPackets: Collection<Document>;
       deadLetters: Collection<Document>;
       duplicates: Collection<Document>;
       acUnits: Collection<Document>;
       acEvents: Collection<Document>;
     },
   ) {
-    this.rawPacketWriter = new UnorderedBatchWriter((documents, options) =>
-      this.collections.rawPackets.insertMany(documents, options),
-    );
     this.deadLetterWriter = new UnorderedBatchWriter((documents, options) =>
       this.collections.deadLetters.insertMany(documents, options),
     );
@@ -89,7 +84,6 @@ export class MongoIngestStore implements IngestStore {
       readings: database.collection("readings_energy"),
       meterStatus: database.collection("meter_status"),
       nodes: database.collection("nodes"),
-      rawPackets: database.collection("raw_packets"),
       deadLetters: database.collection("dead_letters"),
       duplicates: database.collection("packet_dedup"),
       acUnits: database.collection("ac_units"),
@@ -116,10 +110,6 @@ export class MongoIngestStore implements IngestStore {
       tenantId: nullableString(gateway.tenantId),
       siteId: nullableString(gateway.siteId),
     };
-  }
-
-  async insertRawPacket(document: Record<string, unknown>): Promise<void> {
-    await this.rawPacketWriter.enqueue([document]);
   }
 
   async insertDeadLetter(document: Record<string, unknown>): Promise<void> {
@@ -171,7 +161,7 @@ export class MongoIngestStore implements IngestStore {
       tenantId: nullableString(meter.tenantId),
       siteId: nullableString(meter.siteId),
       ...(typeof meter.ElementAddr === "number" ? { ElementAddr: meter.ElementAddr } : {}),
-      ...(meter.NodeType === 1 ? { NodeType: 1 as const } : {}),
+      ...(meter.NodeType === 1 || meter.NodeType === 2 ? { NodeType: meter.NodeType } : {}),
       GwySerNo: meter.GwySerNo,
       NodeSerNo: meter.NodeSerNo,
       SlaveAddr: meter.SlaveAddr,
@@ -189,9 +179,7 @@ export class MongoIngestStore implements IngestStore {
       if (
         typeof entry.ParamIdx !== "number" ||
         typeof entry.key !== "string" ||
-        typeof entry.unit !== "string" ||
-        typeof entry.group !== "string" ||
-        typeof entry.rollupType !== "string"
+        typeof entry.unit !== "string"
       ) {
         throw new Error("Parameter catalog document is missing required mapping fields");
       }
@@ -199,8 +187,7 @@ export class MongoIngestStore implements IngestStore {
         ParamIdx: entry.ParamIdx,
         key: entry.key,
         unit: entry.unit,
-        group: entry.group,
-        rollupType: entry.rollupType,
+        ...(typeof entry.description === "string" ? { description: entry.description } : {}),
       };
     });
   }
@@ -460,7 +447,6 @@ export class MongoIngestStore implements IngestStore {
 
   async close(): Promise<void> {
     await Promise.all([
-      this.rawPacketWriter.flush(),
       this.deadLetterWriter.flush(),
       this.readingsWriter.flush(),
     ]);

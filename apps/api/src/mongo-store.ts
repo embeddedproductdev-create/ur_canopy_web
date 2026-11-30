@@ -1,5 +1,5 @@
 import { MongoClient, MongoServerError, ObjectId, type ChangeStream, type Collection, type Document } from "mongodb";
-import type { RegisterDefinition } from "@energy/contracts";
+import { METER_PARAMETER, type RegisterDefinition } from "@energy/contracts";
 import { applyAcknowledgedToMeter } from "./meter-outcome.js";
 import type {
   AcStore,
@@ -57,7 +57,7 @@ function toMeter(doc: Document): MeterRecord {
     SlaveAddr: Number(doc.SlaveAddr),
     ...(typeof doc.label === "string" ? { label: doc.label } : {}),
     ...(typeof doc.ElementAddr === "number" ? { ElementAddr: doc.ElementAddr } : {}),
-    ...(doc.NodeType === 1 ? { NodeType: 1 as const } : {}),
+    ...(doc.NodeType === 1 || doc.NodeType === 2 ? { NodeType: doc.NodeType } : {}),
     registerTemplate: (doc.registerTemplate ?? []) as RegisterDefinition[],
     enabled: doc.enabled !== false,
     ...(typeof doc.configStatus === "string"
@@ -464,7 +464,7 @@ export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStor
             tenantId: query.tenantId,
             siteId: { $in: [...query.siteIds] },
             receivedAt: { $gte: query.from, $lt: query.to },
-            "values.energy_kwh": { $type: "number" },
+            [`values.${METER_PARAMETER.energy}`]: { $type: "number" },
           },
         },
         { $sort: { receivedAt: 1 } },
@@ -481,8 +481,8 @@ export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStor
                 },
               },
             },
-            first: { $first: "$values.energy_kwh" },
-            last: { $last: "$values.energy_kwh" },
+            first: { $first: `$values.${METER_PARAMETER.energy}` },
+            last: { $last: `$values.${METER_PARAMETER.energy}` },
           },
         },
       ])
@@ -534,16 +534,9 @@ export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStor
         {
           $group: {
             _id: { $dateToString: { format: BUCKET_FORMATS.day, date: "$receivedAt", timezone: query.timeZone } },
-            // Official names first (Temperature, AmbientTemperature(Analog)); older rows used the simulator's names.
-            set: { $avg: { $ifNull: ["$currACState.Temperature", "$currACState.SetTemperature"] } },
-            room: {
-              $avg: {
-                $ifNull: [
-                  { $getField: { field: "AmbientTemperature(Analog)", input: "$currACState" } },
-                  "$currACState.RoomTemperature",
-                ],
-              },
-            },
+            // The AC specification names: Temperature = set point, AmbientTemperature(Analog) = room.
+            set: { $avg: "$currACState.Temperature" },
+            room: { $avg: { $getField: { field: "AmbientTemperature(Analog)", input: "$currACState" } } },
           },
         },
         { $sort: { _id: 1 } },

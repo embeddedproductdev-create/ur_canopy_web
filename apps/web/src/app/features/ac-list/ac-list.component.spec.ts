@@ -102,6 +102,15 @@ describe("AcListComponent", () => {
     TestBed.resetTestingModule();
   });
 
+  describe("the Settings tab bar", () => {
+    it("shows AC list and Meters tabs above the list, so Meters is one click away", () => {
+      const { root } = render();
+      const links = Array.from(root.querySelectorAll<HTMLAnchorElement>("app-settings-tabs nav.settings-tabs a"));
+      expect(links.map((link) => link.getAttribute("href"))).toEqual(["/settings/ac", "/settings/meters"]);
+      expect(root.querySelector("app-settings-tabs")?.nextElementSibling).not.toBeNull();
+    });
+  });
+
   describe("the list", () => {
     it("lists each AC with its number, name, set temperature and Online/Offline status, as in the design", () => {
       const { root } = render();

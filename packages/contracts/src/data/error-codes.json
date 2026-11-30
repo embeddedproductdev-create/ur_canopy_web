@@ -1,5 +1,7 @@
 {
   "GATEWAY": {
+    "8": "Node communication timeout (NODE_COMM_TIMEOUT)",
+    "104": "Label is missing (MISSING_LABEL)",
     "-1": "Generic failure",
     "0": "Operation successful",
     "1": "Malformed JSON payload",
@@ -16,6 +18,10 @@
     "36": "Slave address already exists; use UPDATE"
   },
   "NODE": {
+    "41": "Slave address is invalid (MODBUS_SLAVE_ADDR_INVALID)",
+    "43": "Modbus device not found; use ADD first (MODBUS_DEVICE_NOT_FOUND)",
+    "44": "Modbus registry full (MODBUS_REGISTRY_FULL)",
+    "45": "Modbus device already exists; use UPDATE (MODBUS_DEVICE_ALREADY_EXISTS)",
     "-1": "Generic failure",
     "0": "Operation successful",
     "1": "Malformed JSON payload",

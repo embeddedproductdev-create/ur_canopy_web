@@ -15,8 +15,9 @@ import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
 import { toDataScope, type EnergyAlert } from "../../core/models";
 import { ModalComponent } from "../../shared/dialog/modal.component";
+import { APP_SETTINGS } from "../../core/app-settings";
 
-const PAGE_SIZE = 5;
+export const PAGE_SIZE = APP_SETTINGS.ui.alertsPageSize;
 
 export type PagerItem = { readonly page: number } | { readonly gap: true };
 

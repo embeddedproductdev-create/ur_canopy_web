@@ -228,3 +228,47 @@ describe("packet contracts", () => {
     ).toBe(false);
   });
 });
+
+/** Meter packets as printed in the RS485 Energy Meter Addendum v1.1 (it wins for packets 151/152/153/160). */
+describe("Addendum v1.1 meter packets", () => {
+  const addendumIdentity = { GwySerNo: "GWY00012", NodeSerNo: "NODE00001", ElementAddr: 5, NodeType: 2, SlaveAddr: 1 };
+  const registers = (count: number) =>
+    Array.from({ length: count }, (_unused, index) => ({ ParamIdx: index, Available: 1, ModbusAddr: 40101 + index * 2, DataType: 0 }));
+
+  it("accepts the string Action ADD, UPDATE and REMOVE and up to 30 registers", () => {
+    for (const Action of ["ADD", "UPDATE"]) {
+      const packet = { JsonPacketID: 151, MsgSeqNo: 1, ...addendumIdentity, Action, Label: "DB1-INCOMER", RegCount: 30, RegisterMap: registers(30) };
+      expect(validatePacket(packet).valid).toBe(true);
+    }
+    const remove = { JsonPacketID: 151, MsgSeqNo: 2, ...addendumIdentity, Action: "REMOVE", Label: "", RegCount: 0, RegisterMap: [] };
+    expect(validatePacket(remove).valid).toBe(true);
+  });
+
+  it("refuses an unknown Action and a 31st register", () => {
+    const base = { JsonPacketID: 151, MsgSeqNo: 1, ...addendumIdentity, Action: "ADD", Label: "DB1", RegCount: 1, RegisterMap: registers(1) };
+    expect(validatePacket({ ...base, Action: "DELETE" }).valid).toBe(false);
+    expect(validatePacket({ ...base, RegCount: 31, RegisterMap: registers(31) }).valid).toBe(false);
+  });
+
+  it("accepts the full acknowledgement 160 with ErrorSource and Rssi for a node and for the gateway", () => {
+    const ack = { JsonPacketID: 160, MsgSeqNo: 1, ...addendumIdentity, Action: "ADD", Label: "DB1-INCOMER", RegCount: 10, ErrorSource: "NODE", ErrorCode: 0, ErrorMsg: "SUCCESS", Rssi: -62 };
+    expect(validatePacket(ack).valid).toBe(true);
+    expect(validatePacket({ ...ack, ErrorSource: "GATEWAY", ErrorCode: 8, ErrorMsg: "NODE_COMM_TIMEOUT", Rssi: -128 }).valid).toBe(true);
+    expect(validatePacket({ ...ack, ErrorSource: "CLOUD" }).valid).toBe(false);
+  });
+
+  it("accepts readings keyed Idx without ModbusAddr and without ReadingCount", () => {
+    const reading = {
+      JsonPacketID: 152, MsgSeqNo: 45, ...addendumIdentity, Label: "DB1-INCOMER",
+      Readings: [{ Idx: 0, Available: 1, Raw: 1_150_631_936 }, { Idx: 1, Available: 0, Raw: 0 }],
+      ErrorCode: 0, ErrorMsg: "SUCCESS",
+    };
+    expect(validatePacket(reading).valid).toBe(true);
+    expect(validatePacket({ ...reading, Readings: [{ Available: 1, Raw: 5 }] }).valid).toBe(false);
+  });
+
+  it("keeps NodeType 1 (RS485 document v2) valid too", () => {
+    const ack = { JsonPacketID: 160, MsgSeqNo: 1, ...addendumIdentity, NodeType: 1, ErrorCode: 0, ErrorMsg: "SUCCESS" };
+    expect(validatePacket(ack).valid).toBe(true);
+  });
+});

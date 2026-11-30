@@ -44,7 +44,7 @@ export class LoginComponent {
     const requested = this.route.snapshot.queryParamMap.get("returnUrl");
     const safeReturn = requested !== null && requested.startsWith("/") && !requested.startsWith("//")
       ? requested
-      : "/dashboard";
+      : "/analytics";
     void this.router.navigateByUrl(safeReturn);
   }
 }

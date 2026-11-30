@@ -4,7 +4,7 @@
     "type": "tab",
     "label": "MQTT broker",
     "disabled": false,
-    "info": "The local MQTT broker. Node-RED hosts it (aedes), so no separate broker program is needed.\n\nGateways, the simulator, ingest and the API connect to port 1883. Local development only: anonymous access, messages are kept in memory.\n\nDeploying flows from the editor briefly disconnects clients; they reconnect on their own."
+    "info": "The local MQTT broker. Node-RED hosts it (aedes), so no separate broker program is needed.\n\nGateways, ingest and the API connect to port 1883. Local development only: anonymous access, messages are kept in memory.\n\nDeploying flows from the editor briefly disconnects clients; they reconnect on their own."
   },
   {
     "id": "aedes-local",
@@ -48,7 +48,7 @@
     "type": "tab",
     "label": "Gateway responder",
     "disabled": false,
-    "info": "Plays the gateway for cloud commands on +/command, so commands from the UI/API get an answer.\n\nPick the reply mode with the buttons (default: success).\n\n- success: 160, ErrorCode 0\n- node-error: 160, ErrorCode 36 MODBUS_DEVICE_ALREADY_EXISTS\n- gateway-error: 151, ErrorSource GATEWAY, ErrorCode 3\n- timeout: 151, ErrorSource GATEWAY, ErrorCode -1 NODE_COMM_TIMEOUT\n- off: no reply (the API times out after 30 s)\n\nTurn it off while the simulator's own responder (sim run) is running."
+    "info": "Plays the gateway for cloud commands on +/command, so commands from the UI/API get an answer.\n\nPick the reply mode with the buttons (default: success).\n\n- success: 160, ErrorCode 0\n- node-error: 160, ErrorCode 36 MODBUS_DEVICE_ALREADY_EXISTS\n- gateway-error: 151, ErrorSource GATEWAY, ErrorCode 3\n- timeout: 151, ErrorSource GATEWAY, ErrorCode -1 NODE_COMM_TIMEOUT\n- off: no reply (the API times out after 30 s)"
   },
   {
     "id": "broker-local",
@@ -609,6 +609,142 @@
     "broker": "broker-local",
     "x": 600,
     "y": 160,
+    "wires": []
+  },
+  {
+    "id": "tab-auto",
+    "type": "tab",
+    "label": "Auto traffic",
+    "disabled": false,
+    "info": "Sends test packets by itself, on timers, with random values (local broker only): meter readings every 60 s, AC controller status every 60 s and a heartbeat of every node every 5 minutes. Floats are encoded as IEEE 754 raw values. Disable the tab to stop the traffic."
+  },
+  {
+    "id": "inject-auto-60",
+    "type": "inject",
+    "z": "tab-auto",
+    "name": "every 60 s",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "60",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "30",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 150,
+    "y": 80,
+    "wires": [
+      [
+        "fn-auto-meters",
+        "fn-auto-ac"
+      ]
+    ]
+  },
+  {
+    "id": "inject-auto-300",
+    "type": "inject",
+    "z": "tab-auto",
+    "name": "every 5 min",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "300",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "32",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 150,
+    "y": 160,
+    "wires": [
+      [
+        "fn-auto-heartbeat"
+      ]
+    ]
+  },
+  {
+    "id": "fn-auto-meters",
+    "type": "function",
+    "z": "tab-auto",
+    "name": "random meter readings",
+    "func": "// Random readings for every seeded meter, once per publish period (60 s).\n// Values are random but plausible; floats are sent as IEEE 754 single precision (DataType 0, raw uint32),\n// running hours as a word-swapped long (DataType 1, LONG_INVERSE), as in mqtt-rs485-node-v2.md.\nconst METERS = [{\"gw\":\"GWY00013\",\"node\":\"NODE00001\",\"el\":5,\"slave\":1,\"pid\":152,\"label\":\"Sample meter 00001\",\"kw\":42},{\"gw\":\"GWY00013\",\"node\":\"NODE00002\",\"el\":6,\"slave\":2,\"pid\":153,\"label\":\"Sample meter 00002\",\"kw\":42},{\"gw\":\"GWY00013\",\"node\":\"NODE00003\",\"el\":7,\"slave\":3,\"pid\":152,\"label\":\"Sample meter 00003\",\"kw\":42},{\"gw\":\"GWY00013\",\"node\":\"NODE00004\",\"el\":8,\"slave\":4,\"pid\":152,\"label\":\"Sample meter 00004\",\"kw\":42},{\"gw\":\"GWY00014\",\"node\":\"NODE00005\",\"el\":9,\"slave\":1,\"pid\":152,\"label\":\"Sample meter 00005\",\"kw\":105},{\"gw\":\"GWY00014\",\"node\":\"NODE00006\",\"el\":10,\"slave\":2,\"pid\":152,\"label\":\"Sample meter 00006\",\"kw\":105},{\"gw\":\"GWY00014\",\"node\":\"NODE00007\",\"el\":11,\"slave\":3,\"pid\":152,\"label\":\"Sample meter 00007\",\"kw\":105},{\"gw\":\"GWY00014\",\"node\":\"NODE00008\",\"el\":12,\"slave\":4,\"pid\":152,\"label\":\"Sample meter 00008\",\"kw\":105},{\"gw\":\"GWY00015\",\"node\":\"NODE00009\",\"el\":13,\"slave\":1,\"pid\":152,\"label\":\"Sample meter 00009\",\"kw\":180},{\"gw\":\"GWY00015\",\"node\":\"NODE00010\",\"el\":14,\"slave\":2,\"pid\":152,\"label\":\"Sample meter 00010\",\"kw\":180}];\nconst PARAMS = [\"active_energy\",\"total_power\",\"voltage_L1\",\"voltage_L2\",\"voltage_L3\",\"current_L1\",\"current_L2\",\"current_L3\",\"current_average\",\"power_L1\",\"power_L2\",\"power_L3\",\"power_factor_L1\",\"power_factor_L2\",\"power_factor_L3\",\"total_power_factor\",\"frequency\",\"active_energy_export\",\"reactive_power\",\"apparent_power\",\"voltage_thd_L1\",\"voltage_thd_L2\",\"voltage_thd_L3\",\"current_thd_L1\",\"current_thd_L2\",\"current_thd_L3\",\"running_hours\"];\nconst rand = (min, max) => min + Math.random() * (max - min);\nconst float32 = (value) => { const b = Buffer.alloc(4); b.writeFloatBE(value, 0); return b.readUInt32BE(0); };\nconst longInverse = (value) => { const v = Math.floor(value) >>> 0; return (((v & 0xffff) << 16) | (v >>> 16)) >>> 0; };\nconst state = flow.get(\"autoMeters\") || {};\nconst out = METERS.map((meter) => {\n  const key = meter.node + \"/\" + meter.slave;\n  const s = state[key] || { kwh: rand(1000, 5000), seq: 0, hours: Math.floor(rand(100, 900)) };\n  const power = meter.kw * rand(0.15, 0.9);\n  s.kwh += (power * 60) / 3600;\n  s.seq = (s.seq % 65535) + 1;\n  s.hours += 1 / 60;\n  state[key] = s;\n  const pf = rand(0.88, 0.99);\n  const volts = [rand(226, 234), rand(226, 234), rand(226, 234)];\n  const amps = volts.map((v) => (power * 1000) / (3 * v * pf));\n  const thd = () => rand(1, 5);\n  const values = {\n    active_energy: s.kwh, total_power: power,\n    voltage_L1: volts[0], voltage_L2: volts[1], voltage_L3: volts[2],\n    current_L1: amps[0], current_L2: amps[1], current_L3: amps[2], current_average: (amps[0] + amps[1] + amps[2]) / 3,\n    power_L1: power / 3, power_L2: power / 3, power_L3: power / 3,\n    power_factor_L1: pf, power_factor_L2: rand(0.88, 0.99), power_factor_L3: rand(0.88, 0.99), total_power_factor: pf,\n    frequency: rand(49.8, 50.2), active_energy_export: 0,\n    reactive_power: power * Math.tan(Math.acos(pf)), apparent_power: power / pf,\n    voltage_thd_L1: thd(), voltage_thd_L2: thd(), voltage_thd_L3: thd(),\n    current_thd_L1: thd(), current_thd_L2: thd(), current_thd_L3: thd(),\n    running_hours: s.hours\n  };\n  const readings = PARAMS.map((name, index) => ({\n    ParamIdx: index,\n    Available: name === \"active_energy_export\" ? 0 : 1,\n    ModbusAddr: index * 2,\n    Raw: name === \"active_energy_export\" ? 0 : name === \"running_hours\" ? longInverse(values[name]) : float32(values[name])\n  }));\n  return {\n    topic: meter.gw + \"/message\",\n    payload: {\n      JsonPacketID: meter.pid, MsgSeqNo: s.seq, GwySerNo: meter.gw, NodeSerNo: meter.node, ElementAddr: meter.el,\n      NodeType: 1, SlaveAddr: meter.slave, Label: meter.label, ReadingCount: readings.length,\n      ErrorCode: 0, ErrorMsg: \"SUCCESS\", Readings: readings\n    }\n  };\n});\nflow.set(\"autoMeters\", state);\nreturn [out];",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 60,
+    "wires": [
+      [
+        "out-auto"
+      ]
+    ]
+  },
+  {
+    "id": "fn-auto-ac",
+    "type": "function",
+    "z": "tab-auto",
+    "name": "random AC status",
+    "func": "// Random Suman AC controller status (packet 157) for every seeded AC unit, once per publish period (60 s).\n// Temperatures are tenths of a degree Celsius (open question F4: units still to be confirmed by firmware).\nconst UNITS = [{\"gw\":\"GWY00013\",\"node\":\"NODE00021\",\"el\":21,\"slave\":1,\"label\":\"Reception AC\",\"set\":23},{\"gw\":\"GWY00013\",\"node\":\"NODE00021\",\"el\":21,\"slave\":2,\"label\":\"Meeting room AC\",\"set\":24},{\"gw\":\"GWY00014\",\"node\":\"NODE00022\",\"el\":22,\"slave\":1,\"label\":\"Food court AC\",\"set\":22},{\"gw\":\"GWY00014\",\"node\":\"NODE00022\",\"el\":22,\"slave\":2,\"label\":\"Atrium AC\",\"set\":24},{\"gw\":\"GWY00015\",\"node\":\"NODE00023\",\"el\":23,\"slave\":1,\"label\":\"Assembly line AC\",\"set\":21}];\nconst rand = (min, max) => Math.round(min + Math.random() * (max - min));\nconst state = flow.get(\"autoAc\") || {};\nconst out = UNITS.map((unit) => {\n  const key = unit.node + \"/\" + unit.slave;\n  const s = state[key] || { seq: 0, comp: rand(300, 900), fan: rand(600, 1500) };\n  s.seq = (s.seq % 65535) + 1;\n  const on = Math.random() < 0.8;\n  if (on) { s.comp += 1 / 60; s.fan += 1 / 60; }\n  state[key] = s;\n  return {\n    topic: unit.gw + \"/message\",\n    payload: {\n      JsonPacketID: 157, MsgSeqNo: s.seq, GwySerNo: unit.gw, NodeSerNo: unit.node, ElementAddr: unit.el,\n      NodeType: 1, SlaveAddr: unit.slave, Label: unit.label, IsEventDriven: false,\n      CtrlSetTemp: unit.set * 10, CtrlOperatingMode: 0, ReturnAirTemp: rand(230, 290),\n      CompressorStatus: on ? 1 : 0, FanStatus: on ? 1 : 0,\n      Comp1RunHours: Math.floor(s.comp), FanRunHours: Math.floor(s.fan), AlarmStatus: 0,\n      ErrorCode: 0, ErrorMsg: \"SUCCESS\"\n    }\n  };\n});\nflow.set(\"autoAc\", state);\nreturn [out];",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 390,
+    "y": 110,
+    "wires": [
+      [
+        "out-auto"
+      ]
+    ]
+  },
+  {
+    "id": "fn-auto-heartbeat",
+    "type": "function",
+    "z": "tab-auto",
+    "name": "node heartbeats",
+    "func": "// Heartbeat (packet 106) of every seeded node, every 5 minutes.\nconst NODES = [{\"gw\":\"GWY00013\",\"node\":\"NODE00001\",\"el\":5},{\"gw\":\"GWY00013\",\"node\":\"NODE00002\",\"el\":6},{\"gw\":\"GWY00013\",\"node\":\"NODE00003\",\"el\":7},{\"gw\":\"GWY00013\",\"node\":\"NODE00004\",\"el\":8},{\"gw\":\"GWY00014\",\"node\":\"NODE00005\",\"el\":9},{\"gw\":\"GWY00014\",\"node\":\"NODE00006\",\"el\":10},{\"gw\":\"GWY00014\",\"node\":\"NODE00007\",\"el\":11},{\"gw\":\"GWY00014\",\"node\":\"NODE00008\",\"el\":12},{\"gw\":\"GWY00015\",\"node\":\"NODE00009\",\"el\":13},{\"gw\":\"GWY00015\",\"node\":\"NODE00010\",\"el\":14},{\"gw\":\"GWY00013\",\"node\":\"NODE00021\",\"el\":21},{\"gw\":\"GWY00014\",\"node\":\"NODE00022\",\"el\":22},{\"gw\":\"GWY00015\",\"node\":\"NODE00023\",\"el\":23}];\nconst state = flow.get(\"autoHeartbeat\") || { seq: {}, started: Date.now() };\nconst out = NODES.map((n) => {\n  state.seq[n.node] = ((state.seq[n.node] || 0) % 65535) + 1;\n  return {\n    topic: n.gw + \"/message\",\n    payload: {\n      JsonPacketID: 106, MsgSeqNo: state.seq[n.node], GwySerNo: n.gw, NodeSerNo: n.node, ElementAddr: n.el, NodeType: 1,\n      MajVersion: 1, MinVersion: 0, PatchVersion: 0,\n      UptimeHrs: Math.round(((Date.now() - state.started) / 3600000) * 10) / 10 + 24,\n      PublishPeriodSec: 60, Provisioned: 1, ErrorCode: 0, ErrorMsg: \"SUCCESS\"\n    }\n  };\n});\nflow.set(\"autoHeartbeat\", state);\nreturn [out];",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 390,
+    "y": 160,
+    "wires": [
+      [
+        "out-auto"
+      ]
+    ]
+  },
+  {
+    "id": "out-auto",
+    "type": "mqtt out",
+    "z": "tab-auto",
+    "name": "publish to local broker",
+    "topic": "",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "broker-local",
+    "x": 700,
+    "y": 110,
     "wires": []
   }
 ]

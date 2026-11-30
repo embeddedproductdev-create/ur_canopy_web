@@ -1,4 +1,4 @@
-import type { MeterCommandAcknowledgement } from "@energy/contracts";
+import { METER_PARAMETER, type MeterCommandAcknowledgement } from "@energy/contracts";
 import {
   matchesPendingMeterCommand,
   meterCommandAcknowledgementUpdate,
@@ -309,13 +309,13 @@ export class MemoryMeterStore implements MeterStore, CommandWatcher, InsightsSto
           query.siteIds.includes(reading.siteId) &&
           reading.receivedAt >= query.from &&
           reading.receivedAt < query.to &&
-          typeof reading.values.energy_kwh === "number",
+          typeof reading.values[METER_PARAMETER.energy] === "number",
       )
       .sort((left, right) => left.receivedAt.getTime() - right.receivedAt.getTime());
     for (const reading of inRange) {
       const bucket = energyBucketKey(reading.receivedAt, query.grain, query.timeZone);
       const key = `${reading.meterId}|${bucket}`;
-      const value = reading.values.energy_kwh as number;
+      const value = reading.values[METER_PARAMETER.energy] as number;
       const existing = buckets.get(key);
       if (existing) existing.last = value;
       else buckets.set(key, { meterId: reading.meterId, siteId: reading.siteId, bucket, first: value, last: value });

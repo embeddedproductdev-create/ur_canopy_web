@@ -29,15 +29,9 @@ export const routes: Routes = [
     loadComponent: () =>
       import("./shared/layout/shell.component").then((module) => module.ShellComponent),
     children: [
-      { path: "", pathMatch: "full", redirectTo: "dashboard" },
-      {
-        path: "dashboard",
-        data: { roles: allRoles },
-        loadComponent: () =>
-          import("./features/dashboard/dashboard.component").then(
-            (module) => module.DashboardComponent
-          )
-      },
+      { path: "", pathMatch: "full", redirectTo: "analytics" },
+      // Not in the proposal's screens: disabled (kept in the code, not reachable).
+      { path: "dashboard", redirectTo: "analytics" },
       {
         path: "analytics",
         data: { roles: allRoles },
@@ -78,12 +72,7 @@ export const routes: Routes = [
         data: { roles: adminsAndManagers },
         loadComponent: () => import("./features/energy/energy.component").then((module) => module.EnergyComponent)
       },
-      {
-        path: "users",
-        data: { roles: admins },
-        loadComponent: () =>
-          import("./features/users/users.component").then((module) => module.UsersComponent)
-      },
+      { path: "users", redirectTo: "analytics" },
       {
         path: "settings/ac",
         data: { roles: admins },
@@ -103,14 +92,19 @@ export const routes: Routes = [
           import("./features/ac-form/ac-form.component").then((module) => module.AcFormComponent)
       },
       { path: "settings/sites", redirectTo: "location" },
-      { path: "settings/meters", redirectTo: "settings/ac" },
+      {
+        path: "settings/meters",
+        data: { roles: admins },
+        loadComponent: () =>
+          import("./features/meters/meters.component").then((module) => module.MetersComponent)
+      },
       {
         path: "testing",
         data: { roles: ["platform_admin"] satisfies readonly UserRole[] },
         loadComponent: () =>
           import("./features/testing/testing.component").then((module) => module.TestingComponent)
       },
-      { path: "**", redirectTo: "dashboard" }
+      { path: "**", redirectTo: "analytics" }
     ]
   }
 ];

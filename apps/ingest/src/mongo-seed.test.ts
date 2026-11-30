@@ -79,12 +79,12 @@ const repoFile = (path: string) =>
 
 function runSeed(initial: Record<string, Row[]> = {}) {
   const fake = fakeDatabase(initial);
-  const fs = { readFileSync: () => repoFile("apps/simulator/config/fleet.json") };
+  const fs = { readFileSync: () => repoFile("infra/mongo/fleet.json") };
   new Function("db", "fs", "print", repoFile("infra/mongo/seed.js"))(fake.db, fs, () => undefined);
   return fake;
 }
 
-const fleet = JSON.parse(repoFile("apps/simulator/config/fleet.json")) as {
+const fleet = JSON.parse(repoFile("infra/mongo/fleet.json")) as {
   parameters: Array<{ ParamIdx: number; key: string }>;
 };
 
@@ -113,7 +113,7 @@ describe("MongoDB seed script: parameter catalog", () => {
   });
 
   it("keeps catalog rows that do not clash with the configured parameters", () => {
-    const custom = { tenantId: "tenant-001", siteId: "site-001", key: "custom_param", ParamIdx: 20 };
+    const custom = { tenantId: "tenant-001", siteId: "site-001", key: "custom_param", ParamIdx: 40 };
     const fake = runSeed({ parameter_catalog: [custom] });
     expect(fake.rows("parameter_catalog")).toContainEqual(custom);
   });
@@ -130,5 +130,92 @@ describe("MongoDB seed script: sites", () => {
     const edited = { tenantId: "tenant-001", siteId: "site-001", name: "Renamed", address: "Edited address" };
     const sites = runSeed({ sites: [edited] }).rows("sites");
     expect(sites.find((site) => site.siteId === "site-001")).toEqual(edited);
+  });
+});
+
+describe("MongoDB seed script: only what the application uses", () => {
+  it("seeds no tenants and no meter brands: nothing reads those collections", () => {
+    const fake = runSeed();
+    expect(fake.rows("tenants")).toEqual([]);
+    expect(fake.rows("energy_meter_brands")).toEqual([]);
+  });
+
+  it("seeds the catalog with the Energy Meter Parameter List and no placeholder", () => {
+    const keys = runSeed().rows("parameter_catalog").map((row) => row.key);
+    expect(keys).toContain("active_energy");
+    expect(keys).toContain("voltage_thd_L3");
+    expect(JSON.stringify(keys)).not.toMatch(/placeholder/);
+  });
+});
+
+describe("MongoDB seed script: meter documents", () => {
+  it("stores each meter without the simulator-only fields siteType, brandKey and siteName", () => {
+    const meters = runSeed().rows("energy_meters");
+    expect(meters.length).toBeGreaterThan(0);
+    for (const meter of meters) {
+      for (const extra of ["siteType", "brandKey", "siteName", "readingPacketId"]) {
+        expect(meter, `${String(meter.meterId)} has ${extra}`).not.toHaveProperty(extra);
+      }
+    }
+  });
+});
+
+describe("MongoDB seed script: AC units", () => {
+  it("registers every AC unit of the fleet, so its status packets are accepted without the simulator", () => {
+    const units = runSeed().rows("ac_units");
+    expect(units.map((unit) => unit.acId)).toEqual([
+      "ac-GWY00013-NODE00021-1",
+      "ac-GWY00013-NODE00021-2",
+      "ac-GWY00014-NODE00022-1",
+      "ac-GWY00014-NODE00022-2",
+      "ac-GWY00015-NODE00023-1",
+    ]);
+    expect(units[0]).toMatchObject({
+      tenantId: "tenant-001",
+      siteId: "site-001",
+      name: "Reception AC",
+      GwySerNo: "GWY00013",
+      NodeSerNo: "NODE00021",
+      SlaveAddr: 1,
+      enabled: true,
+      state: null,
+      lastSeenAt: null,
+    });
+  });
+
+  it("does not overwrite an AC unit an administrator has edited", () => {
+    const edited = { tenantId: "tenant-001", GwySerNo: "GWY00013", NodeSerNo: "NODE00021", SlaveAddr: 1, acId: "ac-GWY00013-NODE00021-1", name: "Renamed AC" };
+    const units = runSeed({ ac_units: [edited] }).rows("ac_units");
+    expect(units.find((unit) => unit.acId === edited.acId)).toEqual(edited);
+  });
+});
+
+describe("MongoDB seed script: meter label and node type", () => {
+  it("gives each meter the label its readings carry and the RS485 node type", () => {
+    const meter = runSeed().rows("energy_meters").find((row) => row.meterId === "meter-00001");
+    expect(meter).toMatchObject({ label: "Sample meter 00001", NodeType: 1 });
+  });
+});
+
+describe("MongoDB seed script: only documented fields", () => {
+  it("stores each catalog row as the Parameter List has it: ParamIdx, key, unit and description", () => {
+    const rows = runSeed().rows("parameter_catalog");
+    const allowed = new Set(["tenantId", "siteId", "ParamIdx", "key", "unit", "description", "createdAt", "updatedAt"]);
+    for (const row of rows) {
+      expect(Object.keys(row).filter((key) => !allowed.has(key)), String(row.key)).toEqual([]);
+      expect(String(row.description ?? "").length, String(row.key)).toBeGreaterThan(0);
+    }
+  });
+
+  it("stores sites without the simulator's siteType", () => {
+    for (const site of runSeed().rows("sites")) expect(site, String(site.siteId)).not.toHaveProperty("siteType");
+  });
+});
+
+describe("seed data file", () => {
+  it("lives with the database scripts and holds only what the seed stores", () => {
+    const data = JSON.parse(repoFile("infra/mongo/fleet.json")) as Record<string, unknown>;
+    expect(Object.keys(data).sort()).toEqual(["acUnits", "gateways", "meterDefaults", "nodes", "parameters", "sites"]);
+    expect(JSON.stringify(data)).not.toMatch(/semantic|siteType|readingPacketId|brandKey/);
   });
 });

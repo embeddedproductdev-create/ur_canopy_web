@@ -13,7 +13,7 @@ export const authenticatedGuard: CanActivateFn = (_route, state) => {
 
 export const guestGuard: CanActivateFn = () => {
   const auth = inject(AuthService);
-  return auth.isAuthenticated() ? inject(Router).createUrlTree(["/dashboard"]) : true;
+  return auth.isAuthenticated() ? inject(Router).createUrlTree(["/analytics"]) : true;
 };
 
 export const roleGuard: CanActivateFn = (route) => {
@@ -26,5 +26,5 @@ export const roleGuard: CanActivateFn = (route) => {
   }
   return allowedRoles === undefined || allowedRoles.includes(claims.role)
     ? true
-    : router.createUrlTree(["/dashboard"]);
+    : router.createUrlTree(["/analytics"]);
 };

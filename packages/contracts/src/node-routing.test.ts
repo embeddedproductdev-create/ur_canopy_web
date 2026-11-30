@@ -24,3 +24,13 @@ describe("NodeType routing guard", () => {
     expect(() => assertNodeTypeAllows(151, 1)).not.toThrow();
   });
 });
+
+describe("NodeType 2 (RS485 node in the Addendum v1.1 samples)", () => {
+  it.each([107, 151, 154, 155, 158, 159])("allows RS485 command %i, like NodeType 1", (packetId) => {
+    expect(nodeTypeAllows(packetId, 2)).toBe(true);
+  });
+
+  it.each([103, 108, 109, 118])("blocks IR AC command %i", (packetId) => {
+    expect(nodeTypeAllows(packetId, 2)).toBe(false);
+  });
+});

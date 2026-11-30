@@ -1,9 +1,10 @@
 export type ErrorSource = "GATEWAY" | "NODE";
-export type NodeType = 0 | 1;
-export type Rs485NodeType = 1;
+export type NodeType = 0 | 1 | 2;
+/** RS485 nodes: 1 in the RS485 document v2, 2 in the Addendum v1.1 samples (open question F12): both are accepted. */
+export type Rs485NodeType = 1 | 2;
 export type RegisterDataType = "FLOAT" | "LONG_INVERSE" | "UINT16" | "UINT32";
 export type WireDataType = 0 | 1 | 2 | 3;
-export type WireAction = 0 | 1 | 2;
+export type WireAction = 0 | 1 | 2 | "ADD" | "UPDATE" | "REMOVE";
 
 export interface PacketBase {
   JsonPacketID: number;
@@ -99,6 +100,8 @@ export interface EnergyMeterAckPacket extends PacketBase {
   ErrorCode: number;
   ErrorMsg: string;
   ErrorSource?: ErrorSource;
+  /** Addendum v1.1: real dBm for a node, -128 when the gateway answers. */
+  Rssi?: number;
 }
 
 /** Gateway-side rejection or 20 s timeout, published as packet 151 (RS485 v2 section 11). */
@@ -117,9 +120,11 @@ export interface EnergyMeterCommandErrorPacket extends PacketBase {
 export type MeterCommandAcknowledgement = EnergyMeterAckPacket | EnergyMeterCommandErrorPacket;
 
 export interface MeterReading {
-  ParamIdx: number;
+  /** The v2 document names the register index ParamIdx; the Addendum v1.1 names it Idx. One of them is sent. */
+  ParamIdx?: number;
+  Idx?: number;
   Available: 0 | 1;
-  ModbusAddr: number;
+  ModbusAddr?: number;
   Raw: number;
   [key: string]: unknown;
 }
@@ -133,7 +138,7 @@ export interface EnergyMeterReadingsPacket extends PacketBase {
   SlaveAddr: number;
   MsgSeqNo: number;
   Label: string;
-  ReadingCount: number;
+  ReadingCount?: number;
   Readings: MeterReading[];
   ErrorCode: number;
   ErrorMsg: string;
@@ -203,12 +208,12 @@ export type PacketHandlerName =
   | "groupCommandAck"
   | "sumanAcStatus";
 
+/** One row of the meter parameter catalog, as in "Energy Meter Parameter List.docx". */
 export interface ParameterCatalogEntry {
   ParamIdx: number;
   key: string;
   unit: string;
-  group: string;
-  rollupType: string;
+  description?: string;
   [key: string]: unknown;
 }
 

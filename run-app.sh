@@ -3,12 +3,11 @@
 #
 #   ./run-app.sh <start|stop|restart|status|logs|watch|exit> [service]
 #
-# service: mongo | nodered | mongoui | ingest | api | web | sim
+# service: mongo | nodered | mongoui | ingest | api | web
 #          docker (every compose service) | all (default)
 # Env:     WEB_PORT (default 4200), WATCH_INTERVAL (seconds between health checks, default 15)
 #          WEB_DATA=mock runs the web app on built-in demo data instead of the API (default: api)
-#          SIM=off leaves the simulator out of `all`; SIM_METERS (default 10) and SIM_DAYS (default 1)
-#          size the simulated fleet. It streams in real time to the local broker so screens have data.
+#          Test packets come from Node-RED's "Auto traffic" tab (part of nodered).
 #
 # start/restart check that Docker is running first, then keep a background watchdog that restarts
 # any started service that stops. stop/exit remove services from the watchdog before stopping them.
@@ -22,9 +21,6 @@ WEB_PID_FILE="$ROOT_DIR/.app-web.pid"
 WEB_LOG_FILE="$ROOT_DIR/.app-web.log"
 WEB_START_TIMEOUT="${WEB_START_TIMEOUT:-180}"
 
-# Simulator: a small fleet streaming in real time so the dashboard shows live data.
-SIM_LOG_FILE="$ROOT_DIR/.app-sim.log"
-
 # Watchdog state. RUN_APP_STATE_DIR lets tests keep their files out of the repo.
 STATE_DIR="${RUN_APP_STATE_DIR:-$ROOT_DIR}"
 WATCH_PID_FILE="$STATE_DIR/.app-watch.pid"
@@ -32,8 +28,8 @@ WATCH_LOG_FILE="$STATE_DIR/.app-watch.log"
 WATCH_TARGETS_FILE="$STATE_DIR/.app-watch.targets"
 WATCH_INTERVAL="${WATCH_INTERVAL:-15}"
 
-# Start order. Stop and restart use the reverse. sim goes last: it needs ingest listening.
-SERVICES=(mongo nodered mongoui ingest api web sim)
+# Start order. Stop and restart use the reverse.
+SERVICES=(mongo nodered mongoui ingest api web)
 COMPOSE_SERVICES=(mongo nodered mongoui ingest api)
 
 IS_WINDOWS=false
@@ -44,12 +40,11 @@ usage() {
 Usage: ./run-app.sh <action> [service]
 
 Actions:  start | stop | restart | status | logs | watch | exit
-Services: mongo | nodered | mongoui | ingest | api | web | sim
+Services: mongo | nodered | mongoui | ingest | api | web
           docker  every Docker service (mongo, nodered, mongoui, ingest, api)
           nodered Node-RED editor, which also hosts the MQTT broker
           mongoui MongoDB in the browser (mongo-express)
-          all     everything, including the Angular web app and the simulator (default)
-          sim     streams a small simulated fleet in real time (SIM=off leaves it out of 'all')
+          all     everything, including the Angular web app (default)
 
 Examples:
   ./run-app.sh start            start everything
@@ -295,71 +290,11 @@ web_stop() {
   fi
 }
 
-# ---------- sim (simulated meters) ----------
-
-# Arguments for the simulator CLI: real time (--speed 1) so each reading is stamped when it arrives.
-sim_args() {
-  echo "run --meters ${SIM_METERS:-10} --days ${SIM_DAYS:-1} --speed 1"
-}
-
-# PIDs of the node processes running the simulator CLI, one per line (empty when none).
-# The launcher's own pid cannot be used: on Windows it exits early while the simulator keeps
-# running, which made the watchdog think sim was down and start a new copy every ~40 s.
-sim_pids() {
-  if $IS_WINDOWS; then
-    powershell.exe -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { \$_.CommandLine -match 'src/cli\.ts run --meters' } | ForEach-Object { \$_.ProcessId }" 2>/dev/null | tr -d '\r' || true
-  else
-    pgrep -f 'src/cli\.ts run --meters' 2>/dev/null || true
-  fi
-}
-
-sim_running() {
-  [[ -n "$(sim_pids)" ]]
-}
-
-sim_start() {
-  if sim_running; then
-    echo "sim is already running (log: $SIM_LOG_FILE)"
-    return 0
-  fi
-  if [[ ! -d "$ROOT_DIR/node_modules" ]]; then
-    echo "Installing workspace dependencies..."
-    npm install
-  fi
-  echo "Starting sim ($(sim_args)) against the local broker (log: $SIM_LOG_FILE)..."
-  # shellcheck disable=SC2046 # sim_args is a fixed list of words
-  nohup npm run dev --workspace=@energy/simulator -- $(sim_args) >"$SIM_LOG_FILE" 2>&1 &
-  local launched=$! waited=0
-  # Wait for the simulator process itself; give up if the launcher died without starting one.
-  while ! sim_running; do
-    if ((waited >= 30)) || { ! kill -0 "$launched" 2>/dev/null && ((waited >= 3)); }; then
-      echo "sim did not start. Last log lines:" >&2
-      tail -n 20 "$SIM_LOG_FILE" >&2
-      return 1
-    fi
-    sleep 1
-    waited=$((waited + 1))
-  done
-  echo "sim is up: it publishes a reading per meter about every minute."
-}
-
-sim_stop() {
-  local pids pid
-  pids="$(sim_pids)"
-  if [[ -z "$pids" ]]; then
-    echo "sim is not running."
-    return 0
-  fi
-  echo "Stopping sim..."
-  for pid in $pids; do kill_tree "$pid"; done
-}
-
 # ---------- per-service dispatch ----------
 
 svc_start() {
   case "$1" in
     web) web_start ;;
-    sim) sim_start ;;
     *) compose_start "$1" ;;
   esac
 }
@@ -367,7 +302,6 @@ svc_start() {
 svc_stop() {
   case "$1" in
     web) web_stop ;;
-    sim) sim_stop ;;
     *) compose_stop "$1" ;;
   esac
 }
@@ -375,16 +309,12 @@ svc_stop() {
 svc_running() {
   case "$1" in
     web) web_running ;;
-    sim) sim_running ;;
     *) compose_running "$1" ;;
   esac
 }
 
 svc_logs() {
-  if [[ "$1" == sim ]]; then
-    [[ -f "$SIM_LOG_FILE" ]] || die "No sim log yet ($SIM_LOG_FILE)."
-    tail -n 100 -f "$SIM_LOG_FILE"
-  elif [[ "$1" == web ]]; then
+  if [[ "$1" == web ]]; then
     [[ -f "$WEB_LOG_FILE" ]] || die "No web log yet ($WEB_LOG_FILE)."
     tail -n 100 -f "$WEB_LOG_FILE"
   else
@@ -396,15 +326,7 @@ svc_logs() {
 # Resolve a target into the services it covers, in start order.
 targets_for() {
   case "$1" in
-    all)
-      # SIM=off keeps the simulator out of "all"; naming it (start sim) still works.
-      local svc chosen=()
-      for svc in "${SERVICES[@]}"; do
-        [[ "$svc" == sim && "${SIM:-on}" == off ]] && continue
-        chosen+=("$svc")
-      done
-      echo "${chosen[@]}"
-      ;;
+    all) echo "${SERVICES[@]}" ;;
     docker) echo "${COMPOSE_SERVICES[@]}" ;;
     *)
       contains "$1" "${SERVICES[@]}" || die "Unknown service '$1'. Valid: ${SERVICES[*]} docker all"
@@ -562,7 +484,6 @@ do_status() {
     case "$svc" in
       web) url="http://localhost:$WEB_PORT" ;;
       ingest) url="-" ;;
-      sim) url="-  (log: $SIM_LOG_FILE)" ;;
       *) url="localhost:$(service_port "$svc")" ;;
     esac
     printf '%-10s %-9s %s\n' "$svc" "$state" "$url"

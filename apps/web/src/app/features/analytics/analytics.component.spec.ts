@@ -636,8 +636,8 @@ describe("AnalyticsComponent with live API data", () => {
     expect(cardReason("Energy Saved")).toContain("question C3");
     expect(cardReason("CO2 Mitigated")).toContain("question C4");
     expect(cardReason("Energy Efficacy Ratio")).toContain("question C5");
-    expect(cardReason("Room Temperature Versus Outside Temperature")).toContain("question C6");
-    expect(cardReason("KWH & weather outside")).toContain("question C6");
+    expect(cardReason("Room Temperature Versus Outside Temperature")).toContain("not in the proposal");
+    expect(cardReason("KWH & weather outside")).toContain("not in the proposal");
     expect(cardReason("Sustainability Matrix")).toContain("questions C3 and C4");
     expect(reason(".rank-list-utilization .not-available")).toContain("No AC history in these dates");
     expect(reason(".rank-list-filters .not-available")).toContain("filter cleaning date");
