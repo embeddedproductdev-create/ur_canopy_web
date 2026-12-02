@@ -11,6 +11,7 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 DOCKER="${DOCKER:-docker}"
+NODE="${NODE:-node}"
 URI="mongodb://localhost:27017/?directConnection=true"
 
 steps=(
@@ -18,7 +19,8 @@ steps=(
   "2. stop api and ingest so nothing writes during the purge"
   "3. drop the energy database"
   "4. run mongo-rs-init again: setup.js (collections, indexes) and seed.js (sites, gateways, nodes, meters, ACs, parameter catalog)"
-  "5. print the new collections and document counts"
+  "5. fill the previous months with mock history (infra/mongo/history.mjs): 36 months of meter readings and AC state"
+  "6. print the new collections and document counts"
 )
 
 case "${1:-}" in
@@ -57,6 +59,9 @@ echo "${steps[3]}"
 "$DOCKER" compose run --rm mongo-rs-init
 
 echo "${steps[4]}"
+"$NODE" infra/mongo/history.mjs
+
+echo "${steps[5]}"
 "$DOCKER" compose exec -T mongo mongosh "$URI" --quiet --eval \
   'const energy = db.getSiblingDB("energy"); energy.getCollectionNames().sort().forEach((name) => print(name + " " + energy.getCollection(name).countDocuments()))'
 

@@ -473,19 +473,34 @@ describe("ingest foundation", () => {
       expect(store.acStates[0]?.unit.acId).toBe("ac-GWY00013-NODE00001-3");
     });
 
-    it("identifies an AC attached to the gateway itself by the gateway serial (packets 4 and 13 carry no node serial)", async () => {
+    it("identifies an AC attached to the gateway itself by the gateway serial alone (packets 4 and 13 carry no node serial; the node serial is optional)", async () => {
       const store = new MemoryStore();
       store.acUnits.push({
         tenantId: "tenant-001",
         siteId: "site-001",
         acId: "ac-gateway-own",
         GwySerNo: identity.GwySerNo,
-        NodeSerNo: identity.GwySerNo,
         SlaveAddr: 1,
       });
       const result = await send(store, { JsonPacketID: 13, GwySerNo: identity.GwySerNo, currACState: acState });
       expect(result.status).toBe("processed");
+      expect(store.acLookups.at(-1)).toEqual({ GwySerNo: identity.GwySerNo });
       expect(store.acStates[0]?.unit.acId).toBe("ac-gateway-own");
+    });
+
+    it("does not give a packet from a node to the AC on the gateway itself", async () => {
+      const store = new MemoryStore();
+      store.acUnits.length = 0;
+      store.acUnits.push({
+        tenantId: "tenant-001",
+        siteId: "site-001",
+        acId: "ac-gateway-own",
+        GwySerNo: identity.GwySerNo,
+        SlaveAddr: 1,
+      });
+      const result = await send(store, { JsonPacketID: 113, GwySerNo: identity.GwySerNo, NodeSerNo: identity.NodeSerNo, currACState: acState });
+      expect(result.status).toBe("rejected");
+      expect(store.acStates).toHaveLength(0);
     });
 
     it("rejects an AC packet that does not say which gateway it is from", async () => {

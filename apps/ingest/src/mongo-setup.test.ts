@@ -108,7 +108,15 @@ describe("MongoDB setup script collections", () => {
       expect(collectionsCreated).not.toContain(unused);
     }
     expect(collectionsCreated).toEqual(
-      expect.arrayContaining(["sites", "gateways", "energy_meters", "parameter_catalog", "meter_commands", "readings_energy", "ac_units", "ac_state_events", "alerts", "dead_letters", "packet_dedup"]),
+      expect.arrayContaining(["sites", "gateways", "energy_meters", "parameter_catalog", "meter_commands", "readings_energy", "ac_units", "ac_state_events", "alerts", "dead_letters", "packet_dedup", "filter_cleanings"]),
     );
+  });
+});
+
+describe("MongoDB setup script filter cleanings", () => {
+  it("keeps the history of an AC's filter cleanings, indexed by AC and cleaning day", () => {
+    const { created } = runSetup();
+    const history = created.find((call) => call.collection === "filter_cleanings" && call.options.name === "filter_cleaning_history");
+    expect(history?.keys).toEqual({ tenantId: 1, acId: 1, cleanedOn: -1 });
   });
 });

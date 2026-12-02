@@ -36,8 +36,23 @@ export type AlertRuleKey =
   | "device_offline"
   | "meter_communication_lost"
   | "hazard_temperature"
-  | "filter_cleaning_due"
+  | "filter_cleaning_upcoming"
+  | "filter_cleaning_due_today"
+  | "filter_cleaning_delayed"
+  | "filter_cleaning_missed"
   | "command_failed";
+
+/** One recorded filter cleaning of an AC (collection `filter_cleanings`). */
+export interface FilterCleaningRecord {
+  tenantId: string;
+  siteId: string;
+  acId: string;
+  /** The day the filter was cleaned, `YYYY-MM-DD`. */
+  cleanedOn: string;
+  technician: string;
+  remarks: string;
+  createdAt: Date;
+}
 
 export interface AlertListQuery {
   search: string;
@@ -102,6 +117,8 @@ export interface AcDetails {
   tempLock: boolean;
   /** Last filter cleaning, `YYYY-MM-DD`. */
   filterCleaningDate: string | null;
+  /** Days between cleanings for this AC; null means the default of config/app-settings.json (30). */
+  filterCleaningIntervalDays: number | null;
 }
 
 export const NO_AC_DETAILS: AcDetails = {
@@ -113,6 +130,7 @@ export const NO_AC_DETAILS: AcDetails = {
   hazardMaxTemp: null,
   tempLock: false,
   filterCleaningDate: null,
+  filterCleaningIntervalDays: null,
 };
 
 /** An AC unit an administrator registered (collection `ac_units`). `state` is the last `currACState` it reported. */
@@ -122,7 +140,8 @@ export interface AcUnitRecord {
   siteId: string;
   name: string;
   GwySerNo: string;
-  NodeSerNo: string;
+  /** Absent for an AC attached to the gateway itself (firmware answer F3: the node serial is optional). */
+  NodeSerNo?: string;
   SlaveAddr: number;
   location: AcLocation;
   /** Absent on units registered before details existed. */

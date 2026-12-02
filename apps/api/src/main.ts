@@ -26,7 +26,7 @@ async function start(): Promise<void> {
   const handle = createHandler({
     service,
     insights: createInsightsService({ store, timeZone: config.timeZone }),
-    acUnits: createAcService({ store }),
+    acUnits: createAcService({ store, timeZone: config.timeZone }),
     acReports: createAcReportService({ store, timeZone: config.timeZone }),
     sites: createSiteService({ store }),
     health: async () => ({ mongo: await store.ping(), mqtt: bus.connected() }),
@@ -39,7 +39,7 @@ async function start(): Promise<void> {
     corsOrigin: config.corsOrigin,
   });
 
-  const stopAlertEngine = createAlertEngine({ store }).start();
+  const stopAlertEngine = createAlertEngine({ store, timeZone: config.timeZone }).start();
 
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];

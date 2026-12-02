@@ -14,9 +14,13 @@
   },
   "alerts": {
     "engineIntervalSec": 60,
-    "filterCleaningIntervalDays": 365,
     "hazardTemperatureMinC": 10,
     "hazardTemperatureMaxC": 40
+  },
+  "filterCleaning": {
+    "defaultIntervalDays": 30,
+    "upcomingWithinDays": 7,
+    "missedAfterDaysLate": 7
   },
   "ingest": {
     "duplicateWindowHours": 24
@@ -31,12 +35,14 @@
     "frequencyGaugeMinHz": 45,
     "frequencyGaugeMaxHz": 55
   },
+  "autoTraffic": {
+    "faultsEnabled": true,
+    "meterFaultEveryMin": 7,
+    "silentDeviceEveryMin": 25,
+    "hazardEveryMin": 17,
+    "malformedEveryMin": 11
+  },
   "planned": {
-    "filterCleaning": {
-      "defaultIntervalDays": 30,
-      "upcomingWithinDays": 7,
-      "missedAfterDaysLate": 7
-    },
     "co2": {
       "emissionFactorKgPerKwh": 0.716,
       "source": "CEA grid emission factor (provisional, to be validated)"

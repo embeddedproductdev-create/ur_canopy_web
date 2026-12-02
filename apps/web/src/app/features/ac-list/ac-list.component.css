@@ -59,7 +59,17 @@ button:disabled { opacity: .55; cursor: progress; }
 .hazard-icon.minus { background: #ff2147; }
 .clean-filter-box { display: flex; align-items: center; width: 126px; height: 40px; padding: 0 10px; border: 1.5px solid #cacaca; border-radius: 7px; }
 .clean-filter-value { flex: 1; min-width: 0; border: 0; background: transparent; color: #8a9099; font-size: 13px; }
-.filter-reset { border: 0; background: transparent; color: #1b1b1b; font-size: 13.5px; cursor: pointer; }
+.filter-record { border: 0; background: transparent; color: #1b1b1b; font-size: 13.5px; cursor: pointer; }
+.filter-status { margin: 8px 0 0; color: #5b6168; font-size: 12.5px; font-weight: 600; }
+.cleaning-history { margin: 12px 0 0; padding: 0; list-style: none; color: #5b6168; font-size: 12.5px; }
+.cleaning-history li { padding: 4px 0; border-top: 1px solid #ececec; }
+.cleaning-form { display: grid; gap: 14px; }
+.cleaning-form .form-field { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+.cleaning-form input, .cleaning-form textarea { padding: 9px 10px; border: 1.5px solid #cacaca; border-radius: 7px; font: inherit; }
+.cleaning-form .required { color: #c0392b; }
+.cleaning-save { justify-self: end; padding: 10px 22px; border: 0; border-radius: 999px; background: #111; color: #fff; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.cleaning-save:disabled { opacity: 0.6; cursor: wait; }
+.cleaning-form .validation-error, .cleaning-form .form-error { color: #c0392b; font-size: 12.5px; }
 @media (max-width: 1279px) {
   .ac-columns { grid-template-columns: 1fr; }
   .settings-head { padding: 0 20.5px; }

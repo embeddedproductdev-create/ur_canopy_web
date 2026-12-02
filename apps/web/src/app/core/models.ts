@@ -122,6 +122,35 @@ export interface AcDetails {
   readonly tempLock: boolean;
   /** Last filter cleaning, YYYY-MM-DD. */
   readonly filterCleaningDate: string | null;
+  /** Days between cleanings for this AC; null means the default of config/app-settings.json (30). */
+  readonly filterCleaningIntervalDays: number | null;
+}
+
+/** Where an AC's filter cleaning stands (client answer C1). */
+export type FilterCleaningStatus = "completed" | "upcoming" | "due_today" | "delayed" | "missed";
+
+export interface FilterCleaningSchedule {
+  readonly intervalDays: number;
+  /** Next due date, YYYY-MM-DD; null until a cleaning is recorded. */
+  readonly nextDue: string | null;
+  readonly status: FilterCleaningStatus | null;
+  readonly daysUntilDue: number | null;
+  readonly daysLate: number;
+}
+
+/** One recorded filter cleaning. */
+export interface FilterCleaning {
+  readonly cleanedOn: string;
+  readonly technician: string;
+  readonly remarks: string;
+  readonly recordedAt: string;
+}
+
+/** What is entered when a cleaning is recorded. */
+export interface FilterCleaningInput {
+  readonly cleanedOn: string;
+  readonly technician: string;
+  readonly remarks: string;
 }
 
 /** Last state an AC unit reported. A value the API could not read is null. */
@@ -140,11 +169,14 @@ export interface AcUnit {
   readonly siteId: string;
   readonly siteName: string;
   readonly gatewaySerial: string;
-  readonly nodeSerial: string;
+  /** Null for an AC attached to the gateway itself (the node serial is optional). */
+  readonly nodeSerial: string | null;
   readonly slaveAddress: number;
   readonly location: AcLocation;
   /** Absent in older API answers. */
   readonly details?: AcDetails;
+  /** The cleaning schedule; absent in older API answers. */
+  readonly filterCleaning?: FilterCleaningSchedule;
   readonly online: boolean;
   readonly lastSeenAt: string | null;
   readonly state: AcState | null;
@@ -153,7 +185,8 @@ export interface AcUnit {
 /** A provisioned AC node no AC unit uses yet: one entry of the Serial No dropdown. */
 export interface AcNodeOption {
   readonly gatewaySerial: string;
-  readonly nodeSerial: string;
+  /** Null for "the gateway itself": an AC with no node serial. */
+  readonly nodeSerial: string | null;
   readonly elementAddress: number | null;
   /** 0 = IR AC node (no slave address), 1 = RS485 node (a Suman controller is told apart by slave address). */
   readonly nodeType: 0 | 1;
@@ -199,7 +232,7 @@ export interface AcUnitInput {
   readonly name: string;
   readonly siteId: string;
   readonly gatewaySerial: string;
-  readonly nodeSerial: string;
+  readonly nodeSerial: string | null;
   /** Real AC packets have no slave address; left out, the API stores 1. */
   readonly slaveAddress?: number;
   readonly location: AcLocation;

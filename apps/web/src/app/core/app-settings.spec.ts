@@ -13,7 +13,7 @@ describe("web values come from config/app-settings.json", () => {
   });
 
   it("uses the file's values on every screen that had a fixed number", () => {
-    expect(FILTER_CYCLE_DAYS).toBe(APP_SETTINGS.alerts.filterCleaningIntervalDays);
+    expect(FILTER_CYCLE_DAYS).toBe(APP_SETTINGS.filterCleaning.defaultIntervalDays);
     expect(PAGE_SIZE).toBe(APP_SETTINGS.ui.alertsPageSize);
     expect(STALE_AFTER_MS).toBe(APP_SETTINGS.presence.siteStaleAfterSec * 1000);
     expect(PACKET_FRESH_MS).toBe(APP_SETTINGS.presence.packetFreshSec * 1000);

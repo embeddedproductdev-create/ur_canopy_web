@@ -99,6 +99,24 @@ for (const meter of meters) {
   );
 }
 
+// The cleaning day of a seeded AC is counted back from today, so every filter cleaning stage stays demonstrable.
+function acDetails(details = {}) {
+  const { filterCleanedDaysAgo, ...stored } = details;
+  const cleaned = filterCleanedDaysAgo === undefined ? null : new Date(now.getTime() - filterCleanedDaysAgo * 86400000);
+  return {
+    make: null,
+    type: null,
+    tonnage: null,
+    deviceType: null,
+    hazardMinTemp: null,
+    hazardMaxTemp: null,
+    tempLock: false,
+    filterCleaningIntervalDays: null,
+    ...stored,
+    filterCleaningDate: cleaned === null ? null : cleaned.toISOString().slice(0, 10)
+  };
+}
+
 // AC units: insert only, so a rename, a removal or a recorded state survives a re-seed.
 for (const unit of fleetConfig.acUnits) {
   const gateway = gatewayBySerial.get(unit.GwySerNo);
@@ -106,13 +124,15 @@ for (const unit of fleetConfig.acUnits) {
     throw new Error(`Fleet seed has no gateway ${unit.GwySerNo} for AC unit "${unit.name}"`);
   }
   database.ac_units.updateOne(
-    { tenantId: gateway.tenantId, GwySerNo: unit.GwySerNo, NodeSerNo: unit.NodeSerNo, SlaveAddr: unit.SlaveAddr },
+    // An AC on the gateway itself has no node serial (the field is optional).
+    { tenantId: gateway.tenantId, GwySerNo: unit.GwySerNo, NodeSerNo: unit.NodeSerNo ?? null, SlaveAddr: unit.SlaveAddr },
     {
       $setOnInsert: {
-        acId: `ac-${unit.GwySerNo}-${unit.NodeSerNo}-${unit.SlaveAddr}`,
+        acId: unit.NodeSerNo === undefined ? `ac-${unit.GwySerNo}-${unit.SlaveAddr}` : `ac-${unit.GwySerNo}-${unit.NodeSerNo}-${unit.SlaveAddr}`,
         siteId: gateway.siteId,
         name: unit.name,
         location: unit.location,
+        details: acDetails(unit.details),
         enabled: true,
         state: null,
         lastSeenAt: null,

@@ -77,7 +77,8 @@ export interface DuplicatePacket extends TenantSiteScope, MeterIdentity {
  */
 export interface AcUnitIdentity {
   GwySerNo: string;
-  NodeSerNo: string;
+  /** Absent for an AC attached to the gateway itself. */
+  NodeSerNo?: string;
   SlaveAddr?: number | string;
 }
 

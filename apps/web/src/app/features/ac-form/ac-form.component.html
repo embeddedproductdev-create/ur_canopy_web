@@ -33,14 +33,14 @@
         @if (unit(); as current) {
           <div class="form-field ac-identity">
             <span>Serial No</span>
-            <strong>{{ current.gatewaySerial }} · {{ current.nodeSerial }} · slave {{ current.slaveAddress }} · {{ current.siteName }}</strong>
+            <strong>{{ current.gatewaySerial }} · {{ current.nodeSerial ?? "Gateway itself" }} · slave {{ current.slaveAddress }} · {{ current.siteName }}</strong>
           </div>
         } @else {
           <label class="form-field"><span class="field-label">Serial No <span class="required">*</span></span>
             <select formControlName="serialNo">
               <option value="" disabled>Select the AC node</option>
               @for (node of nodes(); track serialKey(node)) {
-                <option [value]="serialKey(node)">{{ node.nodeSerial }} · {{ node.siteName }} · {{ node.nodeType === 1 ? "RS485" : "IR AC" }}</option>
+                <option [value]="serialKey(node)">{{ node.nodeSerial ?? "Gateway itself (" + node.gatewaySerial + ")" }} · {{ node.siteName }} · {{ node.nodeType === 1 ? "RS485" : "IR AC" }}</option>
               }
             </select>
             @if (nodes().length === 0) { <small class="no-nodes form-hint">No unassigned AC nodes. A node appears here once its gateway has provisioned it and no AC uses it.</small> }
@@ -81,6 +81,11 @@
         </label>
         <label class="form-field">Filter Cleaning Date
           <input type="date" formControlName="filterCleaningDate" />
+        </label>
+        <label class="form-field">Filter Cleaning Interval (days)
+          <input type="number" formControlName="filterCleaningIntervalDays" min="1" max="3650" step="1" [placeholder]="'' + defaultIntervalDays" />
+          <small class="form-hint interval-hint">Leave empty to use the default of {{ defaultIntervalDays }} days.</small>
+          @if (form.controls.filterCleaningIntervalDays.invalid) { <small class="validation-error">Enter a whole number of days from 1 to 3650.</small> }
         </label>
       </div>
       @if (unit()) { <p class="form-hint">Site, gateway and node identify the device, so they cannot be changed. Remove the unit and add it again to move it.</p> }

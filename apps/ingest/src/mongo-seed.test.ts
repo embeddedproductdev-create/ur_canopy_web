@@ -77,9 +77,11 @@ function fakeDatabase(initial: Record<string, Row[]>) {
 const repoFile = (path: string) =>
   readFileSync(fileURLToPath(new URL(`../../../${path}`, import.meta.url)), "utf8");
 
-function runSeed(initial: Record<string, Row[]> = {}) {
+function runSeed(initial: Record<string, Row[]> = {}, changeFleet?: (fleet: Record<string, unknown[]>) => void) {
   const fake = fakeDatabase(initial);
-  const fs = { readFileSync: () => repoFile("infra/mongo/fleet.json") };
+  const fleetFile = JSON.parse(repoFile("infra/mongo/fleet.json")) as Record<string, unknown[]>;
+  changeFleet?.(fleetFile);
+  const fs = { readFileSync: () => JSON.stringify(fleetFile) };
   new Function("db", "fs", "print", repoFile("infra/mongo/seed.js"))(fake.db, fs, () => undefined);
   return fake;
 }
@@ -169,6 +171,10 @@ describe("MongoDB seed script: AC units", () => {
       "ac-GWY00014-NODE00022-1",
       "ac-GWY00014-NODE00022-2",
       "ac-GWY00015-NODE00023-1",
+      "ac-GWY00013-NODE00031-1",
+      "ac-GWY00014-NODE00032-1",
+      "ac-GWY00015-NODE00033-1",
+      "ac-GWY00013-1",
     ]);
     expect(units[0]).toMatchObject({
       tenantId: "tenant-001",
@@ -217,5 +223,54 @@ describe("seed data file", () => {
     const data = JSON.parse(repoFile("infra/mongo/fleet.json")) as Record<string, unknown>;
     expect(Object.keys(data).sort()).toEqual(["acUnits", "gateways", "meterDefaults", "nodes", "parameters", "sites"]);
     expect(JSON.stringify(data)).not.toMatch(/semantic|siteType|readingPacketId|brandKey/);
+  });
+});
+
+describe("MongoDB seed script: an AC on the gateway itself", () => {
+  it("seeds an AC with no node serial, with an id without a node and no node serial stored", () => {
+    const units = runSeed({}, (fleet) => {
+      fleet.acUnits?.push({ name: "Gateway test AC", GwySerNo: "GWY00014", SlaveAddr: 1, location: { label: "Lobby", lat: 19, lng: 72 } });
+    }).rows("ac_units");
+    const own = units.find((unit) => unit.name === "Gateway test AC");
+    expect(own).toMatchObject({ acId: "ac-GWY00014-1", GwySerNo: "GWY00014", SlaveAddr: 1, siteId: "site-002" });
+    expect(own?.NodeSerNo ?? null).toBeNull();
+  });
+});
+
+describe("MongoDB seed script: the AC kinds and their details", () => {
+  const units = () => runSeed().rows("ac_units");
+  const byName = (name: string) => units().find((unit) => unit.name === name);
+  const daysAgo = (date: unknown) => Math.round((Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00Z") - Date.parse(String(date) + "T00:00:00Z")) / 86_400_000);
+
+  it("seeds the three kinds of AC: Suman controllers on RS485 nodes, IR ACs on IR nodes and an AC on the gateway itself", () => {
+    const kinds = units().map((unit) => [unit.name, unit.NodeSerNo ?? null, unit.SlaveAddr]);
+    expect(kinds).toEqual(
+      expect.arrayContaining([
+        ["Reception AC", "NODE00021", 1],
+        ["Server room AC", "NODE00031", 1],
+        ["Lobby AC (gateway)", null, 1],
+      ]),
+    );
+    expect(byName("Lobby AC (gateway)")?.acId).toBe("ac-GWY00013-1");
+    expect(byName("Server room AC")?.acId).toBe("ac-GWY00013-NODE00031-1");
+  });
+
+  it("gives an IR node exactly one AC, so a packet without a slave address finds it", () => {
+    const perNode = new Map<string, number>();
+    for (const unit of units()) perNode.set(String(unit.NodeSerNo ?? "gateway:" + unit.GwySerNo), (perNode.get(String(unit.NodeSerNo ?? "gateway:" + unit.GwySerNo)) ?? 0) + 1);
+    for (const node of ["NODE00031", "NODE00032", "NODE00033", "gateway:GWY00013"]) expect(perNode.get(node), node).toBe(1);
+  });
+
+  it("stores the AC details the alert rules need: hazard limits, make, type, tonnage and a filter cleaning date counted back from today", () => {
+    const reception = byName("Reception AC")?.details as Record<string, unknown>;
+    expect(reception).toMatchObject({ make: "Samsung", type: "Ductable", tonnage: 1.5, hazardMinTemp: 18, hazardMaxTemp: 30, tempLock: false });
+    expect(reception).not.toHaveProperty("filterCleanedDaysAgo");
+    expect(daysAgo(reception.filterCleaningDate)).toBe(5);
+  });
+
+  it("covers every filter cleaning stage with the 30-day default and a per-AC interval", () => {
+    const gaps = Object.fromEntries(units().map((unit) => [unit.name as string, daysAgo((unit.details as Record<string, unknown>).filterCleaningDate)]));
+    expect(gaps).toMatchObject({ "Reception AC": 5, "Meeting room AC": 24, "Food court AC": 30, "Atrium AC": 34, "Assembly line AC": 45 });
+    expect((byName("Cafeteria AC")?.details as Record<string, unknown>).filterCleaningIntervalDays).toBe(10);
   });
 });

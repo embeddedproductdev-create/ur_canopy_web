@@ -29,7 +29,7 @@ function unit(id: string, name: string, overrides: Partial<AcUnit> = {}): AcUnit
 }
 
 const UNITS: readonly AcUnit[] = [
-  unit("ac-1", "2F-Mens Trail Room", { details: { make: null, type: "Split", tonnage: null, deviceType: null, hazardMinTemp: null, hazardMaxTemp: null, tempLock: false, filterCleaningDate: null } }),
+  unit("ac-1", "2F-Mens Trail Room", { details: { make: null, type: "Split", tonnage: null, deviceType: null, hazardMinTemp: null, hazardMaxTemp: null, tempLock: false, filterCleaningDate: null, filterCleaningIntervalDays: null } }),
   unit("ac-2", "3F-Womens Trail Room", { state: { power: "ON", mode: "Dry", setTemperature: 26, roomTemperature: 27, fanSpeed: "1", ambientTemperature: 27 } }),
   unit("ac-3", "2F-Womens Trail Room", { state: { power: "OFF", mode: "Cool", setTemperature: 22, roomTemperature: 23, fanSpeed: "1", ambientTemperature: 23 } }),
   unit("ac-4", "Offline Room", { online: false }),

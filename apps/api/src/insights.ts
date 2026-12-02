@@ -1,5 +1,6 @@
 import { appSettings, METER_PARAMETER } from "@energy/contracts";
 import { runningMs } from "./ac-running-hours.js";
+import { filterCleaningSchedule } from "./filter-cleaning.js";
 import { AC_ONLINE_WINDOW_MS, acIsOn, acIsOnline } from "./ac-state.js";
 import { ApiError } from "./meter-service.js";
 import type { AcStore, AcTemperatureDay, EnergyGrain, InsightsStore, SiteInfo } from "./ports.js";
@@ -110,7 +111,8 @@ export interface AnalyticsView {
     highUtilization: Array<{ name: string; value: string }> | null;
     /** ACs ranked by the days since their filter was cleaned (manual date); null when no AC has a date. */
     filterCleaned: Array<{ name: string; value: string }> | null;
-    filterStatus: null;
+    /** Share of ACs by cleaning status as of today, in percent adding up to 100 (client answer C1); null when no AC has a cleaning date. */
+    filterStatus: { onTime: number; delayed: number; missed: number } | null;
   };
   roomVsOutside: null;
   kwhWeather: null;
@@ -159,6 +161,18 @@ export function startOfZonedDay(day: string, timeZone: string): Date {
   const parts = zonedParts(new Date(guess), timeZone);
   const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
   return new Date(guess - (asUtc - guess));
+}
+
+/** Whole percentages of the counts that add up to 100 (largest remainder). */
+function percentShares(counts: readonly [number, number, number]): { onTime: number; delayed: number; missed: number } {
+  const total = counts[0] + counts[1] + counts[2];
+  const exact = counts.map((count) => (count * 100) / total);
+  const floors = exact.map(Math.floor);
+  const order = exact.map((value, index) => ({ index, rest: value - Math.floor(value) })).sort((left, right) => right.rest - left.rest || left.index - right.index);
+  for (let left = 100 - floors.reduce((sum, value) => sum + value, 0), at = 0; left > 0; left -= 1, at += 1) {
+    floors[order[at % 3]!.index]! += 1;
+  }
+  return { onTime: floors[0]!, delayed: floors[1]!, missed: floors[2]! };
 }
 
 function zonedDay(date: Date, timeZone: string): string {
@@ -383,7 +397,19 @@ export function createInsightsService(deps: InsightsDeps) {
       })
       .sort((left, right) => right.days - left.days || left.name.localeCompare(right.name))
       .map((row) => ({ name: row.name, value: `${row.days} days` }));
-    return { highUtilization: running.length === 0 ? null : running, filterCleaned: cleaned.length === 0 ? null : cleaned };
+    const stages = units.flatMap((unit) => {
+      const status = typeof unit.details?.filterCleaningDate === "string" ? filterCleaningSchedule(unit.details, today).status : null;
+      return status === null ? [] : [status];
+    });
+    const filterStatus =
+      stages.length === 0
+        ? null
+        : percentShares([
+            stages.filter((status) => status === "completed" || status === "upcoming" || status === "due_today").length,
+            stages.filter((status) => status === "delayed").length,
+            stages.filter((status) => status === "missed").length,
+          ]);
+    return { highUtilization: running.length === 0 ? null : running, filterCleaned: cleaned.length === 0 ? null : cleaned, filterStatus };
   }
 
   async function analytics(claims: Claims, query: AnalyticsQuery): Promise<AnalyticsView> {
@@ -398,10 +424,13 @@ export function createInsightsService(deps: InsightsDeps) {
     const yesterdayStart = new Date(todayStart.getTime() - DAY_MS);
     const lastWeekStart = new Date(todayStart.getTime() - 7 * DAY_MS);
 
-    const [monthBuckets, hourBuckets, lastWeekBuckets, temperatureDays] = siteIds.length === 0
-      ? [[], [], [], []]
+    // The Monthly Energy Consumption card shows the current calendar year, whatever the date filter says.
+    const yearStart = startOfZonedDay(`${todayDay.slice(0, 4)}-01-01`, timeZone);
+    const [monthBuckets, yearBuckets, hourBuckets, lastWeekBuckets, temperatureDays] = siteIds.length === 0
+      ? [[], [], [], [], []]
       : await Promise.all([
           store.energyBuckets({ tenantId: claims.tenantId, siteIds, from, to, grain: "month", timeZone }),
+          store.energyBuckets({ tenantId: claims.tenantId, siteIds, from: yearStart, to: current, grain: "month", timeZone }),
           store.energyBuckets({ tenantId: claims.tenantId, siteIds, from: yesterdayStart, to: current, grain: "hour", timeZone }),
           // From the day before, so the first hour of the day is measured against the reading before it.
           store.energyBuckets({ tenantId: claims.tenantId, siteIds, from: new Date(lastWeekStart.getTime() - DAY_MS), to: new Date(lastWeekStart.getTime() + DAY_MS), grain: "hour", timeZone }),
@@ -409,15 +438,16 @@ export function createInsightsService(deps: InsightsDeps) {
         ]);
 
     const monthly = bucketDeltas(monthBuckets.filter((row) => activeIds.has(row.meterId)));
-    const byMonth = sumBy(monthly, (row) => row.bucket, (row) => row.kwh);
-    const monthKeys = [...byMonth.keys()].sort();
-    const monthValues = monthKeys.map((key) => round(byMonth.get(key) ?? 0));
+    const byYearMonth = sumBy(bucketDeltas(yearBuckets.filter((row) => activeIds.has(row.meterId))), (row) => row.bucket, (row) => row.kwh);
+    const monthKeys = [...byYearMonth.keys()].sort();
+    const monthValues = monthKeys.map((key) => round(byYearMonth.get(key) ?? 0));
+    const thisMonthKey = todayDay.slice(0, 7);
     const bySite = sumBy(monthly, (row) => row.siteId, (row) => row.kwh);
     const ranked = sites
       .filter((site) => bySite.has(site.id))
       .map((site) => ({ name: site.name, value: round(bySite.get(site.id) ?? 0) }))
       .sort((left, right) => right.value - left.value || left.name.localeCompare(right.name));
-    const consumptionKwh = round(monthValues.reduce((sum, value) => sum + value, 0));
+    const consumptionKwh = round([...sumBy(monthly, (row) => row.bucket, (row) => row.kwh).values()].reduce((sum, value) => sum + value, 0));
 
     const hourly = bucketDeltas(hourBuckets.filter((row) => activeIds.has(row.meterId)));
     const byHour = sumBy(hourly, (row) => row.bucket, (row) => row.kwh);
@@ -432,8 +462,8 @@ export function createInsightsService(deps: InsightsDeps) {
     const lastWeekSeries = hours.map((hour) => round(byLastWeekHour.get(`${lastWeekDay}T${hour}`) ?? 0));
     const lastWeekTotal = round(lastWeekSeries.reduce((sum, value) => sum + value, 0));
     const assetLists = await acAssetLists(claims, sites, from, to, current, todayDay);
-    const lastMonth = monthValues.at(-1) ?? 0;
-    const previousMonth = monthValues.at(-2) ?? 0;
+    const lastMonth = round(byYearMonth.get(thisMonthKey) ?? 0);
+    const previousMonth = round(byYearMonth.get(addMonths(thisMonthKey, -1)) ?? 0);
 
     return {
       totals: { consumptionKwh, energySavedKwh: null, moneySavedInr: null, co2KgMitigated: null },
@@ -462,7 +492,7 @@ export function createInsightsService(deps: InsightsDeps) {
         highEnergySites: ranked.map((row) => ({ name: row.name, value: `${row.value.toLocaleString("en-IN")} kWh` })),
         highUtilization: assetLists.highUtilization,
         filterCleaned: assetLists.filterCleaned,
-        filterStatus: null,
+        filterStatus: assetLists.filterStatus,
       },
       roomVsOutside: null,
       kwhWeather: null,

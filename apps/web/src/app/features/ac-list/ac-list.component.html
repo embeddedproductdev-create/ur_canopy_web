@@ -100,18 +100,41 @@
               <div class="clean-filter-box">
                 <input class="clean-filter-value" type="text" readonly [value]="d.filter" aria-label="Days since the filter was cleaned" />
                 @if (canChange()) {
-                  <button class="filter-reset" type="button" aria-label="Filter cleaned today" title="Filter cleaned today" (click)="requestFilterReset()"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
+                  <button class="filter-record" type="button" aria-label="Record a filter cleaning" title="Record a filter cleaning" (click)="openRecordCleaning()"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
                 }
               </div>
+              <p class="filter-status">{{ d.cleaning }}</p>
             </div>
+            @if (cleanings().length > 0) {
+              <ul class="cleaning-history" aria-label="Filter cleaning history">
+                @for (row of cleanings(); track row.recordedAt) {
+                  <li>{{ dayLabel(row.cleanedOn) }} · {{ row.technician }}@if (row.remarks) { · {{ row.remarks }} }</li>
+                }
+              </ul>
+            }
           </section>
         </div>
       }
     </div>
   }
 
-  @if (confirmingFilterReset()) {
-    <app-confirm-dialog title="Filter cleaned" [message]="'Record that the filter of ' + (selected()?.name ?? '') + ' was cleaned today?'" confirmLabel="Reset" (confirmed)="confirmFilterReset()" (cancelled)="cancelFilterReset()" />
+  @if (recording()) {
+    <app-modal title="Record filter cleaning" [subtitle]="selected()?.name ?? ''" [busy]="recordingBusy()" (closed)="closeRecordCleaning()">
+      <form class="cleaning-form" [formGroup]="cleaningForm" (ngSubmit)="saveCleaning()" novalidate>
+        <label class="form-field">Cleaned on
+          <input class="cleaning-date" type="date" formControlName="cleanedOn" [max]="today()" />
+        </label>
+        <label class="form-field"><span class="field-label">Technician name <span class="required">*</span></span>
+          <input class="cleaning-technician" type="text" formControlName="technician" maxlength="60" />
+          @if (cleaningForm.controls.technician.invalid && cleaningForm.controls.technician.touched) { <small class="validation-error">Enter the technician's name.</small> }
+        </label>
+        <label class="form-field">Remarks
+          <textarea class="cleaning-remarks" formControlName="remarks" rows="3" maxlength="300"></textarea>
+        </label>
+        @if (recordError()) { <p class="form-error" role="alert">{{ recordError() }}</p> }
+        <button type="submit" class="cleaning-save submit-button" [disabled]="recordingBusy()">Save cleaning</button>
+      </form>
+    </app-modal>
   }
 
   @if (confirmingId()) {

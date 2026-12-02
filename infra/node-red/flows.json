@@ -1,750 +1,882 @@
 [
-  {
-    "id": "tab-broker",
-    "type": "tab",
-    "label": "MQTT broker",
-    "disabled": false,
-    "info": "The local MQTT broker. Node-RED hosts it (aedes), so no separate broker program is needed.\n\nGateways, ingest and the API connect to port 1883. Local development only: anonymous access, messages are kept in memory.\n\nDeploying flows from the editor briefly disconnects clients; they reconnect on their own."
-  },
-  {
-    "id": "aedes-local",
-    "type": "aedes broker",
-    "z": "tab-broker",
-    "name": "Local MQTT broker :1883",
-    "mqtt_port": 1883,
-    "mqtt_ws_bind": "port",
-    "mqtt_ws_port": "",
-    "mqtt_ws_path": "",
-    "usetls": false,
-    "persistence_bind": "memory",
-    "dburl": "",
-    "cert": "",
-    "key": "",
-    "certname": "",
-    "keyname": "",
-    "x": 200,
-    "y": 80,
-    "wires": [
-      [],
-      []
-    ]
-  },
-  {
-    "id": "tab-monitor",
-    "type": "tab",
-    "label": "Monitor",
-    "disabled": false,
-    "info": "Live view of every packet on the local broker.\n\n- **+/message**: device/gateway -> cloud (readings 152/153, heartbeat 106, ACKs 160/151/107)\n- **+/command**: cloud -> device (151 meter commands, 107 publish period)\n\nOpen the Debug sidebar (bug icon, top right) to see them."
-  },
-  {
-    "id": "tab-samples",
-    "type": "tab",
-    "label": "Doc sample tests",
-    "disabled": false,
-    "info": "Click an inject button to publish a sample packet from the RS485 v2 document to the LOCAL broker. A fresh MsgSeqNo is stamped on each click so ingest does not drop it as a duplicate."
-  },
-  {
-    "id": "tab-responder",
-    "type": "tab",
-    "label": "Gateway responder",
-    "disabled": false,
-    "info": "Plays the gateway for cloud commands on +/command, so commands from the UI/API get an answer.\n\nPick the reply mode with the buttons (default: success).\n\n- success: 160, ErrorCode 0\n- node-error: 160, ErrorCode 36 MODBUS_DEVICE_ALREADY_EXISTS\n- gateway-error: 151, ErrorSource GATEWAY, ErrorCode 3\n- timeout: 151, ErrorSource GATEWAY, ErrorCode -1 NODE_COMM_TIMEOUT\n- off: no reply (the API times out after 30 s)"
-  },
-  {
-    "id": "broker-local",
-    "type": "mqtt-broker",
-    "name": "Local broker (Node-RED)",
-    "broker": "localhost",
-    "port": "1883",
-    "clientid": "",
-    "autoConnect": true,
-    "usetls": false,
-    "protocolVersion": "4",
-    "keepalive": "60",
-    "cleansession": true,
-    "autoUnsubscribe": true,
-    "birthTopic": "",
-    "birthQos": "0",
-    "birthPayload": "",
-    "birthMsg": {},
-    "closeTopic": "",
-    "closeQos": "0",
-    "closePayload": "",
-    "closeMsg": {},
-    "willTopic": "",
-    "willQos": "0",
-    "willPayload": "",
-    "willMsg": {},
-    "userProps": "",
-    "sessionExpiry": ""
-  },
-  {
-    "id": "dbg-message",
-    "type": "debug",
-    "z": "tab-monitor",
-    "name": "device -> cloud",
-    "active": true,
-    "tosidebar": true,
-    "console": false,
-    "tostatus": true,
-    "complete": "payload",
-    "targetType": "msg",
-    "statusVal": "payload.JsonPacketID",
-    "statusType": "msg",
-    "x": 520,
-    "y": 80,
-    "wires": []
-  },
-  {
-    "id": "dbg-command",
-    "type": "debug",
-    "z": "tab-monitor",
-    "name": "cloud -> device",
-    "active": true,
-    "tosidebar": true,
-    "console": false,
-    "tostatus": true,
-    "complete": "payload",
-    "targetType": "msg",
-    "statusVal": "payload.JsonPacketID",
-    "statusType": "msg",
-    "x": 520,
-    "y": 160,
-    "wires": []
-  },
-  {
-    "id": "in-message",
-    "type": "mqtt in",
-    "z": "tab-monitor",
-    "name": "all gateway messages",
-    "topic": "+/message",
-    "qos": "1",
-    "datatype": "json",
-    "broker": "broker-local",
-    "nl": false,
-    "rap": true,
-    "rh": 0,
-    "inputs": 0,
-    "x": 180,
-    "y": 80,
-    "wires": [
-      [
-        "dbg-message"
-      ]
-    ]
-  },
-  {
-    "id": "in-command",
-    "type": "mqtt in",
-    "z": "tab-monitor",
-    "name": "all cloud commands",
-    "topic": "+/command",
-    "qos": "1",
-    "datatype": "json",
-    "broker": "broker-local",
-    "nl": false,
-    "rap": true,
-    "rh": 0,
-    "inputs": 0,
-    "x": 180,
-    "y": 160,
-    "wires": [
-      [
-        "dbg-command"
-      ]
-    ]
-  },
-  {
-    "id": "out-samples",
-    "type": "mqtt out",
-    "z": "tab-samples",
-    "name": "publish to local broker",
-    "topic": "",
-    "qos": "1",
-    "retain": "false",
-    "respTopic": "",
-    "contentType": "",
-    "userProps": "",
-    "correl": "",
-    "expiry": "",
-    "broker": "broker-local",
-    "x": 760,
-    "y": 200,
-    "wires": []
-  },
-  {
-    "id": "fn-fresh-seq",
-    "type": "function",
-    "z": "tab-samples",
-    "name": "fresh MsgSeqNo",
-    "func": "// A new MsgSeqNo per click so ingest's 24 h duplicate check keeps the packet.\nmsg.payload = Object.assign({}, msg.payload, { MsgSeqNo: Math.floor(Math.random() * 65535) + 1 });\nreturn msg;",
-    "outputs": 1,
-    "timeout": 0,
-    "noerr": 0,
-    "initialize": "",
-    "finalize": "",
-    "libs": [],
-    "x": 520,
-    "y": 200,
-    "wires": [
-      [
-        "out-samples"
-      ]
-    ]
-  },
-  {
-    "id": "inject-sample-1",
-    "type": "inject",
-    "z": "tab-samples",
-    "name": "152 readings (doc Raw values)",
-    "props": [
-      {
-        "p": "payload"
-      },
-      {
-        "p": "topic",
-        "vt": "str"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "topic": "GWY00013/message",
-    "payload": "{\"JsonPacketID\":152,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00001\",\"ElementAddr\":5,\"NodeType\":1,\"SlaveAddr\":1,\"MsgSeqNo\":1,\"Label\":\"Sample meter 00001\",\"ReadingCount\":3,\"ErrorCode\":0,\"ErrorMsg\":\"SUCCESS\",\"Readings\":[{\"ParamIdx\":0,\"Available\":1,\"ModbusAddr\":0,\"Raw\":1150631936},{\"ParamIdx\":1,\"Available\":1,\"ModbusAddr\":2,\"Raw\":1095037018},{\"ParamIdx\":4,\"Available\":1,\"ModbusAddr\":8,\"Raw\":1060320051}]}",
-    "payloadType": "json",
-    "x": 220,
-    "y": 120,
-    "wires": [
-      [
-        "fn-fresh-seq"
-      ]
-    ]
-  },
-  {
-    "id": "inject-sample-2",
-    "type": "inject",
-    "z": "tab-samples",
-    "name": "152 meter not answering (ErrorCode 28)",
-    "props": [
-      {
-        "p": "payload"
-      },
-      {
-        "p": "topic",
-        "vt": "str"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "topic": "GWY00013/message",
-    "payload": "{\"JsonPacketID\":152,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00001\",\"ElementAddr\":5,\"NodeType\":1,\"SlaveAddr\":1,\"MsgSeqNo\":1,\"Label\":\"Sample meter 00001\",\"ReadingCount\":0,\"ErrorCode\":28,\"ErrorMsg\":\"MODBUS TIMEOUT\",\"Readings\":[]}",
-    "payloadType": "json",
-    "x": 220,
-    "y": 180,
-    "wires": [
-      [
-        "fn-fresh-seq"
-      ]
-    ]
-  },
-  {
-    "id": "inject-sample-3",
-    "type": "inject",
-    "z": "tab-samples",
-    "name": "106 heartbeat",
-    "props": [
-      {
-        "p": "payload"
-      },
-      {
-        "p": "topic",
-        "vt": "str"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "topic": "GWY00013/message",
-    "payload": "{\"JsonPacketID\":106,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00001\",\"ElementAddr\":5,\"NodeType\":1,\"MsgSeqNo\":1,\"MajVersion\":2,\"MinVersion\":0,\"PatchVersion\":0,\"UptimeHrs\":12.5,\"PublishPeriodSec\":60,\"Provisioned\":1,\"ErrorCode\":0,\"ErrorMsg\":\"SUCCESS\"}",
-    "payloadType": "json",
-    "x": 220,
-    "y": 240,
-    "wires": [
-      [
-        "fn-fresh-seq"
-      ]
-    ]
-  },
-  {
-    "id": "out-responder",
-    "type": "mqtt out",
-    "z": "tab-responder",
-    "name": "publish to local broker",
-    "topic": "",
-    "qos": "1",
-    "retain": "false",
-    "respTopic": "",
-    "contentType": "",
-    "userProps": "",
-    "correl": "",
-    "expiry": "",
-    "broker": "broker-local",
-    "x": 760,
-    "y": 100,
-    "wires": []
-  },
-  {
-    "id": "in-responder",
-    "type": "mqtt in",
-    "z": "tab-responder",
-    "name": "cloud commands",
-    "topic": "+/command",
-    "qos": "1",
-    "datatype": "json",
-    "broker": "broker-local",
-    "nl": false,
-    "rap": true,
-    "rh": 0,
-    "inputs": 0,
-    "x": 170,
-    "y": 100,
-    "wires": [
-      [
-        "fn-respond"
-      ]
-    ]
-  },
-  {
-    "id": "fn-respond",
-    "type": "function",
-    "z": "tab-responder",
-    "name": "respond as gateway",
-    "func": "const mode = flow.get(\"ackMode\") || \"success\";\nconst command = msg.payload;\nif (mode === \"off\" || typeof command !== \"object\" || command === null) return null;\nconst base = {\n  GwySerNo: command.GwySerNo,\n  NodeSerNo: command.NodeSerNo,\n  ElementAddr: command.ElementAddr,\n  NodeType: command.NodeType,\n  MsgSeqNo: command.MsgSeqNo\n};\nlet reply = null;\nif (command.JsonPacketID === 151) {\n  if (mode === \"success\") reply = Object.assign({ JsonPacketID: 160 }, base, { ErrorCode: 0, ErrorMsg: \"SUCCESS\" });\n  else if (mode === \"node-error\") reply = Object.assign({ JsonPacketID: 160 }, base, { ErrorCode: 36, ErrorMsg: \"MODBUS_DEVICE_ALREADY_EXISTS\" });\n  else if (mode === \"gateway-error\") reply = Object.assign({ JsonPacketID: 151 }, base, { ErrorSource: \"GATEWAY\", ErrorCode: 3, ErrorMsg: \"PACKET_ID_EXCEEDING_RANGE\" });\n  else if (mode === \"timeout\") reply = Object.assign({ JsonPacketID: 151 }, base, { ErrorSource: \"GATEWAY\", ErrorCode: -1, ErrorMsg: \"NODE_COMM_TIMEOUT\" });\n} else if (command.JsonPacketID === 107) {\n  reply = Object.assign({ JsonPacketID: 107 }, base, { PublishPeriodSec: command.PublishPeriodSec, ErrorCode: 0, ErrorMsg: \"SUCCESS\" });\n}\nif (reply === null) return null;\nnode.status({ text: mode + \": \" + reply.JsonPacketID + \" for MsgSeqNo \" + reply.MsgSeqNo });\nreturn { topic: command.GwySerNo + \"/message\", payload: reply };",
-    "outputs": 1,
-    "timeout": 0,
-    "noerr": 0,
-    "initialize": "",
-    "finalize": "",
-    "libs": [],
-    "x": 440,
-    "y": 100,
-    "wires": [
-      [
-        "out-responder",
-        "dbg-responder"
-      ]
-    ]
-  },
-  {
-    "id": "dbg-responder",
-    "type": "debug",
-    "z": "tab-responder",
-    "name": "reply sent",
-    "active": true,
-    "tosidebar": true,
-    "console": false,
-    "tostatus": true,
-    "complete": "payload",
-    "targetType": "msg",
-    "statusVal": "payload.JsonPacketID",
-    "statusType": "msg",
-    "x": 760,
-    "y": 160,
-    "wires": []
-  },
-  {
-    "id": "fn-set-mode",
-    "type": "function",
-    "z": "tab-responder",
-    "name": "set reply mode",
-    "func": "flow.set(\"ackMode\", msg.payload);\nnode.status({ fill: msg.payload === \"off\" ? \"grey\" : \"green\", shape: \"dot\", text: \"reply mode: \" + msg.payload });\nreturn null;",
-    "outputs": 1,
-    "timeout": 0,
-    "noerr": 0,
-    "initialize": "",
-    "finalize": "",
-    "libs": [],
-    "x": 440,
-    "y": 300,
-    "wires": [
-      []
-    ]
-  },
-  {
-    "id": "inject-mode-success",
-    "type": "inject",
-    "z": "tab-responder",
-    "name": "Reply: success",
-    "props": [
-      {
-        "p": "payload"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "topic": "",
-    "payload": "success",
-    "payloadType": "str",
-    "x": 180,
-    "y": 240,
-    "wires": [
-      [
-        "fn-set-mode"
-      ]
-    ]
-  },
-  {
-    "id": "inject-mode-node-error",
-    "type": "inject",
-    "z": "tab-responder",
-    "name": "Reply: node-error",
-    "props": [
-      {
-        "p": "payload"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "topic": "",
-    "payload": "node-error",
-    "payloadType": "str",
-    "x": 180,
-    "y": 280,
-    "wires": [
-      [
-        "fn-set-mode"
-      ]
-    ]
-  },
-  {
-    "id": "inject-mode-gateway-error",
-    "type": "inject",
-    "z": "tab-responder",
-    "name": "Reply: gateway-error",
-    "props": [
-      {
-        "p": "payload"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "topic": "",
-    "payload": "gateway-error",
-    "payloadType": "str",
-    "x": 180,
-    "y": 320,
-    "wires": [
-      [
-        "fn-set-mode"
-      ]
-    ]
-  },
-  {
-    "id": "inject-mode-timeout",
-    "type": "inject",
-    "z": "tab-responder",
-    "name": "Reply: timeout",
-    "props": [
-      {
-        "p": "payload"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "topic": "",
-    "payload": "timeout",
-    "payloadType": "str",
-    "x": 180,
-    "y": 360,
-    "wires": [
-      [
-        "fn-set-mode"
-      ]
-    ]
-  },
-  {
-    "id": "inject-mode-off",
-    "type": "inject",
-    "z": "tab-responder",
-    "name": "Reply: off",
-    "props": [
-      {
-        "p": "payload"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "topic": "",
-    "payload": "off",
-    "payloadType": "str",
-    "x": 180,
-    "y": 400,
-    "wires": [
-      [
-        "fn-set-mode"
-      ]
-    ]
-  },
-  {
-    "id": "tab-ac",
-    "type": "tab",
-    "label": "AC samples",
-    "disabled": false,
-    "info": "Click a button to publish one AC state report, as the AC's gateway would.\n\nThe first two target 'Reception AC' (GWY00013 / NODE00021 / slave 1), which the demo data registers. Open Settings > AC list in the web app to see Power and temperatures change.\n\nThe third targets a unit nobody registered, so ingest rejects it into dead_letters ('No AC unit matches...')."
-  },
-  {
-    "type": "inject",
-    "z": "tab-ac",
-    "props": [
-      {
-        "p": "payload"
-      },
-      {
-        "p": "topic",
-        "vt": "str"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "payloadType": "json",
-    "wires": [
-      [
-        "out-ac"
-      ]
-    ],
-    "id": "inject-ac-1",
-    "name": "AC state: ON, cool 23",
-    "topic": "GWY00013/message",
-    "payload": "{\"JsonPacketID\":157,\"MsgSeqNo\":1,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00021\",\"ElementAddr\":21,\"NodeType\":1,\"SlaveAddr\":1,\"Label\":\"Reception AC\",\"IsEventDriven\":false,\"CtrlSetTemp\":230,\"CtrlOperatingMode\":0,\"ReturnAirTemp\":260,\"CompressorStatus\":1,\"FanStatus\":1,\"Comp1RunHours\":720,\"AlarmStatus\":0,\"ErrorCode\":0,\"ErrorMsg\":\"SUCCESS\"}",
-    "x": 200,
-    "y": 100
-  },
-  {
-    "type": "inject",
-    "z": "tab-ac",
-    "props": [
-      {
-        "p": "payload"
-      },
-      {
-        "p": "topic",
-        "vt": "str"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "payloadType": "json",
-    "wires": [
-      [
-        "out-ac"
-      ]
-    ],
-    "id": "inject-ac-2",
-    "name": "AC state: OFF",
-    "topic": "GWY00013/message",
-    "payload": "{\"JsonPacketID\":157,\"MsgSeqNo\":1,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00021\",\"ElementAddr\":21,\"NodeType\":1,\"SlaveAddr\":1,\"Label\":\"Reception AC\",\"IsEventDriven\":false,\"CtrlSetTemp\":230,\"CtrlOperatingMode\":0,\"ReturnAirTemp\":270,\"CompressorStatus\":0,\"FanStatus\":0,\"Comp1RunHours\":720,\"AlarmStatus\":0,\"ErrorCode\":0,\"ErrorMsg\":\"SUCCESS\"}",
-    "x": 200,
-    "y": 160
-  },
-  {
-    "type": "inject",
-    "z": "tab-ac",
-    "props": [
-      {
-        "p": "payload"
-      },
-      {
-        "p": "topic",
-        "vt": "str"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "payloadType": "json",
-    "wires": [
-      [
-        "out-ac"
-      ]
-    ],
-    "id": "inject-ac-3",
-    "name": "AC state: unregistered unit (rejected)",
-    "topic": "GWY00013/message",
-    "payload": "{\"JsonPacketID\":157,\"MsgSeqNo\":1,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE09999\",\"ElementAddr\":21,\"NodeType\":1,\"SlaveAddr\":9,\"Label\":\"Unknown AC\",\"IsEventDriven\":false,\"CtrlSetTemp\":230,\"CtrlOperatingMode\":0,\"ReturnAirTemp\":260,\"CompressorStatus\":1,\"FanStatus\":1,\"Comp1RunHours\":720,\"AlarmStatus\":0,\"ErrorCode\":0,\"ErrorMsg\":\"SUCCESS\"}",
-    "x": 240,
-    "y": 220
-  },
-  {
-    "id": "out-ac",
-    "type": "mqtt out",
-    "z": "tab-ac",
-    "name": "publish to local broker",
-    "topic": "",
-    "qos": "1",
-    "retain": "false",
-    "respTopic": "",
-    "contentType": "",
-    "userProps": "",
-    "correl": "",
-    "expiry": "",
-    "broker": "broker-local",
-    "x": 600,
-    "y": 160,
-    "wires": []
-  },
-  {
-    "id": "tab-auto",
-    "type": "tab",
-    "label": "Auto traffic",
-    "disabled": false,
-    "info": "Sends test packets by itself, on timers, with random values (local broker only): meter readings every 60 s, AC controller status every 60 s and a heartbeat of every node every 5 minutes. Floats are encoded as IEEE 754 raw values. Disable the tab to stop the traffic."
-  },
-  {
-    "id": "inject-auto-60",
-    "type": "inject",
-    "z": "tab-auto",
-    "name": "every 60 s",
-    "props": [
-      {
-        "p": "payload"
-      }
-    ],
-    "repeat": "60",
-    "crontab": "",
-    "once": true,
-    "onceDelay": "30",
-    "topic": "",
-    "payload": "",
-    "payloadType": "date",
-    "x": 150,
-    "y": 80,
-    "wires": [
-      [
-        "fn-auto-meters",
-        "fn-auto-ac"
-      ]
-    ]
-  },
-  {
-    "id": "inject-auto-300",
-    "type": "inject",
-    "z": "tab-auto",
-    "name": "every 5 min",
-    "props": [
-      {
-        "p": "payload"
-      }
-    ],
-    "repeat": "300",
-    "crontab": "",
-    "once": true,
-    "onceDelay": "32",
-    "topic": "",
-    "payload": "",
-    "payloadType": "date",
-    "x": 150,
-    "y": 160,
-    "wires": [
-      [
-        "fn-auto-heartbeat"
-      ]
-    ]
-  },
-  {
-    "id": "fn-auto-meters",
-    "type": "function",
-    "z": "tab-auto",
-    "name": "random meter readings",
-    "func": "// Random readings for every seeded meter, once per publish period (60 s).\n// Values are random but plausible; floats are sent as IEEE 754 single precision (DataType 0, raw uint32),\n// running hours as a word-swapped long (DataType 1, LONG_INVERSE), as in mqtt-rs485-node-v2.md.\nconst METERS = [{\"gw\":\"GWY00013\",\"node\":\"NODE00001\",\"el\":5,\"slave\":1,\"pid\":152,\"label\":\"Sample meter 00001\",\"kw\":42},{\"gw\":\"GWY00013\",\"node\":\"NODE00002\",\"el\":6,\"slave\":2,\"pid\":153,\"label\":\"Sample meter 00002\",\"kw\":42},{\"gw\":\"GWY00013\",\"node\":\"NODE00003\",\"el\":7,\"slave\":3,\"pid\":152,\"label\":\"Sample meter 00003\",\"kw\":42},{\"gw\":\"GWY00013\",\"node\":\"NODE00004\",\"el\":8,\"slave\":4,\"pid\":152,\"label\":\"Sample meter 00004\",\"kw\":42},{\"gw\":\"GWY00014\",\"node\":\"NODE00005\",\"el\":9,\"slave\":1,\"pid\":152,\"label\":\"Sample meter 00005\",\"kw\":105},{\"gw\":\"GWY00014\",\"node\":\"NODE00006\",\"el\":10,\"slave\":2,\"pid\":152,\"label\":\"Sample meter 00006\",\"kw\":105},{\"gw\":\"GWY00014\",\"node\":\"NODE00007\",\"el\":11,\"slave\":3,\"pid\":152,\"label\":\"Sample meter 00007\",\"kw\":105},{\"gw\":\"GWY00014\",\"node\":\"NODE00008\",\"el\":12,\"slave\":4,\"pid\":152,\"label\":\"Sample meter 00008\",\"kw\":105},{\"gw\":\"GWY00015\",\"node\":\"NODE00009\",\"el\":13,\"slave\":1,\"pid\":152,\"label\":\"Sample meter 00009\",\"kw\":180},{\"gw\":\"GWY00015\",\"node\":\"NODE00010\",\"el\":14,\"slave\":2,\"pid\":152,\"label\":\"Sample meter 00010\",\"kw\":180}];\nconst PARAMS = [\"active_energy\",\"total_power\",\"voltage_L1\",\"voltage_L2\",\"voltage_L3\",\"current_L1\",\"current_L2\",\"current_L3\",\"current_average\",\"power_L1\",\"power_L2\",\"power_L3\",\"power_factor_L1\",\"power_factor_L2\",\"power_factor_L3\",\"total_power_factor\",\"frequency\",\"active_energy_export\",\"reactive_power\",\"apparent_power\",\"voltage_thd_L1\",\"voltage_thd_L2\",\"voltage_thd_L3\",\"current_thd_L1\",\"current_thd_L2\",\"current_thd_L3\",\"running_hours\"];\nconst rand = (min, max) => min + Math.random() * (max - min);\nconst float32 = (value) => { const b = Buffer.alloc(4); b.writeFloatBE(value, 0); return b.readUInt32BE(0); };\nconst longInverse = (value) => { const v = Math.floor(value) >>> 0; return (((v & 0xffff) << 16) | (v >>> 16)) >>> 0; };\nconst state = flow.get(\"autoMeters\") || {};\nconst out = METERS.map((meter) => {\n  const key = meter.node + \"/\" + meter.slave;\n  const s = state[key] || { kwh: rand(1000, 5000), seq: 0, hours: Math.floor(rand(100, 900)) };\n  const power = meter.kw * rand(0.15, 0.9);\n  s.kwh += (power * 60) / 3600;\n  s.seq = (s.seq % 65535) + 1;\n  s.hours += 1 / 60;\n  state[key] = s;\n  const pf = rand(0.88, 0.99);\n  const volts = [rand(226, 234), rand(226, 234), rand(226, 234)];\n  const amps = volts.map((v) => (power * 1000) / (3 * v * pf));\n  const thd = () => rand(1, 5);\n  const values = {\n    active_energy: s.kwh, total_power: power,\n    voltage_L1: volts[0], voltage_L2: volts[1], voltage_L3: volts[2],\n    current_L1: amps[0], current_L2: amps[1], current_L3: amps[2], current_average: (amps[0] + amps[1] + amps[2]) / 3,\n    power_L1: power / 3, power_L2: power / 3, power_L3: power / 3,\n    power_factor_L1: pf, power_factor_L2: rand(0.88, 0.99), power_factor_L3: rand(0.88, 0.99), total_power_factor: pf,\n    frequency: rand(49.8, 50.2), active_energy_export: 0,\n    reactive_power: power * Math.tan(Math.acos(pf)), apparent_power: power / pf,\n    voltage_thd_L1: thd(), voltage_thd_L2: thd(), voltage_thd_L3: thd(),\n    current_thd_L1: thd(), current_thd_L2: thd(), current_thd_L3: thd(),\n    running_hours: s.hours\n  };\n  const readings = PARAMS.map((name, index) => ({\n    ParamIdx: index,\n    Available: name === \"active_energy_export\" ? 0 : 1,\n    ModbusAddr: index * 2,\n    Raw: name === \"active_energy_export\" ? 0 : name === \"running_hours\" ? longInverse(values[name]) : float32(values[name])\n  }));\n  return {\n    topic: meter.gw + \"/message\",\n    payload: {\n      JsonPacketID: meter.pid, MsgSeqNo: s.seq, GwySerNo: meter.gw, NodeSerNo: meter.node, ElementAddr: meter.el,\n      NodeType: 1, SlaveAddr: meter.slave, Label: meter.label, ReadingCount: readings.length,\n      ErrorCode: 0, ErrorMsg: \"SUCCESS\", Readings: readings\n    }\n  };\n});\nflow.set(\"autoMeters\", state);\nreturn [out];",
-    "outputs": 1,
-    "timeout": 0,
-    "noerr": 0,
-    "initialize": "",
-    "finalize": "",
-    "libs": [],
-    "x": 400,
-    "y": 60,
-    "wires": [
-      [
-        "out-auto"
-      ]
-    ]
-  },
-  {
-    "id": "fn-auto-ac",
-    "type": "function",
-    "z": "tab-auto",
-    "name": "random AC status",
-    "func": "// Random Suman AC controller status (packet 157) for every seeded AC unit, once per publish period (60 s).\n// Temperatures are tenths of a degree Celsius (open question F4: units still to be confirmed by firmware).\nconst UNITS = [{\"gw\":\"GWY00013\",\"node\":\"NODE00021\",\"el\":21,\"slave\":1,\"label\":\"Reception AC\",\"set\":23},{\"gw\":\"GWY00013\",\"node\":\"NODE00021\",\"el\":21,\"slave\":2,\"label\":\"Meeting room AC\",\"set\":24},{\"gw\":\"GWY00014\",\"node\":\"NODE00022\",\"el\":22,\"slave\":1,\"label\":\"Food court AC\",\"set\":22},{\"gw\":\"GWY00014\",\"node\":\"NODE00022\",\"el\":22,\"slave\":2,\"label\":\"Atrium AC\",\"set\":24},{\"gw\":\"GWY00015\",\"node\":\"NODE00023\",\"el\":23,\"slave\":1,\"label\":\"Assembly line AC\",\"set\":21}];\nconst rand = (min, max) => Math.round(min + Math.random() * (max - min));\nconst state = flow.get(\"autoAc\") || {};\nconst out = UNITS.map((unit) => {\n  const key = unit.node + \"/\" + unit.slave;\n  const s = state[key] || { seq: 0, comp: rand(300, 900), fan: rand(600, 1500) };\n  s.seq = (s.seq % 65535) + 1;\n  const on = Math.random() < 0.8;\n  if (on) { s.comp += 1 / 60; s.fan += 1 / 60; }\n  state[key] = s;\n  return {\n    topic: unit.gw + \"/message\",\n    payload: {\n      JsonPacketID: 157, MsgSeqNo: s.seq, GwySerNo: unit.gw, NodeSerNo: unit.node, ElementAddr: unit.el,\n      NodeType: 1, SlaveAddr: unit.slave, Label: unit.label, IsEventDriven: false,\n      CtrlSetTemp: unit.set * 10, CtrlOperatingMode: 0, ReturnAirTemp: rand(230, 290),\n      CompressorStatus: on ? 1 : 0, FanStatus: on ? 1 : 0,\n      Comp1RunHours: Math.floor(s.comp), FanRunHours: Math.floor(s.fan), AlarmStatus: 0,\n      ErrorCode: 0, ErrorMsg: \"SUCCESS\"\n    }\n  };\n});\nflow.set(\"autoAc\", state);\nreturn [out];",
-    "outputs": 1,
-    "timeout": 0,
-    "noerr": 0,
-    "initialize": "",
-    "finalize": "",
-    "libs": [],
-    "x": 390,
-    "y": 110,
-    "wires": [
-      [
-        "out-auto"
-      ]
-    ]
-  },
-  {
-    "id": "fn-auto-heartbeat",
-    "type": "function",
-    "z": "tab-auto",
-    "name": "node heartbeats",
-    "func": "// Heartbeat (packet 106) of every seeded node, every 5 minutes.\nconst NODES = [{\"gw\":\"GWY00013\",\"node\":\"NODE00001\",\"el\":5},{\"gw\":\"GWY00013\",\"node\":\"NODE00002\",\"el\":6},{\"gw\":\"GWY00013\",\"node\":\"NODE00003\",\"el\":7},{\"gw\":\"GWY00013\",\"node\":\"NODE00004\",\"el\":8},{\"gw\":\"GWY00014\",\"node\":\"NODE00005\",\"el\":9},{\"gw\":\"GWY00014\",\"node\":\"NODE00006\",\"el\":10},{\"gw\":\"GWY00014\",\"node\":\"NODE00007\",\"el\":11},{\"gw\":\"GWY00014\",\"node\":\"NODE00008\",\"el\":12},{\"gw\":\"GWY00015\",\"node\":\"NODE00009\",\"el\":13},{\"gw\":\"GWY00015\",\"node\":\"NODE00010\",\"el\":14},{\"gw\":\"GWY00013\",\"node\":\"NODE00021\",\"el\":21},{\"gw\":\"GWY00014\",\"node\":\"NODE00022\",\"el\":22},{\"gw\":\"GWY00015\",\"node\":\"NODE00023\",\"el\":23}];\nconst state = flow.get(\"autoHeartbeat\") || { seq: {}, started: Date.now() };\nconst out = NODES.map((n) => {\n  state.seq[n.node] = ((state.seq[n.node] || 0) % 65535) + 1;\n  return {\n    topic: n.gw + \"/message\",\n    payload: {\n      JsonPacketID: 106, MsgSeqNo: state.seq[n.node], GwySerNo: n.gw, NodeSerNo: n.node, ElementAddr: n.el, NodeType: 1,\n      MajVersion: 1, MinVersion: 0, PatchVersion: 0,\n      UptimeHrs: Math.round(((Date.now() - state.started) / 3600000) * 10) / 10 + 24,\n      PublishPeriodSec: 60, Provisioned: 1, ErrorCode: 0, ErrorMsg: \"SUCCESS\"\n    }\n  };\n});\nflow.set(\"autoHeartbeat\", state);\nreturn [out];",
-    "outputs": 1,
-    "timeout": 0,
-    "noerr": 0,
-    "initialize": "",
-    "finalize": "",
-    "libs": [],
-    "x": 390,
-    "y": 160,
-    "wires": [
-      [
-        "out-auto"
-      ]
-    ]
-  },
-  {
-    "id": "out-auto",
-    "type": "mqtt out",
-    "z": "tab-auto",
-    "name": "publish to local broker",
-    "topic": "",
-    "qos": "1",
-    "retain": "false",
-    "respTopic": "",
-    "contentType": "",
-    "userProps": "",
-    "correl": "",
-    "expiry": "",
-    "broker": "broker-local",
-    "x": 700,
-    "y": 110,
-    "wires": []
-  }
+    {
+        "id": "tab-broker",
+        "type": "tab",
+        "label": "MQTT broker",
+        "disabled": false,
+        "info": "The local MQTT broker. Node-RED hosts it (aedes), so no separate broker program is needed.\n\nGateways, ingest and the API connect to port 1883. Local development only: anonymous access, messages are kept in memory.\n\nDeploying flows from the editor briefly disconnects clients; they reconnect on their own."
+    },
+    {
+        "id": "tab-monitor",
+        "type": "tab",
+        "label": "Monitor",
+        "disabled": false,
+        "info": "Live view of every packet on the local broker.\n\n- **+/message**: device/gateway -> cloud (readings 152/153, heartbeat 106, ACKs 160/151/107)\n- **+/command**: cloud -> device (151 meter commands, 107 publish period)\n\nOpen the Debug sidebar (bug icon, top right) to see them."
+    },
+    {
+        "id": "tab-samples",
+        "type": "tab",
+        "label": "Doc sample tests",
+        "disabled": false,
+        "info": "Click an inject button to publish a sample packet from the RS485 v2 document to the LOCAL broker. A fresh MsgSeqNo is stamped on each click so ingest does not drop it as a duplicate."
+    },
+    {
+        "id": "tab-responder",
+        "type": "tab",
+        "label": "Gateway responder",
+        "disabled": false,
+        "info": "Plays the gateway for cloud commands on +/command, so commands from the UI/API get an answer.\n\nPick the reply mode with the buttons (default: success).\n\n- success: 160, ErrorCode 0\n- node-error: 160, ErrorCode 36 MODBUS_DEVICE_ALREADY_EXISTS\n- gateway-error: 151, ErrorSource GATEWAY, ErrorCode 3\n- timeout: 151, ErrorSource GATEWAY, ErrorCode -1 NODE_COMM_TIMEOUT\n- off: no reply (the API times out after 30 s)"
+    },
+    {
+        "id": "tab-ac",
+        "type": "tab",
+        "label": "AC samples",
+        "disabled": false,
+        "info": "Click a button to publish one AC state report, as the AC's gateway would.\n\nThe first two target 'Reception AC' (GWY00013 / NODE00021 / slave 1), which the demo data registers. Open Settings > AC list in the web app to see Power and temperatures change.\n\nThe third targets a unit nobody registered, so ingest rejects it into dead_letters ('No AC unit matches...')."
+    },
+    {
+        "id": "tab-auto",
+        "type": "tab",
+        "label": "Auto traffic",
+        "disabled": false,
+        "info": "Sends the test packets by itself on timers, with random values (local broker only). Floats are IEEE 754 raw values.\n\nEvery 60 s: a fault planner decides what goes wrong this minute, then meter readings (152/153), Suman AC status (157) and now and then a malformed or duplicate packet.\nEvery 5 minutes: node heartbeats (106) and the IR AC reports (104 for an AC on an IR node, 4 for the AC on the gateway itself, every sixth time 113/13).\nAt start: node provisioning (100).\n\nFaults (a meter with a Modbus error, a meter or AC node that stays silent, an AC above its hazard limit, a malformed packet) follow autoTraffic in config/app-settings.json; set faultsEnabled to false for normal traffic only. Disable the tab to stop everything."
+    },
+    {
+        "id": "broker-local",
+        "type": "mqtt-broker",
+        "name": "Local broker (Node-RED)",
+        "broker": "localhost",
+        "port": "1883",
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "4",
+        "keepalive": "60",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "aedes-local",
+        "type": "aedes broker",
+        "z": "tab-broker",
+        "name": "Local MQTT broker :1883",
+        "mqtt_port": 1883,
+        "mqtt_ws_bind": "port",
+        "mqtt_ws_port": "",
+        "mqtt_ws_path": "",
+        "cert": "",
+        "key": "",
+        "certname": "",
+        "keyname": "",
+        "persistence_bind": "memory",
+        "dburl": "",
+        "usetls": false,
+        "x": 200,
+        "y": 80,
+        "wires": [
+            [],
+            []
+        ]
+    },
+    {
+        "id": "dbg-message",
+        "type": "debug",
+        "z": "tab-monitor",
+        "name": "device -> cloud",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": true,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "payload.JsonPacketID",
+        "statusType": "msg",
+        "x": 520,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "dbg-command",
+        "type": "debug",
+        "z": "tab-monitor",
+        "name": "cloud -> device",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": true,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "payload.JsonPacketID",
+        "statusType": "msg",
+        "x": 520,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "in-message",
+        "type": "mqtt in",
+        "z": "tab-monitor",
+        "name": "all gateway messages",
+        "topic": "+/message",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "broker-local",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 180,
+        "y": 80,
+        "wires": [
+            [
+                "dbg-message"
+            ]
+        ]
+    },
+    {
+        "id": "in-command",
+        "type": "mqtt in",
+        "z": "tab-monitor",
+        "name": "all cloud commands",
+        "topic": "+/command",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "broker-local",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 180,
+        "y": 160,
+        "wires": [
+            [
+                "dbg-command"
+            ]
+        ]
+    },
+    {
+        "id": "out-samples",
+        "type": "mqtt out",
+        "z": "tab-samples",
+        "name": "publish to local broker",
+        "topic": "",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "broker-local",
+        "x": 760,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "fn-fresh-seq",
+        "type": "function",
+        "z": "tab-samples",
+        "name": "fresh MsgSeqNo",
+        "func": "// A new MsgSeqNo per click so ingest's 24 h duplicate check keeps the packet.\nmsg.payload = Object.assign({}, msg.payload, { MsgSeqNo: Math.floor(Math.random() * 65535) + 1 });\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 520,
+        "y": 200,
+        "wires": [
+            [
+                "out-samples"
+            ]
+        ]
+    },
+    {
+        "id": "inject-sample-1",
+        "type": "inject",
+        "z": "tab-samples",
+        "name": "152 readings (doc Raw values)",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "GWY00013/message",
+        "payload": "{\"JsonPacketID\":152,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00001\",\"ElementAddr\":5,\"NodeType\":1,\"SlaveAddr\":1,\"MsgSeqNo\":1,\"Label\":\"Sample meter 00001\",\"ReadingCount\":3,\"ErrorCode\":0,\"ErrorMsg\":\"SUCCESS\",\"Readings\":[{\"ParamIdx\":0,\"Available\":1,\"ModbusAddr\":0,\"Raw\":1150631936},{\"ParamIdx\":1,\"Available\":1,\"ModbusAddr\":2,\"Raw\":1095037018},{\"ParamIdx\":4,\"Available\":1,\"ModbusAddr\":8,\"Raw\":1060320051}]}",
+        "payloadType": "json",
+        "x": 220,
+        "y": 120,
+        "wires": [
+            [
+                "fn-fresh-seq"
+            ]
+        ]
+    },
+    {
+        "id": "inject-sample-2",
+        "type": "inject",
+        "z": "tab-samples",
+        "name": "152 meter not answering (ErrorCode 28)",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "GWY00013/message",
+        "payload": "{\"JsonPacketID\":152,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00001\",\"ElementAddr\":5,\"NodeType\":1,\"SlaveAddr\":1,\"MsgSeqNo\":1,\"Label\":\"Sample meter 00001\",\"ReadingCount\":0,\"ErrorCode\":28,\"ErrorMsg\":\"MODBUS TIMEOUT\",\"Readings\":[]}",
+        "payloadType": "json",
+        "x": 220,
+        "y": 180,
+        "wires": [
+            [
+                "fn-fresh-seq"
+            ]
+        ]
+    },
+    {
+        "id": "inject-sample-3",
+        "type": "inject",
+        "z": "tab-samples",
+        "name": "106 heartbeat",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "GWY00013/message",
+        "payload": "{\"JsonPacketID\":106,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00001\",\"ElementAddr\":5,\"NodeType\":1,\"MsgSeqNo\":1,\"MajVersion\":2,\"MinVersion\":0,\"PatchVersion\":0,\"UptimeHrs\":12.5,\"PublishPeriodSec\":60,\"Provisioned\":1,\"ErrorCode\":0,\"ErrorMsg\":\"SUCCESS\"}",
+        "payloadType": "json",
+        "x": 220,
+        "y": 240,
+        "wires": [
+            [
+                "fn-fresh-seq"
+            ]
+        ]
+    },
+    {
+        "id": "out-responder",
+        "type": "mqtt out",
+        "z": "tab-responder",
+        "name": "publish to local broker",
+        "topic": "",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "broker-local",
+        "x": 760,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "in-responder",
+        "type": "mqtt in",
+        "z": "tab-responder",
+        "name": "cloud commands",
+        "topic": "+/command",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "broker-local",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 170,
+        "y": 100,
+        "wires": [
+            [
+                "fn-respond"
+            ]
+        ]
+    },
+    {
+        "id": "fn-respond",
+        "type": "function",
+        "z": "tab-responder",
+        "name": "respond as gateway",
+        "func": "const mode = flow.get(\"ackMode\") || \"random\";\nconst command = msg.payload;\nif (mode === \"off\" || typeof command !== \"object\" || command === null) return null;\n// \"random\" mostly succeeds and now and then fails the way a real gateway or node can.\nlet outcome = mode;\nif (mode === \"random\") {\n  const roll = Math.random();\n  outcome = roll < 0.88 ? \"success\" : roll < 0.93 ? \"node-error\" : roll < 0.97 ? \"gateway-error\" : \"timeout\";\n}\nconst base = {\n  GwySerNo: command.GwySerNo,\n  NodeSerNo: command.NodeSerNo,\n  ElementAddr: command.ElementAddr,\n  NodeType: command.NodeType,\n  MsgSeqNo: command.MsgSeqNo\n};\nlet reply = null;\nif (command.JsonPacketID === 151) {\n  if (outcome === \"success\") reply = Object.assign({ JsonPacketID: 160 }, base, { ErrorCode: 0, ErrorMsg: \"SUCCESS\" });\n  else if (outcome === \"node-error\") reply = Object.assign({ JsonPacketID: 160 }, base, { ErrorCode: 36, ErrorMsg: \"MODBUS_DEVICE_ALREADY_EXISTS\" });\n  else if (outcome === \"gateway-error\") reply = Object.assign({ JsonPacketID: 151 }, base, { ErrorSource: \"GATEWAY\", ErrorCode: 3, ErrorMsg: \"PACKET_ID_EXCEEDING_RANGE\" });\n  else if (outcome === \"timeout\") reply = Object.assign({ JsonPacketID: 151 }, base, { ErrorSource: \"GATEWAY\", ErrorCode: -1, ErrorMsg: \"NODE_COMM_TIMEOUT\" });\n} else if (command.JsonPacketID === 107) {\n  // A refused period (generic failure) is not applied; an accepted one is what the heartbeats then report.\n  const refused = outcome === \"node-error\" || outcome === \"gateway-error\" || outcome === \"timeout\";\n  reply = Object.assign({ JsonPacketID: 107 }, base, { PublishPeriodSec: command.PublishPeriodSec, ErrorCode: refused ? -1 : 0, ErrorMsg: refused ? \"FAILURE\" : \"SUCCESS\" });\n  if (!refused) flow.set(\"publishPeriodSec\", command.PublishPeriodSec);\n}\nif (reply === null) return null;\nnode.status({ text: mode + \": \" + reply.JsonPacketID + \" for MsgSeqNo \" + reply.MsgSeqNo });\nreturn { topic: command.GwySerNo + \"/message\", payload: reply };",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 440,
+        "y": 100,
+        "wires": [
+            [
+                "out-responder",
+                "dbg-responder"
+            ]
+        ]
+    },
+    {
+        "id": "dbg-responder",
+        "type": "debug",
+        "z": "tab-responder",
+        "name": "reply sent",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": true,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "payload.JsonPacketID",
+        "statusType": "msg",
+        "x": 760,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "fn-set-mode",
+        "type": "function",
+        "z": "tab-responder",
+        "name": "set reply mode",
+        "func": "flow.set(\"ackMode\", msg.payload);\nnode.status({ fill: msg.payload === \"off\" ? \"grey\" : \"green\", shape: \"dot\", text: \"reply mode: \" + msg.payload });\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 440,
+        "y": 300,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "inject-mode-success",
+        "type": "inject",
+        "z": "tab-responder",
+        "name": "Reply: success",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "success",
+        "payloadType": "str",
+        "x": 180,
+        "y": 240,
+        "wires": [
+            [
+                "fn-set-mode"
+            ]
+        ]
+    },
+    {
+        "id": "inject-mode-node-error",
+        "type": "inject",
+        "z": "tab-responder",
+        "name": "Reply: node-error",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "node-error",
+        "payloadType": "str",
+        "x": 180,
+        "y": 280,
+        "wires": [
+            [
+                "fn-set-mode"
+            ]
+        ]
+    },
+    {
+        "id": "inject-mode-gateway-error",
+        "type": "inject",
+        "z": "tab-responder",
+        "name": "Reply: gateway-error",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "gateway-error",
+        "payloadType": "str",
+        "x": 180,
+        "y": 320,
+        "wires": [
+            [
+                "fn-set-mode"
+            ]
+        ]
+    },
+    {
+        "id": "inject-mode-timeout",
+        "type": "inject",
+        "z": "tab-responder",
+        "name": "Reply: timeout",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "timeout",
+        "payloadType": "str",
+        "x": 180,
+        "y": 360,
+        "wires": [
+            [
+                "fn-set-mode"
+            ]
+        ]
+    },
+    {
+        "id": "inject-mode-off",
+        "type": "inject",
+        "z": "tab-responder",
+        "name": "Reply: off",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "off",
+        "payloadType": "str",
+        "x": 180,
+        "y": 400,
+        "wires": [
+            [
+                "fn-set-mode"
+            ]
+        ]
+    },
+    {
+        "id": "inject-mode-random",
+        "type": "inject",
+        "z": "tab-responder",
+        "name": "Reply: random",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "random",
+        "payloadType": "str",
+        "x": 180,
+        "y": 180,
+        "wires": [
+            [
+                "fn-set-mode"
+            ]
+        ]
+    },
+    {
+        "id": "inject-ac-1",
+        "type": "inject",
+        "z": "tab-ac",
+        "name": "AC state: ON, cool 23",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "GWY00013/message",
+        "payload": "{\"JsonPacketID\":157,\"MsgSeqNo\":1,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00021\",\"ElementAddr\":21,\"NodeType\":1,\"SlaveAddr\":1,\"Label\":\"Reception AC\",\"IsEventDriven\":false,\"CtrlSetTemp\":230,\"CtrlOperatingMode\":0,\"ReturnAirTemp\":260,\"CompressorStatus\":1,\"FanStatus\":1,\"Comp1RunHours\":720,\"AlarmStatus\":0,\"ErrorCode\":0,\"ErrorMsg\":\"SUCCESS\"}",
+        "payloadType": "json",
+        "x": 200,
+        "y": 100,
+        "wires": [
+            [
+                "out-ac"
+            ]
+        ]
+    },
+    {
+        "id": "inject-ac-2",
+        "type": "inject",
+        "z": "tab-ac",
+        "name": "AC state: OFF",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "GWY00013/message",
+        "payload": "{\"JsonPacketID\":157,\"MsgSeqNo\":1,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE00021\",\"ElementAddr\":21,\"NodeType\":1,\"SlaveAddr\":1,\"Label\":\"Reception AC\",\"IsEventDriven\":false,\"CtrlSetTemp\":230,\"CtrlOperatingMode\":0,\"ReturnAirTemp\":270,\"CompressorStatus\":0,\"FanStatus\":0,\"Comp1RunHours\":720,\"AlarmStatus\":0,\"ErrorCode\":0,\"ErrorMsg\":\"SUCCESS\"}",
+        "payloadType": "json",
+        "x": 200,
+        "y": 160,
+        "wires": [
+            [
+                "out-ac"
+            ]
+        ]
+    },
+    {
+        "id": "inject-ac-3",
+        "type": "inject",
+        "z": "tab-ac",
+        "name": "AC state: unregistered unit (rejected)",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "GWY00013/message",
+        "payload": "{\"JsonPacketID\":157,\"MsgSeqNo\":1,\"GwySerNo\":\"GWY00013\",\"NodeSerNo\":\"NODE09999\",\"ElementAddr\":21,\"NodeType\":1,\"SlaveAddr\":9,\"Label\":\"Unknown AC\",\"IsEventDriven\":false,\"CtrlSetTemp\":230,\"CtrlOperatingMode\":0,\"ReturnAirTemp\":260,\"CompressorStatus\":1,\"FanStatus\":1,\"Comp1RunHours\":720,\"AlarmStatus\":0,\"ErrorCode\":0,\"ErrorMsg\":\"SUCCESS\"}",
+        "payloadType": "json",
+        "x": 240,
+        "y": 220,
+        "wires": [
+            [
+                "out-ac"
+            ]
+        ]
+    },
+    {
+        "id": "out-ac",
+        "type": "mqtt out",
+        "z": "tab-ac",
+        "name": "publish to local broker",
+        "topic": "",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "broker-local",
+        "x": 600,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "inject-auto-start",
+        "type": "inject",
+        "z": "tab-auto",
+        "name": "at start",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "31",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 150,
+        "y": 40,
+        "wires": [
+            [
+                "fn-auto-provision"
+            ]
+        ]
+    },
+    {
+        "id": "inject-auto-60",
+        "type": "inject",
+        "z": "tab-auto",
+        "name": "every 60 s",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "60",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "32",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 150,
+        "y": 120,
+        "wires": [
+            [
+                "fn-auto-planner"
+            ]
+        ]
+    },
+    {
+        "id": "inject-auto-300",
+        "type": "inject",
+        "z": "tab-auto",
+        "name": "every 5 min",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "300",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "33",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 150,
+        "y": 260,
+        "wires": [
+            [
+                "fn-auto-heartbeat",
+                "fn-auto-ir"
+            ]
+        ]
+    },
+    {
+        "id": "fn-auto-provision",
+        "type": "function",
+        "z": "tab-auto",
+        "name": "node provisioning",
+        "func": "// Auto traffic (local test data, local broker only). Values of config/app-settings.json (autoTraffic, presence):\nconst SETTINGS = {\"faultsEnabled\":true,\"meterFaultEveryMin\":7,\"silentDeviceEveryMin\":25,\"hazardEveryMin\":17,\"malformedEveryMin\":11,\"meterOfflineAfterSec\":180,\"acOfflineAfterSec\":360,\"meterPublishPeriodSec\":60};\n// Node provisioning (packet 100), once at start: every RS485 node as NodeType 1 and every IR node as NodeType 0.\nconst NODES = [{\"gw\":\"GWY00013\",\"node\":\"NODE00001\",\"el\":5,\"type\":1},{\"gw\":\"GWY00013\",\"node\":\"NODE00002\",\"el\":6,\"type\":1},{\"gw\":\"GWY00013\",\"node\":\"NODE00003\",\"el\":7,\"type\":1},{\"gw\":\"GWY00013\",\"node\":\"NODE00004\",\"el\":8,\"type\":1},{\"gw\":\"GWY00014\",\"node\":\"NODE00005\",\"el\":9,\"type\":1},{\"gw\":\"GWY00014\",\"node\":\"NODE00006\",\"el\":10,\"type\":1},{\"gw\":\"GWY00014\",\"node\":\"NODE00007\",\"el\":11,\"type\":1},{\"gw\":\"GWY00014\",\"node\":\"NODE00008\",\"el\":12,\"type\":1},{\"gw\":\"GWY00015\",\"node\":\"NODE00009\",\"el\":13,\"type\":1},{\"gw\":\"GWY00015\",\"node\":\"NODE00010\",\"el\":14,\"type\":1},{\"gw\":\"GWY00013\",\"node\":\"NODE00021\",\"el\":21,\"type\":1},{\"gw\":\"GWY00014\",\"node\":\"NODE00022\",\"el\":22,\"type\":1},{\"gw\":\"GWY00015\",\"node\":\"NODE00023\",\"el\":23,\"type\":1},{\"gw\":\"GWY00013\",\"node\":\"NODE00031\",\"el\":31,\"type\":0},{\"gw\":\"GWY00014\",\"node\":\"NODE00032\",\"el\":32,\"type\":0},{\"gw\":\"GWY00015\",\"node\":\"NODE00033\",\"el\":33,\"type\":0}];\nconst out = NODES.map((n, index) => ({\n  topic: n.gw + \"/message\",\n  payload: { JsonPacketID: 100, MsgSeqNo: index + 1, GwySerNo: n.gw, NodeSerNo: n.node, ElementAddr: n.el, NodeType: n.type, ErrorCode: 0, ErrorMsg: \"SUCCESS\" }\n}));\nreturn [out];",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 40,
+        "wires": [
+            [
+                "out-auto"
+            ]
+        ]
+    },
+    {
+        "id": "fn-auto-planner",
+        "type": "function",
+        "z": "tab-auto",
+        "name": "fault planner",
+        "func": "// Auto traffic (local test data, local broker only). Values of config/app-settings.json (autoTraffic, presence):\nconst SETTINGS = {\"faultsEnabled\":true,\"meterFaultEveryMin\":7,\"silentDeviceEveryMin\":25,\"hazardEveryMin\":17,\"malformedEveryMin\":11,\"meterOfflineAfterSec\":180,\"acOfflineAfterSec\":360,\"meterPublishPeriodSec\":60};\n// Plays the faults of this minute: a meter that reports a Modbus error, a meter or AC node that stays silent,\n// an AC above its hazard limit, a malformed packet. Tick counter = minutes since start. Rotations are fixed, so a run is repeatable.\nconst METERS = [\"meter-00001\",\"meter-00002\",\"meter-00003\",\"meter-00004\",\"meter-00005\",\"meter-00006\",\"meter-00007\",\"meter-00008\",\"meter-00009\",\"meter-00010\"];\nconst TARGETS = [{\"key\":\"NODE00001\",\"kind\":\"meter\"},{\"key\":\"NODE00021\",\"kind\":\"suman\"},{\"key\":\"NODE00031\",\"kind\":\"ir\"},{\"key\":\"NODE00002\",\"kind\":\"meter\"},{\"key\":\"NODE00022\",\"kind\":\"suman\"},{\"key\":\"NODE00032\",\"kind\":\"ir\"},{\"key\":\"NODE00003\",\"kind\":\"meter\"},{\"key\":\"NODE00023\",\"kind\":\"suman\"},{\"key\":\"NODE00033\",\"kind\":\"ir\"},{\"key\":\"NODE00004\",\"kind\":\"meter\"},{\"key\":\"GWY00013/gateway\",\"kind\":\"ir\"},{\"key\":\"NODE00005\",\"kind\":\"meter\"},{\"key\":\"NODE00006\",\"kind\":\"meter\"},{\"key\":\"NODE00007\",\"kind\":\"meter\"},{\"key\":\"NODE00008\",\"kind\":\"meter\"},{\"key\":\"NODE00009\",\"kind\":\"meter\"},{\"key\":\"NODE00010\",\"kind\":\"meter\"}];\nconst HAZARD_ACS = [\"NODE00021/1\",\"NODE00021/2\",\"NODE00022/1\",\"NODE00022/2\",\"NODE00023/1\",\"NODE00031/1\",\"NODE00032/1\",\"NODE00033/1\",\"GWY00013/gateway/1\"];\nconst MALFORMED_KINDS = 5;\nconst previous = flow.get(\"autoFaults\") || { tick: 0 };\nconst cursor = flow.get(\"autoCursor\") || { meter: 0, silent: 0, hazard: 0, malformed: 0 };\nconst tick = previous.tick + 1;\nconst plan = {\n  tick,\n  silent: previous.silent && previous.silent.untilTick > tick ? previous.silent : null,\n  meterFault: null,\n  hazard: previous.hazardUntilTick > tick ? previous.hazard : null,\n  hazardUntilTick: previous.hazardUntilTick > tick ? previous.hazardUntilTick : 0,\n  malformed: null\n};\nif (SETTINGS.faultsEnabled) {\n  if (tick % SETTINGS.meterFaultEveryMin === 0) plan.meterFault = METERS[cursor.meter++ % METERS.length];\n  if (tick % SETTINGS.silentDeviceEveryMin === 0) {\n    const target = TARGETS[cursor.silent++ % TARGETS.length];\n    const offlineSec = target.kind === \"meter\" ? SETTINGS.meterOfflineAfterSec : SETTINGS.acOfflineAfterSec;\n    // Silent for longer than the offline time, so the device-offline alert is raised.\n    plan.silent = { key: target.key, kind: target.kind, untilTick: tick + Math.ceil((offlineSec + 120) / 60) };\n  }\n  if (tick % SETTINGS.hazardEveryMin === 0) {\n    plan.hazard = HAZARD_ACS[cursor.hazard++ % HAZARD_ACS.length];\n    plan.hazardUntilTick = tick + 2;\n  }\n  if (tick % SETTINGS.malformedEveryMin === 0) plan.malformed = cursor.malformed++ % MALFORMED_KINDS;\n}\nflow.set(\"autoFaults\", plan);\nflow.set(\"autoCursor\", cursor);\nnode.status({ text: \"minute \" + tick + (plan.silent ? \", silent: \" + plan.silent.key : \"\") });\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 120,
+        "wires": [
+            [
+                "fn-auto-meters",
+                "fn-auto-ac",
+                "fn-auto-malformed"
+            ]
+        ]
+    },
+    {
+        "id": "fn-auto-meters",
+        "type": "function",
+        "z": "tab-auto",
+        "name": "random meter readings",
+        "func": "// Auto traffic (local test data, local broker only). Values of config/app-settings.json (autoTraffic, presence):\nconst SETTINGS = {\"faultsEnabled\":true,\"meterFaultEveryMin\":7,\"silentDeviceEveryMin\":25,\"hazardEveryMin\":17,\"malformedEveryMin\":11,\"meterOfflineAfterSec\":180,\"acOfflineAfterSec\":360,\"meterPublishPeriodSec\":60};\n// Random readings for every seeded meter, once per publish period. Floats are IEEE 754 single precision (DataType 0,\n// raw uint32), running hours a word-swapped long (DataType 1, LONG_INVERSE), as in mqtt-rs485-node-v2.md.\n// A meter playing a fault sends a Modbus error (28 timeout or 29 CRC) with no readings; a silent one sends nothing.\nconst METERS = [{\"id\":\"meter-00001\",\"gw\":\"GWY00013\",\"node\":\"NODE00001\",\"el\":5,\"slave\":1,\"pid\":152,\"label\":\"Sample meter 00001\",\"kw\":42},{\"id\":\"meter-00002\",\"gw\":\"GWY00013\",\"node\":\"NODE00002\",\"el\":6,\"slave\":2,\"pid\":153,\"label\":\"Sample meter 00002\",\"kw\":42},{\"id\":\"meter-00003\",\"gw\":\"GWY00013\",\"node\":\"NODE00003\",\"el\":7,\"slave\":3,\"pid\":152,\"label\":\"Sample meter 00003\",\"kw\":42},{\"id\":\"meter-00004\",\"gw\":\"GWY00013\",\"node\":\"NODE00004\",\"el\":8,\"slave\":4,\"pid\":152,\"label\":\"Sample meter 00004\",\"kw\":42},{\"id\":\"meter-00005\",\"gw\":\"GWY00014\",\"node\":\"NODE00005\",\"el\":9,\"slave\":1,\"pid\":152,\"label\":\"Sample meter 00005\",\"kw\":105},{\"id\":\"meter-00006\",\"gw\":\"GWY00014\",\"node\":\"NODE00006\",\"el\":10,\"slave\":2,\"pid\":152,\"label\":\"Sample meter 00006\",\"kw\":105},{\"id\":\"meter-00007\",\"gw\":\"GWY00014\",\"node\":\"NODE00007\",\"el\":11,\"slave\":3,\"pid\":152,\"label\":\"Sample meter 00007\",\"kw\":105},{\"id\":\"meter-00008\",\"gw\":\"GWY00014\",\"node\":\"NODE00008\",\"el\":12,\"slave\":4,\"pid\":152,\"label\":\"Sample meter 00008\",\"kw\":105},{\"id\":\"meter-00009\",\"gw\":\"GWY00015\",\"node\":\"NODE00009\",\"el\":13,\"slave\":1,\"pid\":152,\"label\":\"Sample meter 00009\",\"kw\":180},{\"id\":\"meter-00010\",\"gw\":\"GWY00015\",\"node\":\"NODE00010\",\"el\":14,\"slave\":2,\"pid\":152,\"label\":\"Sample meter 00010\",\"kw\":180}];\nconst PARAMS = [\"active_energy\",\"total_power\",\"voltage_L1\",\"voltage_L2\",\"voltage_L3\",\"current_L1\",\"current_L2\",\"current_L3\",\"current_average\",\"power_L1\",\"power_L2\",\"power_L3\",\"power_factor_L1\",\"power_factor_L2\",\"power_factor_L3\",\"total_power_factor\",\"frequency\",\"active_energy_export\",\"reactive_power\",\"apparent_power\",\"voltage_thd_L1\",\"voltage_thd_L2\",\"voltage_thd_L3\",\"current_thd_L1\",\"current_thd_L2\",\"current_thd_L3\",\"running_hours\"];\nconst faults = flow.get(\"autoFaults\") || {};\nconst rand = (min, max) => min + Math.random() * (max - min);\nconst float32 = (value) => { const b = Buffer.alloc(4); b.writeFloatBE(value, 0); return b.readUInt32BE(0); };\nconst longInverse = (value) => { const v = Math.floor(value) >>> 0; return (((v & 0xffff) << 16) | (v >>> 16)) >>> 0; };\nconst state = flow.get(\"autoMeters\") || {};\nconst silent = faults.silent && faults.silent.kind === \"meter\" && (faults.tick || 0) < faults.silent.untilTick ? faults.silent.key : null;\nconst out = [];\nMETERS.forEach((meter, index) => {\n  const key = meter.node + \"/\" + meter.slave;\n  const s = state[key] || { kwh: 4000000 + index * 1000, seq: 0, hours: Math.floor(rand(100, 900)) };\n  s.seq = (s.seq % 65535) + 1;\n  state[key] = s;\n  if (meter.node === silent) return;\n  const head = { JsonPacketID: meter.pid, MsgSeqNo: s.seq, GwySerNo: meter.gw, NodeSerNo: meter.node, ElementAddr: meter.el, NodeType: 1, SlaveAddr: meter.slave, Label: meter.label };\n  if (faults.meterFault === meter.id) {\n    const code = (faults.tick || 0) % 2 === 0 ? 28 : 29;\n    out.push({ topic: meter.gw + \"/message\", payload: Object.assign(head, { ReadingCount: 0, ErrorCode: code, ErrorMsg: code === 28 ? \"MODBUS_TIMEOUT\" : \"MODBUS_CRC_ERROR\", Readings: [] }) });\n    return;\n  }\n  const power = meter.kw * rand(0.15, 0.9);\n  s.kwh += (power * SETTINGS.meterPublishPeriodSec) / 3600;\n  s.hours += SETTINGS.meterPublishPeriodSec / 3600;\n  const pf = rand(0.88, 0.99);\n  const volts = [rand(226, 234), rand(226, 234), rand(226, 234)];\n  const amps = volts.map((v) => (power * 1000) / (3 * v * pf));\n  const thd = () => rand(1, 5);\n  const values = {\n    active_energy: s.kwh, total_power: power,\n    voltage_L1: volts[0], voltage_L2: volts[1], voltage_L3: volts[2],\n    current_L1: amps[0], current_L2: amps[1], current_L3: amps[2], current_average: (amps[0] + amps[1] + amps[2]) / 3,\n    power_L1: power / 3, power_L2: power / 3, power_L3: power / 3,\n    power_factor_L1: pf, power_factor_L2: rand(0.88, 0.99), power_factor_L3: rand(0.88, 0.99), total_power_factor: pf,\n    frequency: rand(49.8, 50.2), active_energy_export: 0,\n    reactive_power: power * Math.tan(Math.acos(pf)), apparent_power: power / pf,\n    voltage_thd_L1: thd(), voltage_thd_L2: thd(), voltage_thd_L3: thd(),\n    current_thd_L1: thd(), current_thd_L2: thd(), current_thd_L3: thd(),\n    running_hours: s.hours\n  };\n  const readings = PARAMS.map((name, index) => ({\n    ParamIdx: index,\n    Available: name === \"active_energy_export\" ? 0 : 1,\n    ModbusAddr: index * 2,\n    Raw: name === \"active_energy_export\" ? 0 : name === \"running_hours\" ? longInverse(values[name]) : float32(values[name])\n  }));\n  out.push({ topic: meter.gw + \"/message\", payload: Object.assign(head, { ReadingCount: readings.length, ErrorCode: 0, ErrorMsg: \"SUCCESS\", Readings: readings }) });\n});\nflow.set(\"autoMeters\", state);\n// Kept so the \"malformed packets\" function can send a reading again, identical (duplicate check).\nif (out.length > 0) flow.set(\"autoLastReading\", out[0]);\nreturn [out];",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 640,
+        "y": 80,
+        "wires": [
+            [
+                "out-auto"
+            ]
+        ]
+    },
+    {
+        "id": "fn-auto-ac",
+        "type": "function",
+        "z": "tab-auto",
+        "name": "random AC status",
+        "func": "// Auto traffic (local test data, local broker only). Values of config/app-settings.json (autoTraffic, presence):\nconst SETTINGS = {\"faultsEnabled\":true,\"meterFaultEveryMin\":7,\"silentDeviceEveryMin\":25,\"hazardEveryMin\":17,\"malformedEveryMin\":11,\"meterOfflineAfterSec\":180,\"acOfflineAfterSec\":360,\"meterPublishPeriodSec\":60};\n// Random Suman AC controller status (packet 157), once per publish period. Temperatures are tenths of a degree\n// Celsius (open question F4). The set point changes now and then, the return air follows it, the unit switches on and off.\nconst UNITS = [{\"gw\":\"GWY00013\",\"node\":\"NODE00021\",\"el\":21,\"slave\":1,\"label\":\"Reception AC\",\"set\":23,\"hazardMax\":30},{\"gw\":\"GWY00013\",\"node\":\"NODE00021\",\"el\":21,\"slave\":2,\"label\":\"Meeting room AC\",\"set\":24,\"hazardMax\":30},{\"gw\":\"GWY00014\",\"node\":\"NODE00022\",\"el\":22,\"slave\":1,\"label\":\"Food court AC\",\"set\":22,\"hazardMax\":30},{\"gw\":\"GWY00014\",\"node\":\"NODE00022\",\"el\":22,\"slave\":2,\"label\":\"Atrium AC\",\"set\":24,\"hazardMax\":30},{\"gw\":\"GWY00015\",\"node\":\"NODE00023\",\"el\":23,\"slave\":1,\"label\":\"Assembly line AC\",\"set\":21,\"hazardMax\":30}];\nconst faults = flow.get(\"autoFaults\") || {};\nconst rand = (min, max) => min + Math.random() * (max - min);\nconst clamp = (value, min, max) => Math.min(max, Math.max(min, value));\nconst state = flow.get(\"autoAc\") || {};\nconst silent = faults.silent && faults.silent.kind === \"suman\" && (faults.tick || 0) < faults.silent.untilTick ? faults.silent.key : null;\nconst out = [];\nUNITS.forEach((unit) => {\n  const key = unit.node + \"/\" + unit.slave;\n  const s = state[key] || { seq: 0, set: unit.set * 10, room: unit.set * 10 + 10, on: true, comp: Math.floor(rand(300, 900)), fan: Math.floor(rand(600, 1500)) };\n  s.seq = (s.seq % 65535) + 1;\n  if (Math.random() < 0.06) s.set = clamp(s.set + (Math.random() < 0.5 ? -10 : 10) * Math.ceil(Math.random() * 2), 180, 320);\n  if (Math.random() < 0.03) s.on = !s.on;\n  s.room = clamp(Math.round(s.room + ((s.on ? s.set : 290) - s.room) * (s.on ? 0.3 : 0.1) + rand(-3, 3)), 150, 380);\n  if (s.on) { s.comp += SETTINGS.meterPublishPeriodSec / 3600; s.fan += SETTINGS.meterPublishPeriodSec / 3600; }\n  state[key] = s;\n  if (unit.node === silent) return;\n  const room = faults.hazard === key ? (unit.hazardMax + 3) * 10 : s.room;\n  out.push({\n    topic: unit.gw + \"/message\",\n    payload: {\n      JsonPacketID: 157, MsgSeqNo: s.seq, GwySerNo: unit.gw, NodeSerNo: unit.node, ElementAddr: unit.el,\n      NodeType: 1, SlaveAddr: unit.slave, Label: unit.label, IsEventDriven: false,\n      PcSetTemp: s.set, CtrlSetTemp: s.set, CtrlOperatingMode: 0, ReturnAirTemp: room, SupplyAirTemp: Math.round(room - (s.on ? 70 : 0)),\n      Humidity1: Math.round(rand(550, 700)), Humidity2: Math.round(rand(550, 700)), Comp1Current: s.on ? Math.round(rand(70, 95)) : 0,\n      CompressorStatus: s.on ? 1 : 0, FanStatus: s.on ? 1 : 0,\n      Comp1RunHours: Math.floor(s.comp), FanRunHours: Math.floor(s.fan), AlarmStatus: 0,\n      ErrorCode: 0, ErrorMsg: \"SUCCESS\"\n    }\n  });\n});\nflow.set(\"autoAc\", state);\nreturn [out];",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 640,
+        "y": 130,
+        "wires": [
+            [
+                "out-auto"
+            ]
+        ]
+    },
+    {
+        "id": "fn-auto-malformed",
+        "type": "function",
+        "z": "tab-auto",
+        "name": "malformed packets",
+        "func": "// Auto traffic (local test data, local broker only). Values of config/app-settings.json (autoTraffic, presence):\nconst SETTINGS = {\"faultsEnabled\":true,\"meterFaultEveryMin\":7,\"silentDeviceEveryMin\":25,\"hazardEveryMin\":17,\"malformedEveryMin\":11,\"meterOfflineAfterSec\":180,\"acOfflineAfterSec\":360,\"meterPublishPeriodSec\":60};\n// A malformed or duplicate packet now and then, so the dead letters and the duplicate check are exercised:\n// 0 text that is not JSON, 1 a heartbeat with a publish period below 10 s, 2 a packet id nobody routes (101),\n// 3 a reading for a meter that does not exist, 4 the last reading again, identical.\nconst faults = flow.get(\"autoFaults\") || {};\nconst kind = faults.malformed;\nif (kind === null || kind === undefined) return [[]];\nconst target = {\"gw\":\"GWY00013\",\"node\":\"NODE00001\",\"el\":5};\nconst topic = target.gw + \"/message\";\nlet message;\nif (kind === 0) message = { topic, payload: \"not json {\" };\nelse if (kind === 1) message = { topic, payload: { JsonPacketID: 106, MsgSeqNo: 60001, GwySerNo: target.gw, NodeSerNo: target.node, ElementAddr: target.el, NodeType: 1, MajVersion: 1, MinVersion: 0, PatchVersion: 0, UptimeHrs: 1, PublishPeriodSec: 5, Provisioned: 1, ErrorCode: 0, ErrorMsg: \"SUCCESS\" } };\nelse if (kind === 2) message = { topic, payload: { JsonPacketID: 101, MsgSeqNo: 60002, GwySerNo: target.gw, NodeSerNo: target.node, ElementAddr: target.el, NodeType: 1 } };\nelse if (kind === 3) message = { topic, payload: { JsonPacketID: 152, MsgSeqNo: 60003, GwySerNo: target.gw, NodeSerNo: \"NODE00099\", ElementAddr: target.el, NodeType: 1, SlaveAddr: 9, Label: \"Unknown meter\", ReadingCount: 1, ErrorCode: 0, ErrorMsg: \"SUCCESS\", Readings: [{ ParamIdx: 0, Available: 1, ModbusAddr: 0, Raw: 1065353216 }] } };\nelse message = flow.get(\"autoLastReading\");\nreturn [message ? [message] : []];",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 640,
+        "y": 180,
+        "wires": [
+            [
+                "out-auto"
+            ]
+        ]
+    },
+    {
+        "id": "fn-auto-heartbeat",
+        "type": "function",
+        "z": "tab-auto",
+        "name": "node heartbeats",
+        "func": "// Auto traffic (local test data, local broker only). Values of config/app-settings.json (autoTraffic, presence):\nconst SETTINGS = {\"faultsEnabled\":true,\"meterFaultEveryMin\":7,\"silentDeviceEveryMin\":25,\"hazardEveryMin\":17,\"malformedEveryMin\":11,\"meterOfflineAfterSec\":180,\"acOfflineAfterSec\":360,\"meterPublishPeriodSec\":60};\n// Heartbeat (packet 106) of every RS485 node every AC heartbeat period. The publish period follows the last value a\n// publish-period command (107) set. A node playing a silent period sends none.\nconst NODES = [{\"gw\":\"GWY00013\",\"node\":\"NODE00001\",\"el\":5},{\"gw\":\"GWY00013\",\"node\":\"NODE00002\",\"el\":6},{\"gw\":\"GWY00013\",\"node\":\"NODE00003\",\"el\":7},{\"gw\":\"GWY00013\",\"node\":\"NODE00004\",\"el\":8},{\"gw\":\"GWY00014\",\"node\":\"NODE00005\",\"el\":9},{\"gw\":\"GWY00014\",\"node\":\"NODE00006\",\"el\":10},{\"gw\":\"GWY00014\",\"node\":\"NODE00007\",\"el\":11},{\"gw\":\"GWY00014\",\"node\":\"NODE00008\",\"el\":12},{\"gw\":\"GWY00015\",\"node\":\"NODE00009\",\"el\":13},{\"gw\":\"GWY00015\",\"node\":\"NODE00010\",\"el\":14},{\"gw\":\"GWY00013\",\"node\":\"NODE00021\",\"el\":21},{\"gw\":\"GWY00014\",\"node\":\"NODE00022\",\"el\":22},{\"gw\":\"GWY00015\",\"node\":\"NODE00023\",\"el\":23}];\nconst faults = flow.get(\"autoFaults\") || {};\nconst silentKey = faults.silent && (faults.tick || 0) < faults.silent.untilTick ? faults.silent.key : null;\nconst state = flow.get(\"autoHeartbeat\") || { seq: {}, started: Date.now() };\nconst period = flow.get(\"publishPeriodSec\") || SETTINGS.meterPublishPeriodSec;\nconst out = [];\nNODES.forEach((n, index) => {\n  state.seq[n.node] = ((state.seq[n.node] || 0) % 65535) + 1;\n  if (n.node === silentKey) return;\n  out.push({\n    topic: n.gw + \"/message\",\n    payload: {\n      JsonPacketID: 106, MsgSeqNo: state.seq[n.node], GwySerNo: n.gw, NodeSerNo: n.node, ElementAddr: n.el, NodeType: 1,\n      MajVersion: 1, MinVersion: 0, PatchVersion: index % 3,\n      UptimeHrs: Math.round(((Date.now() - state.started) / 3600000) * 10) / 10 + 24,\n      PublishPeriodSec: period, Provisioned: 1, ErrorCode: 0, ErrorMsg: \"SUCCESS\"\n    }\n  });\n});\nflow.set(\"autoHeartbeat\", state);\nreturn [out];",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 240,
+        "wires": [
+            [
+                "out-auto"
+            ]
+        ]
+    },
+    {
+        "id": "fn-auto-ir",
+        "type": "function",
+        "z": "tab-auto",
+        "name": "IR AC reports",
+        "func": "// Auto traffic (local test data, local broker only). Values of config/app-settings.json (autoTraffic, presence):\nconst SETTINGS = {\"faultsEnabled\":true,\"meterFaultEveryMin\":7,\"silentDeviceEveryMin\":25,\"hazardEveryMin\":17,\"malformedEveryMin\":11,\"meterOfflineAfterSec\":180,\"acOfflineAfterSec\":360,\"meterPublishPeriodSec\":60};\n// IR AC reports every AC heartbeat period: packet 104 for an AC on an IR node (no slave address) and packet 4 for the AC on\n// the gateway itself (no node serial). Every sixth report is sent in the acknowledgement form (113 and 13) instead.\n// The 5-minute period is the firmware answer F1; which packet carries it is open question F6.\nconst UNITS = [{\"gw\":\"GWY00013\",\"node\":\"NODE00031\",\"el\":31,\"slave\":1,\"label\":\"Server room AC\",\"set\":22,\"hazardMax\":30,\"silentKey\":\"NODE00031\",\"hazardKey\":\"NODE00031/1\"},{\"gw\":\"GWY00014\",\"node\":\"NODE00032\",\"el\":32,\"slave\":1,\"label\":\"Cafeteria AC\",\"set\":24,\"hazardMax\":30,\"silentKey\":\"NODE00032\",\"hazardKey\":\"NODE00032/1\"},{\"gw\":\"GWY00015\",\"node\":\"NODE00033\",\"el\":33,\"slave\":1,\"label\":\"Workshop AC\",\"set\":25,\"hazardMax\":30,\"silentKey\":\"NODE00033\",\"hazardKey\":\"NODE00033/1\"},{\"gw\":\"GWY00013\",\"node\":null,\"el\":null,\"slave\":1,\"label\":\"Lobby AC (gateway)\",\"set\":23,\"hazardMax\":30,\"silentKey\":\"GWY00013/gateway\",\"hazardKey\":\"GWY00013/gateway/1\"}];\nconst faults = flow.get(\"autoFaults\") || {};\nconst rand = (min, max) => min + Math.random() * (max - min);\nconst state = flow.get(\"autoIr\") || {};\nconst runs = (flow.get(\"autoIrRuns\") || 0) + 1;\nflow.set(\"autoIrRuns\", runs);\nconst ackStyle = runs % 6 === 0;\nconst silentKey = faults.silent && faults.silent.kind === \"ir\" && (faults.tick || 0) < faults.silent.untilTick ? faults.silent.key : null;\nconst out = [];\nUNITS.forEach((unit) => {\n  const s = state[unit.hazardKey] || { seq: 0, set: unit.set, room: unit.set + 1, on: true };\n  s.seq = (s.seq % 65535) + 1;\n  if (Math.random() < 0.15) s.set = Math.min(32, Math.max(18, s.set + (Math.random() < 0.5 ? -1 : 1)));\n  if (Math.random() < 0.08) s.on = !s.on;\n  s.room = Math.round((s.room + ((s.on ? s.set : 29) - s.room) * 0.5 + rand(-0.4, 0.4)) * 10) / 10;\n  state[unit.hazardKey] = s;\n  if (unit.silentKey === silentKey) return;\n  const room = faults.hazard === unit.hazardKey ? unit.hazardMax + 3 : s.room;\n  const currACState = {\n    Power: s.on ? 1 : 0, Mode: \"Cool\", FanSpeed: Math.floor(rand(0, 4)), Temperature: s.set,\n    \"AmbientTemperature(Digital)\": Math.round(room * 10), \"AmbientTemperature(Analog)\": room,\n    SwingH: 0, SwingV: 0, OnTimer: 0, OffTimer: 0, Locking: 0, TempLockUpLimit: 30, TempLockLowLimit: 18\n  };\n  let payload;\n  if (unit.node === null) {\n    payload = ackStyle\n      ? { JsonPacketID: 13, MsgSeqNo: s.seq, GwySerNo: unit.gw, ErrorCode: 0, ErrorMsg: \"SUCCESS\", currACState }\n      : { JsonPacketID: 4, GwySerNo: unit.gw, currACState };\n  } else {\n    const device = { GwySerNo: unit.gw, NodeSerNo: unit.node, ElementAddr: unit.el, RSSI_dBm: -Math.round(rand(50, 70)) };\n    payload = ackStyle\n      ? Object.assign({ JsonPacketID: 113, MsgSeqNo: s.seq }, device, { ErrorCode: 0, ErrorMsg: \"SUCCESS\", currACState })\n      : Object.assign({ JsonPacketID: 104 }, device, { currACState });\n  }\n  out.push({ topic: unit.gw + \"/message\", payload });\n});\nflow.set(\"autoIr\", state);\nreturn [out];",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 290,
+        "wires": [
+            [
+                "out-auto"
+            ]
+        ]
+    },
+    {
+        "id": "out-auto",
+        "type": "mqtt out",
+        "z": "tab-auto",
+        "name": "publish to local broker",
+        "topic": "",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "broker-local",
+        "x": 900,
+        "y": 160,
+        "wires": []
+    }
 ]

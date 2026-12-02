@@ -18,11 +18,13 @@ describe("application settings (config/app-settings.json)", () => {
     expect(settings.commands).toEqual({ retries: 0, timeoutMs: 30000 });
     expect(settings.alerts).toEqual({
       engineIntervalSec: 60,
-      filterCleaningIntervalDays: 365,
       hazardTemperatureMinC: 10,
       hazardTemperatureMaxC: 40,
     });
+    // Client answer C1: default 30 days, Upcoming within 7 days, Delayed up to 7 days late, then Missed.
+    expect(settings.filterCleaning).toEqual({ defaultIntervalDays: 30, upcomingWithinDays: 7, missedAfterDaysLate: 7 });
     expect(settings.ingest).toEqual({ duplicateWindowHours: 24 });
+    expect(settings.autoTraffic).toEqual({ faultsEnabled: true, meterFaultEveryMin: 7, silentDeviceEveryMin: 25, hazardEveryMin: 17, malformedEveryMin: 11 });
     expect(settings.reports).toEqual({ timeZone: "Asia/Kolkata", maxRangeDays: 366 });
   });
 
@@ -46,6 +48,9 @@ describe("application settings (config/app-settings.json)", () => {
     expect(() => parseAppSettings({ ...base, commands: { retries: 1 } })).toThrow(/commands.timeoutMs/);
     expect(() => parseAppSettings({ ...base, reports: { ...base.reports, timeZone: "" } })).toThrow(/reports.timeZone/);
     expect(() => readAppSettings({ COMMAND_RETRIES: "many" })).toThrow(/COMMAND_RETRIES/);
+    expect(() => parseAppSettings({ ...base, autoTraffic: { ...base.autoTraffic, malformedEveryMin: 0 } })).toThrow(/autoTraffic.malformedEveryMin/);
+    expect(() => parseAppSettings({ ...base, autoTraffic: { ...base.autoTraffic, faultsEnabled: "yes" } })).toThrow(/autoTraffic.faultsEnabled/);
+    expect(() => parseAppSettings({ ...base, filterCleaning: { ...base.filterCleaning, defaultIntervalDays: 0 } })).toThrow(/filterCleaning.defaultIntervalDays/);
   });
 
   it("refuses an AC offline time that is not longer than the heartbeat", () => {
@@ -55,7 +60,7 @@ describe("application settings (config/app-settings.json)", () => {
 
   it("keeps the values the client gave for modules not built yet, clearly apart", () => {
     const planned = readAppSettings({}).planned;
-    expect(planned.filterCleaning).toEqual({ defaultIntervalDays: 30, upcomingWithinDays: 7, missedAfterDaysLate: 7 });
+    expect(planned).not.toHaveProperty("filterCleaning");
     expect(planned.co2).toEqual({ emissionFactorKgPerKwh: 0.716, source: "CEA grid emission factor (provisional, to be validated)" });
     expect(planned.abnormalConsumptionDeviationPercent).toEqual({ warning: 10, high: 20, critical: 30 });
   });

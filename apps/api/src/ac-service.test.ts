@@ -31,6 +31,7 @@ const NO_DETAILS = {
   hazardMaxTemp: null,
   tempLock: false,
   filterCleaningDate: null,
+  filterCleaningIntervalDays: null,
 };
 
 const FULL_DETAILS = {
@@ -42,6 +43,7 @@ const FULL_DETAILS = {
   hazardMaxTemp: 32,
   tempLock: true,
   filterCleaningDate: "2026-11-01",
+  filterCleaningIntervalDays: 45,
 };
 
 const body = (overrides: Record<string, unknown> = {}) => ({
@@ -61,6 +63,43 @@ describe("registering an AC without a slave address (the Figma form picks a Seri
     const view = await service.create(admin, withoutSlave);
     expect(view.id).toBe("ac-GWY00013-NODE00001-1");
     expect(view.slaveAddress).toBe(1);
+  });
+});
+
+describe("an AC attached to the gateway itself (the node serial is optional, firmware answer F3)", () => {
+  const gatewayAc = (overrides: Record<string, unknown> = {}) => {
+    const { NodeSerNo: _omitted, SlaveAddr: _slave, ...rest } = body({ name: "Lobby AC", ...overrides });
+    return rest;
+  };
+
+  it("registers without a node serial: no node in the id, nodeSerial null, slave address 1", async () => {
+    const { service } = setup();
+    const view = await service.create(admin, gatewayAc());
+    expect(view).toMatchObject({ id: "ac-GWY00013-1", gatewaySerial: "GWY00013", nodeSerial: null, slaveAddress: 1 });
+    expect((await service.list(admin)).map((unit) => unit.nodeSerial)).toEqual([null]);
+  });
+
+  it("treats an explicit null node serial like a missing one, but still refuses a blank text", async () => {
+    const { service } = setup();
+    await expect(service.create(admin, { ...gatewayAc(), NodeSerNo: null })).resolves.toMatchObject({ nodeSerial: null });
+    const { service: other } = setup();
+    expect((await rejection(other.create(admin, { ...gatewayAc(), NodeSerNo: "  " }))).message).toContain("NodeSerNo");
+  });
+
+  it("allows only one AC on the gateway itself per slave address (409)", async () => {
+    const { service } = setup();
+    await service.create(admin, gatewayAc());
+    expect((await rejection(service.create(admin, gatewayAc({ name: "Second" })))).status).toBe(409);
+    await expect(service.create(admin, gatewayAc({ name: "Other gateway", siteId: "site-002", GwySerNo: "GWY00014" }))).resolves.toMatchObject({ id: "ac-GWY00014-1" });
+  });
+
+  it("offers 'the gateway itself' for each gateway of the caller's sites, until an AC uses it", async () => {
+    const { service } = setup();
+    const offered = async (claims: Claims) =>
+      (await service.availableNodes(claims)).filter((option) => option.NodeSerNo === null).map((option) => option.GwySerNo + "/" + option.NodeType + "/" + option.siteName);
+    expect(await offered(admin)).toEqual(["GWY00013/0/Sample Office", "GWY00014/0/Sample Mall"]);
+    await service.create(admin, gatewayAc());
+    expect(await offered(admin)).toEqual(["GWY00014/0/Sample Mall"]);
   });
 });
 
@@ -89,7 +128,7 @@ describe("AC nodes offered in the Serial No dropdown", () => {
 
   it("lists provisioned IR AC nodes and RS485 nodes (for Suman controllers), not other companies, with type and address", async () => {
     const { service } = withNodes();
-    const options = await service.availableNodes(admin);
+    const options = (await service.availableNodes(admin)).filter((option) => option.NodeSerNo !== null);
     expect(options.map((option) => option.NodeSerNo)).toEqual(["METER-NODE", "NODE00001", "NODE00002", "NODE00004"]);
     expect(options.find((option) => option.NodeSerNo === "NODE00001")).toEqual({
       GwySerNo: "GWY00013",
@@ -105,7 +144,7 @@ describe("AC nodes offered in the Serial No dropdown", () => {
   it("stops offering an IR AC node once an enabled AC uses it", async () => {
     const { service } = withNodes();
     await service.create(admin, body({ NodeSerNo: "NODE00001" }));
-    const options = await service.availableNodes(admin);
+    const options = (await service.availableNodes(admin)).filter((option) => option.NodeSerNo !== null);
     expect(options.map((option) => option.NodeSerNo)).toEqual(["METER-NODE", "NODE00002", "NODE00004"]);
   });
 
@@ -148,6 +187,7 @@ describe("registering an AC unit", () => {
       slaveAddress: 3,
       location: { label: "Pune HQ, 2nd floor", lat: 18.5204, lng: 73.8567 },
       details: NO_DETAILS,
+      filterCleaning: { intervalDays: 30, nextDue: null, status: null, daysUntilDue: null, daysLate: 0 },
       online: false,
       lastSeenAt: null,
       state: null,
@@ -427,5 +467,86 @@ describe("AC unit details", () => {
       details: { ...FULL_DETAILS, make: "Voltas", tempLock: false },
     });
     expect(changed.details).toEqual({ ...FULL_DETAILS, make: "Voltas", tempLock: false });
+  });
+});
+
+describe("filter cleaning schedule (client answer C1)", () => {
+  async function withUnit(details: Record<string, unknown> = { filterCleaningDate: "2026-11-01" }) {
+    const ctx = setup();
+    const unit = await ctx.service.create(admin, body({ details }));
+    return { ...ctx, unit };
+  }
+
+  it("shows the next due date and the status from the last cleaning and the default interval of 30 days", async () => {
+    const { unit } = await withUnit();
+    // Cleaned 1 November, every 30 days: due 1 December; on 23 November it is 8 days away, so Completed.
+    expect(unit.filterCleaning).toEqual({ intervalDays: 30, nextDue: "2026-12-01", status: "completed", daysUntilDue: 8, daysLate: 0 });
+  });
+
+  it("uses the AC's own interval when one is set, and keeps it among the details", async () => {
+    const { unit } = await withUnit({ filterCleaningDate: "2026-11-01", filterCleaningIntervalDays: 20 });
+    expect(unit.details.filterCleaningIntervalDays).toBe(20);
+    expect(unit.filterCleaning).toEqual({ intervalDays: 20, nextDue: "2026-11-21", status: "delayed", daysUntilDue: -2, daysLate: 2 });
+  });
+
+  it("has an interval but no due date or status until a cleaning is recorded", async () => {
+    const { unit } = await withUnit({});
+    expect(unit.filterCleaning).toEqual({ intervalDays: 30, nextDue: null, status: null, daysUntilDue: null, daysLate: 0 });
+  });
+
+  it.each([
+    ["an interval of 0", { filterCleaningIntervalDays: 0 }],
+    ["a fractional interval", { filterCleaningIntervalDays: 2.5 }],
+    ["an interval over 3650 days", { filterCleaningIntervalDays: 4000 }],
+  ])("rejects %s with a 400 that names the field", async (_label, details) => {
+    const { service } = setup();
+    const error = await rejection(service.create(admin, body({ details })));
+    expect(error.status).toBe(400);
+    expect(error.message).toContain("filterCleaningIntervalDays");
+  });
+
+  it("records a cleaning with its date, technician and remarks, moves the cleaning date and keeps the history, newest first", async () => {
+    const { service, unit } = await withUnit();
+    const first = await service.recordFilterCleaning(admin, unit.id, { cleanedOn: "2026-11-10", technician: "R. Kumar", remarks: "Washed and refitted" });
+    expect(first.details.filterCleaningDate).toBe("2026-11-10");
+    expect(first.filterCleaning).toMatchObject({ nextDue: "2026-12-10", status: "completed" });
+    await service.recordFilterCleaning(admin, unit.id, { cleanedOn: "2026-11-20", technician: "S. Rao" });
+    const history = await service.filterCleanings(admin, unit.id);
+    expect(history.map((row) => [row.cleanedOn, row.technician, row.remarks])).toEqual([
+      ["2026-11-20", "S. Rao", ""],
+      ["2026-11-10", "R. Kumar", "Washed and refitted"],
+    ]);
+    expect((await service.get(admin, unit.id)).details.filterCleaningDate).toBe("2026-11-20");
+  });
+
+  it("never moves the cleaning date back when an older cleaning is entered late", async () => {
+    const { service, unit } = await withUnit({ filterCleaningDate: "2026-11-15" });
+    const view = await service.recordFilterCleaning(admin, unit.id, { cleanedOn: "2026-11-02", technician: "R. Kumar" });
+    expect(view.details.filterCleaningDate).toBe("2026-11-15");
+    expect((await service.filterCleanings(admin, unit.id)).map((row) => row.cleanedOn)).toEqual(["2026-11-02"]);
+  });
+
+  it.each([
+    ["a missing technician", { cleanedOn: "2026-11-10", technician: " " }, "technician"],
+    ["a technician name over 60 characters", { cleanedOn: "2026-11-10", technician: "t".repeat(61) }, "technician"],
+    ["remarks over 300 characters", { cleanedOn: "2026-11-10", technician: "R", remarks: "r".repeat(301) }, "remarks"],
+    ["a date in the future", { cleanedOn: "2026-11-24", technician: "R" }, "cleanedOn"],
+    ["a date that is not YYYY-MM-DD", { cleanedOn: "10/11/2026", technician: "R" }, "cleanedOn"],
+  ])("rejects a cleaning with %s", async (_label, record, field) => {
+    const { service, unit } = await withUnit();
+    const error = await rejection(service.recordFilterCleaning(admin, unit.id, record));
+    expect(error.status).toBe(400);
+    expect(error.message).toContain(field);
+    expect(await service.filterCleanings(admin, unit.id)).toEqual([]);
+  });
+
+  it("lets site managers record for their own sites, not viewers, and hides other sites' units", async () => {
+    const { service, unit } = await withUnit();
+    const record = { cleanedOn: "2026-11-10", technician: "R. Kumar" };
+    await expect(service.recordFilterCleaning(manager, unit.id, record)).resolves.toMatchObject({ id: unit.id });
+    expect((await rejection(service.recordFilterCleaning(viewer, unit.id, record))).status).toBe(403);
+    expect((await rejection(service.recordFilterCleaning(admin, "ac-missing", record))).status).toBe(404);
+    const other = await service.create(admin, body({ siteId: "site-002", GwySerNo: "GWY00014", NodeSerNo: "NODE00002", SlaveAddr: 1 }));
+    expect((await rejection(service.recordFilterCleaning(manager, other.id, record))).status).toBe(404);
   });
 });

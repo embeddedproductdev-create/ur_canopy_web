@@ -118,7 +118,8 @@ function getAcIdentity(packet: DevicePacket): AcUnitIdentity {
   }
   return {
     GwySerNo,
-    NodeSerNo: typeof NodeSerNo === "string" ? NodeSerNo : GwySerNo,
+    // The node serial is optional (an AC on the gateway itself has none): never invent one.
+    ...(typeof NodeSerNo === "string" ? { NodeSerNo } : {}),
     ...(typeof SlaveAddr === "string" || typeof SlaveAddr === "number" ? { SlaveAddr } : {}),
   };
 }

@@ -17,3 +17,7 @@ screenshots/
 CLAUDE.md
 # MongoDB backups made by scripts/mongo-backup.sh (real data, never commit)
 backups/
+
+# Node-RED writes a backup next to the flows file on every Deploy
+infra/node-red/.flows.json.backup
+infra/node-red/flows.json.$$$

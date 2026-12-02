@@ -42,6 +42,8 @@ class FakeEnergyData implements EnergyDataPort {
   readonly getAcUnits = (): Observable<readonly AcUnit[]> => of([]);
   readonly saveAcUnit = (): Observable<AcUnit> => throwError(() => new Error("not used here"));
   readonly removeAcUnit = (): Observable<void> => of(undefined);
+  readonly getFilterCleanings = (): Observable<readonly never[]> => of([]);
+  readonly recordFilterCleaning = (): Observable<never> => throwError(() => new Error("not used here"));
   readonly saveSite = (): Observable<Site> => throwError(() => new Error("not used here"));
   readonly removeSite = (): Observable<void> => of(undefined);
   readonly getHealth = (): Observable<SystemHealth> =>

@@ -5,6 +5,8 @@ import type {
   AcUnit,
   AcUnitInput,
   AlertStatus,
+  FilterCleaning,
+  FilterCleaningInput,
   AnalyticsData,
   AnalyticsFilters,
   ComparisonResult,
@@ -68,6 +70,10 @@ export interface EnergyDataPort {
   /** Registers a unit (no id) or renames/moves one (with its id). Errors carry the API's message. */
   saveAcUnit(scope: DataScope, input: AcUnitInput, acId?: string): Observable<AcUnit>;
   removeAcUnit(scope: DataScope, acId: string): Observable<void>;
+  /** The recorded filter cleanings of an AC, newest first. */
+  getFilterCleanings(scope: DataScope, acId: string): Observable<readonly FilterCleaning[]>;
+  /** Records a filter cleaning; answers the AC with its new schedule. Errors carry the API's message. */
+  recordFilterCleaning(scope: DataScope, acId: string, input: FilterCleaningInput): Observable<AcUnit>;
   /** Never errors: an unreachable API is reported as status "unreachable". */
   getHealth(): Observable<SystemHealth>;
 }

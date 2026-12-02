@@ -12,6 +12,7 @@ const collections = {
   ac_units: "updatedAt",
   ac_state_events: "receivedAt",
   alerts: "createdAt",
+  filter_cleanings: "createdAt",
   dead_letters: "receivedAt",
   packet_dedup: "receivedAt"
 };
@@ -124,6 +125,10 @@ database.ac_units.createIndex(
 database.ac_state_events.createIndex(
   { tenantId: 1, siteId: 1, deviceId: 1, receivedAt: -1 },
   { name: "ac_state_device_time" }
+);
+database.filter_cleanings.createIndex(
+  { tenantId: 1, acId: 1, cleanedOn: -1 },
+  { name: "filter_cleaning_history" }
 );
 
 print(`MongoDB ${dbName} collections and indexes are ready.`);

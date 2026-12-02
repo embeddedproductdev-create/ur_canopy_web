@@ -103,7 +103,7 @@
             <app-apex-view [options]="savedOptions()" />
           } @else {
             <div class="ghost-chart ghost-months" aria-hidden="true"><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div>
-            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs the client baseline and tariff (open question C3).' }" />
+            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs the approved baseline and tariff of each site (client answer C3, not built yet).' }" />
           }
         </article>
 
@@ -118,7 +118,7 @@
             <app-apex-view [options]="co2Options()" />
           } @else {
             <div class="ghost-chart ghost-months" aria-hidden="true"><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div>
-            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs the client emission factor (open question C4).' }" />
+            <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs the energy saved and the emission factor (client answer C4, not built yet).' }" />
           }
         </article>
 
@@ -206,7 +206,7 @@
           </ul>
           <app-apex-view class="donut-chart" [options]="donutChart()" />
         } @else {
-          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs the agreed Delayed and Missed day limits (open question C1).' }" />
+          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Enter the filter cleaning date in the AC details (Settings).' }" />
         }
       </section>
     </article>
@@ -320,7 +320,7 @@
             <thead><tr><th>location wise</th><th>CO2 Reduction (tons)</th><th>Energy Saved in INR</th></tr></thead>
             <tbody></tbody>
           </table>
-          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs the client baseline, tariff and emission factor (open questions C3 and C4).' }" />
+          <ng-container *ngTemplateOutlet="notAvailable; context: { reason: 'Needs the energy saved and the emission factor (client answers C3 and C4, not built yet).' }" />
         }
       </article>
     </div>

@@ -73,16 +73,7 @@ const NAVIGATION: readonly NavigationItem[] = [
   { label: "Analytics", path: "/analytics", icon: "fa-chart-column", roles: allRoles },
   { label: "Alerts", path: "/alerts", icon: "fa-triangle-exclamation", roles: allRoles },
   { label: "Users", path: "/users", icon: "fa-user", roles: admins, disabled: true },
-  { label: "Settings",
-    path: "/settings/ac",
-    icon: "fa-gear",
-    roles: admins,
-    activePrefix: "/settings",
-    children: [
-      { label: "Meters", path: "/settings/meters", roles: admins },
-      { label: "AC list", path: "/settings/ac", roles: admins }
-    ]
-  },
+  { label: "Settings", path: "/settings/ac", icon: "fa-gear", roles: admins, activePrefix: "/settings" },
   { label: "Testing", path: "/testing", icon: "fa-flask", roles: ["platform_admin"] }
 ];
 

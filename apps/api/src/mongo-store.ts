@@ -36,6 +36,7 @@ import type {
   Claims,
   CommandRecord,
   CommandStatus,
+  FilterCleaningRecord,
   MeterRecord,
 } from "./types.js";
 
@@ -77,7 +78,7 @@ function toAcUnit(doc: Document): AcUnitRecord {
     siteId: String(doc.siteId),
     name: String(doc.name ?? doc.acId),
     GwySerNo: String(doc.GwySerNo),
-    NodeSerNo: String(doc.NodeSerNo),
+    ...(typeof doc.NodeSerNo === "string" ? { NodeSerNo: doc.NodeSerNo } : {}),
     SlaveAddr: Number(doc.SlaveAddr),
     location: {
       label: typeof location.label === "string" ? location.label : "",
@@ -183,6 +184,7 @@ export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStor
     private readonly meterStatus: Collection,
     private readonly acUnits: Collection,
     private readonly acEvents: Collection,
+    private readonly filterCleanings: Collection,
   ) {}
 
   static async connect(uri: string): Promise<MongoMeterStore> {
@@ -202,6 +204,7 @@ export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStor
       database.collection("meter_status"),
       database.collection("ac_units"),
       database.collection("ac_state_events"),
+      database.collection("filter_cleanings"),
     );
     await store.nodeSequences.createIndex(
       { GwySerNo: 1, NodeSerNo: 1 },
@@ -340,6 +343,14 @@ export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStor
     };
   }
 
+  async listGateways(tenantId: string, siteIds: readonly string[] | null): Promise<GatewayRecord[]> {
+    const gateways = await this.gateways
+      .find({ tenantId, ...(siteIds === null ? {} : { siteId: { $in: [...siteIds] } }) })
+      .sort({ GwySerNo: 1 })
+      .toArray();
+    return gateways.map((gateway) => ({ tenantId, GwySerNo: String(gateway.GwySerNo), siteId: String(gateway.siteId) }));
+  }
+
   async findGateway(tenantId: string, GwySerNo: string): Promise<GatewayRecord | null> {
     const gateway = await this.gateways.findOne({ tenantId, GwySerNo });
     return gateway
@@ -373,9 +384,10 @@ export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStor
   async findAcUnitBySlot(
     tenantId: string,
     GwySerNo: string,
-    NodeSerNo: string,
+    NodeSerNo: string | null,
     SlaveAddr: number,
   ): Promise<AcUnitRecord | null> {
+    // A null filter also matches a unit stored without a node serial.
     const unit = await this.acUnits.findOne({ tenantId, GwySerNo, NodeSerNo, SlaveAddr });
     return unit ? toAcUnit(unit) : null;
   }
@@ -402,6 +414,23 @@ export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStor
       { returnDocument: "after" },
     );
     return updated ? toAcUnit(updated) : null;
+  }
+
+  async insertFilterCleaning(record: FilterCleaningRecord): Promise<void> {
+    await this.filterCleanings.insertOne({ ...record });
+  }
+
+  async listFilterCleanings(tenantId: string, acId: string): Promise<FilterCleaningRecord[]> {
+    const rows = await this.filterCleanings.find({ tenantId, acId }).sort({ cleanedOn: -1, createdAt: -1 }).toArray();
+    return rows.map((row) => ({
+      tenantId,
+      siteId: String(row.siteId),
+      acId,
+      cleanedOn: String(row.cleanedOn),
+      technician: String(row.technician),
+      remarks: typeof row.remarks === "string" ? row.remarks : "",
+      createdAt: row.createdAt instanceof Date ? row.createdAt : new Date(0),
+    }));
   }
 
   async listSites(claims: Claims): Promise<SiteInfo[]> {
@@ -568,7 +597,7 @@ export class MongoMeterStore implements MeterStore, CommandWatcher, InsightsStor
       this.nodes.find(nodeFilter).sort({ GwySerNo: 1, NodeSerNo: 1 }).toArray(),
       this.acUnits.find({ tenantId, enabled: true }).toArray(),
     ]);
-    const used = new Set(units.map((unit) => `${unit.GwySerNo}|${unit.NodeSerNo}`));
+    const used = new Set(units.map((unit) => `${unit.GwySerNo}|${unit.NodeSerNo ?? ""}`));
     return nodes
       // An RS485 node stays on offer: several devices share it, told apart by slave address.
       .filter((node) => node.NodeType === 1 || !used.has(`${node.GwySerNo}|${node.NodeSerNo}`))

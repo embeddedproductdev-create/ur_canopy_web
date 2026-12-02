@@ -5,6 +5,7 @@ import type {
   Claims,
   CommandRecord,
   CommandStatus,
+  FilterCleaningRecord,
   MeterRecord,
 } from "./types.js";
 
@@ -141,7 +142,8 @@ export type AcUnitPatch = Partial<Pick<AcUnitRecord, "name" | "location" | "deta
  */
 export interface AcNodeOption {
   GwySerNo: string;
-  NodeSerNo: string;
+  /** Null for "the gateway itself": an AC with no node serial. */
+  NodeSerNo: string | null;
   ElementAddr: number | null;
   NodeType: 0 | 1;
   siteId: string;
@@ -171,11 +173,17 @@ export interface AcStore {
   /** An enabled unit by id. */
   getAcUnit(tenantId: string, acId: string): Promise<AcUnitRecord | null>;
   /** A unit by its device slot, whether or not it was removed (so it can be re-activated). */
-  findAcUnitBySlot(tenantId: string, GwySerNo: string, NodeSerNo: string, SlaveAddr: number): Promise<AcUnitRecord | null>;
+  findAcUnitBySlot(tenantId: string, GwySerNo: string, NodeSerNo: string | null, SlaveAddr: number): Promise<AcUnitRecord | null>;
+  /** The gateways of a company (those of the given sites when `siteIds` is not null), by serial. */
+  listGateways(tenantId: string, siteIds: readonly string[] | null): Promise<GatewayRecord[]>;
   /** False when the unit's id or device slot already exists. */
   insertAcUnit(unit: AcUnitRecord): Promise<boolean>;
   /** Null when the unit does not exist. */
   updateAcUnit(tenantId: string, acId: string, patch: AcUnitPatch, at: Date): Promise<AcUnitRecord | null>;
+  /** Adds one cleaning to the history of an AC. */
+  insertFilterCleaning(record: FilterCleaningRecord): Promise<void>;
+  /** The recorded cleanings of an AC, newest cleaning first. */
+  listFilterCleanings(tenantId: string, acId: string): Promise<FilterCleaningRecord[]>;
 }
 
 /** What the alert engine needs to write: alerts and the mark on a failed command that it has been alerted. */

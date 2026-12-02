@@ -4,7 +4,7 @@ import { Observable, of, throwError } from "rxjs";
 import { AuthService } from "../../core/auth.service";
 import { ENERGY_DATA } from "../../core/data/data.providers";
 import type { EnergyDataPort } from "../../core/data/energy-data.port";
-import type { AcNodeOption, AcUnit, AcUnitInput, Site } from "../../core/models";
+import type { AcNodeOption, AcUnit, AcUnitInput, FilterCleaning, FilterCleaningInput, Site } from "../../core/models";
 import { AcListComponent } from "./ac-list.component";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -23,7 +23,8 @@ const RECEPTION: AcUnit = {
   nodeSerial: "NODE00021",
   slaveAddress: 1,
   location: { label: "Pune Office, ground floor", lat: 18.5204, lng: 73.8567 },
-  details: { make: "Samsung", type: "Ductable", tonnage: 1.5, deviceType: "Device 1", hazardMinTemp: 16, hazardMaxTemp: 32, tempLock: true, filterCleaningDate: "2026-11-01" },
+  details: { make: "Samsung", type: "Ductable", tonnage: 1.5, deviceType: "Device 1", hazardMinTemp: 16, hazardMaxTemp: 32, tempLock: true, filterCleaningDate: "2026-11-01", filterCleaningIntervalDays: null },
+  filterCleaning: { intervalDays: 30, nextDue: "2026-12-01", status: "delayed", daysUntilDue: -3, daysLate: 3 },
   online: true,
   lastSeenAt: minutesAgo(2),
   state: { power: "ON", mode: "COOL", setTemperature: 23, roomTemperature: 23.4, fanSpeed: "AUTO", ambientTemperature: 29 }
@@ -69,6 +70,14 @@ class FakePort {
   saveAcUnit = (_scope: unknown, input: AcUnitInput, acId?: string): Observable<AcUnit> => {
     this.saved.push({ input, acId });
     return this.saveError ? throwError(() => this.saveError) : of({ ...RECEPTION, name: input.name, id: acId ?? "ac-new" });
+  };
+  cleanings: readonly FilterCleaning[] = [];
+  recorded: Array<{ acId: string; input: FilterCleaningInput }> = [];
+  recordError: Error | null = null;
+  getFilterCleanings = (_scope: unknown, _acId: string): Observable<readonly FilterCleaning[]> => of(this.cleanings);
+  recordFilterCleaning = (_scope: unknown, acId: string, input: FilterCleaningInput): Observable<AcUnit> => {
+    this.recorded.push({ acId, input });
+    return this.recordError ? throwError(() => this.recordError) : of(RECEPTION);
   };
   removeAcUnit = (_scope: unknown, acId: string): Observable<void> => {
     this.removed.push(acId);
@@ -136,7 +145,28 @@ describe("AcListComponent", () => {
       expect(text(root, ".hazard-max")).toBe("32");
       expect(text(root, ".hazard-min")).toBe("16");
       const days = Math.max(0, Math.floor((Date.now() - Date.parse("2026-11-01T00:00:00Z")) / 86_400_000));
-      expect(root.querySelector<HTMLInputElement>(".clean-filter-value")?.value).toBe(`${days}/365`);
+      // The default interval of config/app-settings.json is 30 days (client answer C1).
+      expect(root.querySelector<HTMLInputElement>(".clean-filter-value")?.value).toBe(`${days}/30`);
+    });
+
+    it("counts the filter days against the AC's own cleaning interval and shows the cleaning status", () => {
+      port.units = [{ ...RECEPTION, filterCleaning: { intervalDays: 45, nextDue: "2026-12-16", status: "completed", daysUntilDue: 12, daysLate: 0 } }, ATRIUM];
+      const { root } = render();
+      expect(root.querySelector<HTMLInputElement>(".clean-filter-value")?.value).toMatch(/\/45$/);
+      expect(text(root, ".filter-status")).toBe("Completed · next due 16 Dec 2026");
+    });
+
+    it("words each cleaning status, with how many days late a Delayed or Missed filter is", () => {
+      const statusOf = (filterCleaning: NonNullable<AcUnit["filterCleaning"]>) => {
+        TestBed.resetTestingModule();
+        port.units = [{ ...RECEPTION, filterCleaning }, ATRIUM];
+        return text(render().root, ".filter-status");
+      };
+      expect(statusOf({ intervalDays: 30, nextDue: "2026-12-01", status: "upcoming", daysUntilDue: 3, daysLate: 0 })).toBe("Upcoming · due 1 Dec 2026");
+      expect(statusOf({ intervalDays: 30, nextDue: "2026-12-01", status: "due_today", daysUntilDue: 0, daysLate: 0 })).toBe("Due today");
+      expect(statusOf({ intervalDays: 30, nextDue: "2026-12-01", status: "delayed", daysUntilDue: -3, daysLate: 3 })).toBe("Delayed · 3 days late");
+      expect(statusOf({ intervalDays: 30, nextDue: "2026-12-01", status: "missed", daysUntilDue: -9, daysLate: 9 })).toBe("Missed · 9 days late");
+      expect(statusOf({ intervalDays: 30, nextDue: null, status: null, daysUntilDue: null, daysLate: 0 })).toBe("No cleaning recorded");
     });
 
     it("shows another AC's details when its row is chosen, with a dash for what was never recorded", () => {
@@ -146,7 +176,7 @@ describe("AcListComponent", () => {
       expect(text(root, ".detail-name")).toBe("Atrium AC");
       expect(text(root, ".detail-model .detail-value")).toBe("—");
       expect(text(root, ".hazard-max")).toBe("—");
-      expect(root.querySelector<HTMLInputElement>(".clean-filter-value")?.value).toBe("—/365");
+      expect(root.querySelector<HTMLInputElement>(".clean-filter-value")?.value).toBe("—/30");
     });
 
     it("narrows the list to one location with the location filter", () => {
@@ -170,26 +200,82 @@ describe("AcListComponent", () => {
       expect(root.querySelector(".row-menu a.menu-report")).toBeNull();
     });
 
-    it("resets the filter counter after confirmation: the cleaning date becomes today and the rest is kept", () => {
-      const { fixture, root } = render();
-      click(root, ".filter-reset");
-      fixture.detectChanges();
-      expect(port.saved).toHaveSize(0);
-      click(root, ".confirm-yes");
-      fixture.detectChanges();
-      expect(port.saved).toHaveSize(1);
-      expect(port.saved[0]?.acId).toBe(RECEPTION.id);
-      expect(port.saved[0]?.input.details).toEqual({ ...RECEPTION.details!, filterCleaningDate: new Date().toISOString().slice(0, 10) });
-    });
+    describe("recording a filter cleaning (client answer C1)", () => {
+      const fill = (root: HTMLElement, selector: string, value: string) => {
+        const field = root.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;
+        field.value = value;
+        field.dispatchEvent(new Event("input"));
+      };
+      const today = () => new Date().toISOString().slice(0, 10);
 
-    it("does not reset anything when the confirmation is cancelled", () => {
-      const { fixture, root } = render();
-      click(root, ".filter-reset");
-      fixture.detectChanges();
-      click(root, ".confirm-no");
-      fixture.detectChanges();
-      expect(port.saved).toHaveSize(0);
-      expect(root.querySelector("app-confirm-dialog")).toBeNull();
+      it("opens a form for the date (today), the technician and remarks, without sending anything yet", () => {
+        const { fixture, root } = render();
+        click(root, ".filter-record");
+        fixture.detectChanges();
+        expect(root.querySelector(".modal-dialog")).not.toBeNull();
+        expect(root.querySelector<HTMLInputElement>(".cleaning-date")?.value).toBe(today());
+        expect(port.recorded).toHaveSize(0);
+        expect(port.saved).toHaveSize(0);
+      });
+
+      it("needs the technician name before it sends", () => {
+        const { fixture, root } = render();
+        click(root, ".filter-record");
+        fixture.detectChanges();
+        click(root, ".cleaning-save");
+        fixture.detectChanges();
+        expect(port.recorded).toHaveSize(0);
+        expect(root.querySelector(".modal-dialog .validation-error")?.textContent).toContain("technician");
+      });
+
+      it("records the cleaning for the chosen AC with date, technician and remarks, then reloads the list", () => {
+        const { fixture, root } = render();
+        const loadsBefore = port.loads;
+        click(root, ".filter-record");
+        fixture.detectChanges();
+        fill(root, ".cleaning-technician", "R. Kumar");
+        fill(root, ".cleaning-remarks", "Washed and refitted");
+        fixture.detectChanges();
+        click(root, ".cleaning-save");
+        fixture.detectChanges();
+        expect(port.recorded).toEqual([{ acId: RECEPTION.id, input: { cleanedOn: today(), technician: "R. Kumar", remarks: "Washed and refitted" } }]);
+        expect(port.saved).toHaveSize(0);
+        expect(port.loads).toBeGreaterThan(loadsBefore);
+        expect(root.querySelector(".modal-dialog")).toBeNull();
+        expect(root.querySelector(".ac-message")?.textContent).toContain("filter cleaning recorded");
+      });
+
+      it("keeps the form open and shows the API's message when recording fails", () => {
+        port.recordError = new Error("cleanedOn cannot be in the future.");
+        const { fixture, root } = render();
+        click(root, ".filter-record");
+        fixture.detectChanges();
+        fill(root, ".cleaning-technician", "R. Kumar");
+        fixture.detectChanges();
+        click(root, ".cleaning-save");
+        fixture.detectChanges();
+        expect(root.querySelector(".modal-dialog .form-error")?.textContent).toContain("cannot be in the future");
+      });
+
+      it("closes the form without recording anything", () => {
+        const { fixture, root } = render();
+        click(root, ".filter-record");
+        fixture.detectChanges();
+        click(root, ".modal-close");
+        fixture.detectChanges();
+        expect(root.querySelector(".modal-dialog")).toBeNull();
+        expect(port.recorded).toHaveSize(0);
+      });
+
+      it("lists the cleaning history of the selected AC, newest first", () => {
+        port.cleanings = [
+          { cleanedOn: "2026-11-20", technician: "S. Rao", remarks: "", recordedAt: "2026-11-20T10:00:00.000Z" },
+          { cleanedOn: "2026-11-01", technician: "R. Kumar", remarks: "Washed", recordedAt: "2026-11-01T10:00:00.000Z" }
+        ];
+        const { root } = render();
+        const rows = Array.from(root.querySelectorAll(".cleaning-history li")).map((row) => row.textContent?.replace(/\s+/g, " ").trim());
+        expect(rows).toEqual(["20 Nov 2026 · S. Rao", "1 Nov 2026 · R. Kumar · Washed"]);
+      });
     });
 
     it("tells the user there are no units yet", () => {
@@ -216,7 +302,7 @@ describe("AcListComponent", () => {
         expect(root.querySelector(".add-ac")).withContext(role).toBeNull();
         expect(root.querySelector(".ac-edit")).withContext(role).toBeNull();
         expect(root.querySelector(".ac-remove")).withContext(role).toBeNull();
-        expect(root.querySelector(".filter-reset")).withContext(role).toBeNull();
+        expect(root.querySelector(".filter-record")).withContext(role).toBeNull();
         expect(root.querySelectorAll(".ac-row")).withContext(role).toHaveSize(2);
         fixture.detectChanges();
         expect(root.querySelector(".ac-menu-button")).withContext(role).toBeNull();

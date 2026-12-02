@@ -73,7 +73,7 @@ describe("ShellComponent blocked screens and header", () => {
     await TestBed.configureTestingModule({
       imports: [ShellComponent],
       providers: [
-        provideRouter([{ path: "alerts", children: [] }]),
+        provideRouter([{ path: "alerts", children: [] }, { path: "settings/ac", children: [] }, { path: "settings/meters", children: [] }]),
         provideAnimations(),
         { provide: ENERGY_DATA, useClass: MockEnergyDataService }
       ]
@@ -99,8 +99,6 @@ describe("ShellComponent blocked screens and header", () => {
       "/analytics",
       "/alerts",
       "/settings/ac",
-      "/settings/meters",
-      "/settings/ac",
       "/testing"
     ]);
   });
@@ -111,10 +109,23 @@ describe("ShellComponent blocked screens and header", () => {
     fixture.detectChanges();
     const settings = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>("nav a.nav-link")).find((link) => link.textContent?.trim() === "Settings");
     expect(settings?.getAttribute("href")).toBe("/settings/ac");
-    const sublinks = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>("nav .nav-sublink"));
-    expect(sublinks.map((link) => link.getAttribute("href"))).toEqual(["/settings/meters", "/settings/ac"]);
-    expect(sublinks.map((link) => link.textContent?.trim())).toEqual(["Meters", "AC list"]);
+    // AC list and Meters are the tabs of the Settings pages; the left panel has one Settings item.
+    expect((fixture.nativeElement as HTMLElement).querySelector("nav .nav-sublink")).toBeNull();
   });
+
+  it("keeps the single Settings item highlighted on the AC list and on Meters", fakeAsync(() => {
+    TestBed.inject(AuthService).loginAs("platform_admin");
+    const fixture = TestBed.createComponent(ShellComponent);
+    fixture.detectChanges();
+    const settings = () =>
+      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>("nav a.nav-link")).find((link) => link.textContent?.trim() === "Settings");
+    for (const url of ["/settings/ac", "/settings/meters"]) {
+      void TestBed.inject(Router).navigateByUrl(url);
+      tick();
+      fixture.detectChanges();
+      expect(settings()?.classList).withContext(url).toContain("nav-group-active");
+    }
+  }));
 
   it("shows the chat button beside the bell, as in the design", () => {
     TestBed.inject(AuthService).loginAs("platform_admin");

@@ -6,6 +6,8 @@ import {
   type AcReport,
   type AcUnit,
   type AcUnitInput,
+  type FilterCleaning,
+  type FilterCleaningInput,
   type ComparisonResult,
   type SiteEnergy,
   type SiteEnergyPeriod,
@@ -421,7 +423,7 @@ export class MockEnergyDataService implements EnergyDataPort {
       return throwError(() => new Error("Your role cannot change AC units."));
     }
     const siteIds = new Set(this.scopeSites(scope).map((site) => site.id));
-    const used = new Set(this.acUnits.map((unit) => `${unit.gatewaySerial}|${unit.nodeSerial}`));
+    const used = new Set(this.acUnits.map((unit) => `${unit.gatewaySerial}|${unit.nodeSerial ?? ""}`));
     const siteName = (id: string) => this.scopeSites(scope).find((site) => site.id === id)?.name ?? id;
     return of(
       MOCK_AC_NODES.filter((node) => siteIds.has(node.siteId) && (node.nodeType === 1 || !used.has(`${node.gatewaySerial}|${node.nodeSerial}`))).map(
@@ -443,7 +445,10 @@ export class MockEnergyDataService implements EnergyDataPort {
     }
     const site = this.scopeSites(scope).find((candidate) => candidate.id === input.siteId);
     if (site === undefined) return throwError(() => new Error("That site was not found among your sites."));
-    const id = `ac-${input.gatewaySerial}-${input.nodeSerial}-${input.slaveAddress ?? 1}`;
+    const id =
+      input.nodeSerial === null
+        ? `ac-${input.gatewaySerial}-${input.slaveAddress ?? 1}`
+        : `ac-${input.gatewaySerial}-${input.nodeSerial}-${input.slaveAddress ?? 1}`;
     if (this.acUnits.some((unit) => unit.id === id)) {
       return throwError(() => new Error("An AC unit with this gateway, node and slave address is already registered."));
     }
@@ -463,6 +468,23 @@ export class MockEnergyDataService implements EnergyDataPort {
     };
     this.acUnits = [...this.acUnits, created];
     return of(created).pipe(delay(150));
+  }
+
+  private readonly cleanings = new Map<string, FilterCleaning[]>();
+
+  getFilterCleanings(scope: DataScope, acId: string): Observable<readonly FilterCleaning[]> {
+    if (!this.visibleAcUnits(scope).some((unit) => unit.id === acId)) return throwError(() => new Error("AC unit not found."));
+    return of([...(this.cleanings.get(acId) ?? [])]).pipe(delay(100));
+  }
+
+  recordFilterCleaning(scope: DataScope, acId: string, input: FilterCleaningInput): Observable<AcUnit> {
+    const unit = this.visibleAcUnits(scope).find((candidate) => candidate.id === acId);
+    if (unit === undefined) return throwError(() => new Error("AC unit not found."));
+    if (scope.role === "viewer") return throwError(() => new Error("Your role cannot record a filter cleaning."));
+    this.cleanings.set(acId, [{ ...input, recordedAt: new Date().toISOString() }, ...(this.cleanings.get(acId) ?? [])]);
+    const updated: AcUnit = { ...unit, details: { ...(unit.details as NonNullable<AcUnit["details"]>), filterCleaningDate: input.cleanedOn } };
+    this.acUnits = this.acUnits.map((candidate) => (candidate.id === acId ? updated : candidate));
+    return of(updated).pipe(delay(150));
   }
 
   removeAcUnit(scope: DataScope, acId: string): Observable<void> {

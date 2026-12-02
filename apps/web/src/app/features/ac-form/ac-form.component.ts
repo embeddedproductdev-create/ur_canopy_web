@@ -15,10 +15,17 @@ import { ENERGY_DATA } from "../../core/data/data.providers";
 import { AC_TYPES, toDataScope, type AcNodeOption, type AcUnit, type AcUnitInput } from "../../core/models";
 import { BackNavigationService } from "../../shared/layout/back-navigation.service";
 import { MapEmbedComponent } from "../../shared/map/map-embed.component";
+import { APP_SETTINGS } from "../../core/app-settings";
 
 const WRITER_ROLES: readonly string[] = ["platform_admin", "company_admin"];
 
 /** The hazard range only makes sense when the minimum is below the maximum. */
+/** A whole number (or empty). */
+function wholeNumber(control: AbstractControl): ValidationErrors | null {
+  const value = control.value as number | null;
+  return value === null || Number.isInteger(value) ? null : { wholeNumber: true };
+}
+
 function hazardOrder(group: AbstractControl): ValidationErrors | null {
   const min = String(group.get("hazardMinTemp")?.value ?? "");
   const max = String(group.get("hazardMaxTemp")?.value ?? "");
@@ -65,6 +72,8 @@ export class AcFormComponent implements OnInit {
   /** The address the map preview is showing. */
   readonly previewQuery = signal("");
   private keptCoordinates: { lat: number | null; lng: number | null } = { lat: null, lng: null };
+  /** Days between cleanings when an AC has no interval of its own (config/app-settings.json). */
+  readonly defaultIntervalDays = APP_SETTINGS.filterCleaning.defaultIntervalDays;
   readonly selectedSerial = signal("");
   readonly selectedNode = computed(() => this.nodes().find((option) => this.serialKey(option) === this.selectedSerial()) ?? null);
 
@@ -83,7 +92,9 @@ export class AcFormComponent implements OnInit {
       hazardMinTemp: new FormControl("", { nonNullable: true }),
       hazardMaxTemp: new FormControl("", { nonNullable: true }),
       tempLock: new FormControl(false, { nonNullable: true }),
-      filterCleaningDate: new FormControl("", { nonNullable: true })
+      filterCleaningDate: new FormControl("", { nonNullable: true }),
+      /** Whole days between cleanings; empty uses the default of config/app-settings.json. */
+      filterCleaningIntervalDays: new FormControl<number | null>(null, { validators: [Validators.min(1), Validators.max(3650), wholeNumber] })
     },
     { validators: [hazardOrder] }
   );
@@ -137,7 +148,7 @@ export class AcFormComponent implements OnInit {
   }
 
   serialKey(node: AcNodeOption): string {
-    return `${node.gatewaySerial}|${node.nodeSerial}`;
+    return `${node.gatewaySerial}|${node.nodeSerial ?? ""}`;
   }
 
   showOnMap(): void {
@@ -193,7 +204,8 @@ export class AcFormComponent implements OnInit {
         hazardMinTemp: value.hazardMinTemp === "" ? null : Number(value.hazardMinTemp),
         hazardMaxTemp: value.hazardMaxTemp === "" ? null : Number(value.hazardMaxTemp),
         tempLock: value.tempLock,
-        filterCleaningDate: value.filterCleaningDate === "" ? null : value.filterCleaningDate
+        filterCleaningDate: value.filterCleaningDate === "" ? null : value.filterCleaningDate,
+        filterCleaningIntervalDays: value.filterCleaningIntervalDays
       }
     };
     this.saving.set(true);
@@ -228,7 +240,8 @@ export class AcFormComponent implements OnInit {
       hazardMinTemp: unit.details?.hazardMinTemp === null || unit.details?.hazardMinTemp === undefined ? "" : String(unit.details.hazardMinTemp),
       hazardMaxTemp: unit.details?.hazardMaxTemp === null || unit.details?.hazardMaxTemp === undefined ? "" : String(unit.details.hazardMaxTemp),
       tempLock: unit.details?.tempLock ?? false,
-      filterCleaningDate: unit.details?.filterCleaningDate ?? ""
+      filterCleaningDate: unit.details?.filterCleaningDate ?? "",
+      filterCleaningIntervalDays: unit.details?.filterCleaningIntervalDays ?? null
     });
     this.previewQuery.set(unit.location.label);
     this.keptCoordinates = { lat: unit.location.lat, lng: unit.location.lng };

@@ -34,6 +34,14 @@ esac
 exit 0
 STUB
 chmod +x "$WORK/docker"
+# Stub node: logs the history script it is asked to run.
+cat >"$WORK/node" <<'STUB'
+#!/usr/bin/env bash
+echo "node $*" >>"$STUB_LOG"
+exit 0
+STUB
+chmod +x "$WORK/node"
+export NODE="$WORK/node"
 export DOCKER="$WORK/docker"
 export STUB_LOG="$WORK/calls.log"
 export BACKUP_DIR="$WORK/backups"
@@ -78,6 +86,19 @@ t_reset_dry_run_lists_backup_before_drop_and_touches_nothing() {
     ((backup_line < drop_line && drop_line < seed_line))
 }
 
+t_reset_fills_the_previous_months_after_the_seed() {
+  fresh
+  bash "$ROOT/scripts/mongo-reset.sh" --yes >/dev/null || return 1
+  seed="$(grep -n "run --rm mongo-rs-init" "$STUB_LOG" | head -1 | cut -d: -f1)"
+  history="$(grep -n "node infra/mongo/history.mjs" "$STUB_LOG" | head -1 | cut -d: -f1)"
+  [[ -n "$seed" && -n "$history" ]] && ((seed < history))
+}
+
+t_reset_dry_run_mentions_the_history_step() {
+  fresh
+  bash "$ROOT/scripts/mongo-reset.sh" --dry-run | grep -q "history"
+}
+
 t_reset_backs_up_then_drops_then_reseeds() {
   fresh
   bash "$ROOT/scripts/mongo-reset.sh" --yes >/dev/null || return 1
@@ -117,6 +138,8 @@ check "backup dumps only the energy database" t_backup_dumps_only_the_energy_dat
 check "reset refuses without --yes" t_reset_refuses_without_yes
 check "reset --dry-run lists backup, drop, seed in order and touches nothing" t_reset_dry_run_lists_backup_before_drop_and_touches_nothing
 check "reset backs up, then drops, then reseeds" t_reset_backs_up_then_drops_then_reseeds
+check "reset fills the previous months after the seed" t_reset_fills_the_previous_months_after_the_seed
+check "reset --dry-run mentions the history step" t_reset_dry_run_mentions_the_history_step
 check "reset never drops when the backup fails" t_reset_never_drops_when_the_backup_fails
 check "restore needs an existing archive and --yes" t_restore_needs_an_existing_archive_and_yes
 check "restore replaces the energy database from the archive" t_restore_replaces_the_energy_database_from_the_archive

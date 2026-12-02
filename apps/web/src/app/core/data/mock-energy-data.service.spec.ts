@@ -87,7 +87,8 @@ describe("MockEnergyDataService AC units", () => {
     hazardMinTemp: 16,
     hazardMaxTemp: 32,
     tempLock: true,
-    filterCleaningDate: "2026-11-01"
+    filterCleaningDate: "2026-11-01",
+    filterCleaningIntervalDays: null
   }
   };
 

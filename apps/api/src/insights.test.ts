@@ -253,6 +253,75 @@ describe("analytics", () => {
     expect(data.today.today[11]).toBeCloseTo(12.5); // meter-a 11:00 reading vs its 00:30 reading
   });
 
+  describe("Monthly Energy Consumption card: the current year, whatever the date filter says", () => {
+    function withHistory() {
+      const store = new MemoryMeterStore();
+      store.seedSite({ id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West" });
+      store.seedSite({ id: "site-002", tenantId: "tenant-001", name: "Sample Mall", state: "Maharashtra", city: "Mumbai", zone: "West" });
+      store.seedSite({ id: "site-003", tenantId: "tenant-002", name: "Sample Factory", state: "Karnataka", city: "Bengaluru", zone: "South" });
+      const meter = (meterId: string, siteId: string, tenantId = "tenant-001") =>
+        store.seedMeter({ meterId, tenantId, siteId, GwySerNo: "GWY", NodeSerNo: meterId, SlaveAddr: 1, registerTemplate: [], enabled: true });
+      meter("meter-a", "site-001");
+      meter("meter-c", "site-002");
+      meter("meter-x", "site-003", "tenant-002");
+      const reading = (meterId: string, siteId: string, at: string, energyKwh: number, tenantId = "tenant-001") =>
+        store.seedReading({ tenantId, siteId, meterId, receivedAt: ist(at), values: { active_energy: energyKwh } });
+      reading("meter-a", "site-001", "2026-01-10T00:00:00", 100);
+      reading("meter-a", "site-001", "2026-01-31T00:00:00", 130);
+      reading("meter-a", "site-001", "2026-03-05T00:00:00", 150);
+      reading("meter-a", "site-001", "2026-03-20T00:00:00", 180);
+      reading("meter-a", "site-001", "2026-11-01T00:30:00", 200);
+      reading("meter-a", "site-001", "2026-11-21T11:00:00", 212.5);
+      reading("meter-c", "site-002", "2026-01-10T00:00:00", 5);
+      reading("meter-c", "site-002", "2026-01-31T00:00:00", 9);
+      reading("meter-x", "site-003", "2026-01-10T00:00:00", 1000, "tenant-002");
+      reading("meter-x", "site-003", "2026-01-31T00:00:00", 9000, "tenant-002");
+      return createInsightsService({ store, now: () => NOW, timeZone: "Asia/Kolkata" });
+    }
+
+    it("shows the months of the year that have data although the date filter covers only November", async () => {
+      const data = await withHistory().analytics(admin, { startDate: "2026-11-01", endDate: "2026-11-21" });
+      expect(data.months).toEqual(["Jan 2026", "Mar 2026", "Nov 2026"]);
+      expect(data.monthly.values).toEqual([34, 50, 32.5]);
+    });
+
+    it("keeps the headline on the current month and the change against the month before it", async () => {
+      const data = await withHistory().analytics(admin, { startDate: "2026-11-20", endDate: "2026-11-21" });
+      expect(data.monthly.totalKw).toBe(32.5);
+      expect(data.monthly.changeKwh).toBe(32.5); // no October consumption
+    });
+
+    it("still limits the bars to the chosen state, city or store, and never shows another tenant", async () => {
+      const service = withHistory();
+      expect((await service.analytics(admin, { startDate: "2026-11-01", endDate: "2026-11-21", city: "Mumbai" })).monthly.values).toEqual([4]);
+      expect((await service.analytics(admin, { startDate: "2026-11-01", endDate: "2026-11-21", siteId: "site-001" })).monthly.values).toEqual([30, 50, 32.5]);
+    });
+
+    it("leaves the Total Consumption card and the site ranking on the date filter", async () => {
+      const data = await withHistory().analytics(admin, { startDate: "2026-11-01", endDate: "2026-11-21" });
+      expect(data.totals.consumptionKwh).toBeCloseTo(12.5); // 200 to 212.5 inside the range only
+      expect(data.siteBreakdown).toEqual([{ name: "Sample Office", value: 12.5 }]);
+    });
+
+    it("carries on from the mock history into the live Auto traffic: December and today count only the live energy", async () => {
+      const store = new MemoryMeterStore();
+      store.seedSite({ id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West" });
+      store.seedMeter({ meterId: "meter-a", tenantId: "tenant-001", siteId: "site-001", GwySerNo: "GWY", NodeSerNo: "a", SlaveAddr: 1, registerTemplate: [], enabled: true });
+      const reading = (at: string, energyKwh: number) =>
+        store.seedReading({ tenantId: "tenant-001", siteId: "site-001", meterId: "meter-a", receivedAt: ist(at), values: { active_energy: energyKwh } });
+      reading("2026-11-01T00:00:00", 3_999_000); // history
+      reading("2026-11-30T23:00:00", 4_000_000); // history ends where the live counter starts
+      reading("2026-12-01T00:30:00", 4_000_000.5); // live traffic
+      reading("2026-12-01T09:00:00", 4_000_006);
+      const service = createInsightsService({ store, now: () => ist("2026-12-01T10:00:00"), timeZone: "Asia/Kolkata" });
+      const data = await service.analytics(admin, { startDate: "2026-11-01", endDate: "2026-12-01" });
+      expect(data.months).toEqual(["Nov 2026", "Dec 2026"]);
+      expect(data.monthly.values).toEqual([1000, 6]);
+      expect(data.monthly.totalKw).toBe(6);
+      expect(data.today.totalKw).toBe(6);
+    });
+  });
+
   it("also gives the same weekday one week ago, hour by hour, and today's difference to it", async () => {
     const store = new MemoryMeterStore();
     store.seedSite({ id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West" });
@@ -571,5 +640,56 @@ describe("asset health lists from AC history and filter cleaning dates", () => {
     const data = await setup().analytics(admin, range);
     expect(data.assetHealth.highUtilization).toBeNull();
     expect(data.assetHealth.filterCleaned).toBeNull();
+  });
+});
+
+describe("filter cleaning status donut (client answer C1)", () => {
+  const range = { startDate: "2026-11-01", endDate: "2026-11-21" };
+
+  function withUnits(units: Array<[string, string | null, number?]>) {
+    const store = new MemoryMeterStore();
+    store.seedSite({ id: "site-001", tenantId: "tenant-001", name: "Sample Office", state: "Maharashtra", city: "Pune", zone: "West" });
+    for (const [acId, filterCleaningDate, filterCleaningIntervalDays] of units) {
+      store.seedAcUnit({
+        acId,
+        tenantId: "tenant-001",
+        siteId: "site-001",
+        name: acId.toUpperCase(),
+        GwySerNo: "GWY",
+        NodeSerNo: acId,
+        SlaveAddr: 1,
+        location: { label: "x", lat: null, lng: null },
+        details: {
+          ...(filterCleaningDate === null ? {} : { filterCleaningDate }),
+          ...(filterCleaningIntervalDays === undefined ? {} : { filterCleaningIntervalDays }),
+        },
+        enabled: true,
+        state: null,
+        lastSeenAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+    }
+    return createInsightsService({ store, now: () => NOW, timeZone: "Asia/Kolkata" });
+  }
+
+  it("gives the share of ACs On-Time (Completed, Upcoming, Due Today), Delayed and Missed in percent, as of today", async () => {
+    // Today is 21 November 2026; the default interval is 30 days.
+    const data = await withUnits([
+      ["ac-a", "2026-11-10"], // due 10 Dec: Completed
+      ["ac-b", "2026-10-25"], // due 24 Nov: Upcoming
+      ["ac-c", "2026-10-22"], // due 21 Nov: Due Today
+      ["ac-d", "2026-10-17"], // due 16 Nov: Delayed (5 days)
+      ["ac-e", "2026-09-01"], // Missed
+      ["ac-f", "2026-11-05", 10], // own interval, due 15 Nov: Delayed (6 days)
+      ["ac-g", null], // no cleaning date: not counted
+    ]).analytics(admin, range);
+    // 3 of 6, 2 of 6 and 1 of 6, rounded so that the three add up to 100.
+    expect(data.assetHealth.filterStatus).toEqual({ onTime: 50, delayed: 33, missed: 17 });
+  });
+
+  it("is null when no AC has a cleaning date", async () => {
+    const data = await withUnits([["ac-a", null]]).analytics(admin, range);
+    expect(data.assetHealth.filterStatus).toBeNull();
   });
 });

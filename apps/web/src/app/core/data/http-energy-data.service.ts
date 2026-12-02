@@ -8,6 +8,8 @@ import type {
   AcReport,
   AcUnit,
   AcUnitInput,
+  FilterCleaning,
+  FilterCleaningInput,
   ComparisonResult,
   SiteEnergy,
   SiteEnergyPeriod,
@@ -242,7 +244,7 @@ export class HttpEnergyDataService implements EnergyDataPort {
 
   getAvailableAcNodes(_scope: DataScope): Observable<readonly AcNodeOption[]> {
     return this.http
-      .get<ReadonlyArray<{ GwySerNo: string; NodeSerNo: string; ElementAddr: number | null; NodeType: 0 | 1; siteId: string; siteName: string }>>(
+      .get<ReadonlyArray<{ GwySerNo: string; NodeSerNo: string | null; ElementAddr: number | null; NodeType: 0 | 1; siteId: string; siteName: string }>>(
         `${this.baseUrl}/ac-nodes/available`
       )
       .pipe(
@@ -275,7 +277,7 @@ export class HttpEnergyDataService implements EnergyDataPort {
               name: input.name,
               siteId: input.siteId,
               GwySerNo: input.gatewaySerial,
-              NodeSerNo: input.nodeSerial,
+              ...(input.nodeSerial === null ? {} : { NodeSerNo: input.nodeSerial }),
               ...(input.slaveAddress === undefined ? {} : { SlaveAddr: input.slaveAddress }),
               location,
               details: input.details
@@ -297,6 +299,20 @@ export class HttpEnergyDataService implements EnergyDataPort {
         map(() => undefined),
         catchError(requestFailure)
       );
+  }
+
+  getFilterCleanings(_scope: DataScope, acId: string): Observable<readonly FilterCleaning[]> {
+    return this.http.get<readonly FilterCleaning[]>(`${this.baseUrl}/ac-units/${encodeURIComponent(acId)}/filter-cleanings`);
+  }
+
+  recordFilterCleaning(_scope: DataScope, acId: string, input: FilterCleaningInput): Observable<AcUnit> {
+    return this.http
+      .post<AcUnit>(
+        `${this.baseUrl}/ac-units/${encodeURIComponent(acId)}/filter-cleanings`,
+        { cleanedOn: input.cleanedOn, technician: input.technician, remarks: input.remarks },
+        { context: QUIET_CONTEXT }
+      )
+      .pipe(catchError(requestFailure));
   }
 
   /** 503 still carries a report ("degraded"); no answer at all means the API itself is down. */

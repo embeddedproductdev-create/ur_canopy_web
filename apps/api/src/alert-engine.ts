@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { appSettings } from "@energy/contracts";
+import { filterCleaningSchedule, todayIn } from "./filter-cleaning.js";
 import { AC_ONLINE_WINDOW_MS, acIsOnline, toAcStateView } from "./ac-state.js";
 import type { AlertStore, InsightsStore } from "./ports.js";
 import type { AcUnitRecord, AlertRecord, AlertRuleKey, AlertSeverity, Claims } from "./types.js";
@@ -7,8 +8,6 @@ import type { AcUnitRecord, AlertRecord, AlertRuleKey, AlertSeverity, Claims } f
 // Values from config/app-settings.json.
 /** A meter is silent after presence.meterOfflineAfterSec (three publish periods). */
 export const METER_SILENT_WINDOW_MS = appSettings().presence.meterOfflineAfterSec * 1000;
-/** "Filter cleaning due" is raised this many days after the last cleaning (alerts.filterCleaningIntervalDays). */
-export const FILTER_CLEANING_CYCLE_DAYS = appSettings().alerts.filterCleaningIntervalDays;
 /** How often the rules are checked (alerts.engineIntervalSec). */
 export const ALERT_ENGINE_INTERVAL_MS = appSettings().alerts.engineIntervalSec * 1000;
 
@@ -20,6 +19,8 @@ export interface AlertEngineDeps {
   store: AlertEngineStore;
   now?: () => Date;
   newId?: () => string;
+  /** Calendar of "today" for the cleaning schedule; defaults to reports.timeZone. */
+  timeZone?: string;
 }
 
 /** A condition that is true right now; one alert is kept open for it. */
@@ -35,7 +36,22 @@ interface Finding {
 }
 
 /** Rules whose alert closes itself when the condition clears. A command failure is an event: it stays until handled. */
-const SELF_RESOLVING: readonly AlertRuleKey[] = ["device_offline", "meter_communication_lost", "hazard_temperature", "filter_cleaning_due"];
+const SELF_RESOLVING: readonly AlertRuleKey[] = [
+  "device_offline",
+  "meter_communication_lost",
+  "hazard_temperature",
+  "filter_cleaning_upcoming",
+  "filter_cleaning_due_today",
+  "filter_cleaning_delayed",
+  "filter_cleaning_missed",
+];
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** 2026-11-27 -> "27 Nov". */
+function dayLabel(day: string): string {
+  const [, month, date] = day.split("-").map(Number) as [number, number, number];
+  return `${date} ${MONTHS[month - 1]}`;
+}
 
 export interface AlertEngine {
   /** One pass over every company: raises alerts for new conditions and resolves the ones that cleared. */
@@ -48,6 +64,7 @@ export function createAlertEngine(deps: AlertEngineDeps): AlertEngine {
   const { store } = deps;
   const now = deps.now ?? (() => new Date());
   const newId = deps.newId ?? (() => `ALR-${randomUUID().slice(0, 8).toUpperCase()}`);
+  const timeZone = deps.timeZone ?? appSettings().reports.timeZone;
 
   function acFindings(unit: AcUnitRecord, at: Date): Finding[] {
     const base = { deviceId: unit.acId, siteId: unit.siteId, deviceName: unit.name, deviceType: "AC" };
@@ -58,7 +75,7 @@ export function createAlertEngine(deps: AlertEngineDeps): AlertEngine {
       findings.push({ ...base, ruleKey: "device_offline", category: "Device offline", severity: "warning", message: `${unit.name} has not reported for ${minutes} minutes.` });
     }
     const room = toAcStateView(unit.state)?.roomTemperature ?? null;
-    const { hazardMinTemp, hazardMaxTemp, filterCleaningDate } = unit.details ?? {};
+    const { hazardMinTemp, hazardMaxTemp } = unit.details ?? {};
     if (online && room !== null) {
       if (typeof hazardMaxTemp === "number" && room > hazardMaxTemp) {
         findings.push({ ...base, ruleKey: "hazard_temperature", category: "Hazard temperature", severity: "critical", message: `${unit.name} room temperature ${room} °C is above the hazard limit of ${hazardMaxTemp} °C.` });
@@ -66,10 +83,19 @@ export function createAlertEngine(deps: AlertEngineDeps): AlertEngine {
         findings.push({ ...base, ruleKey: "hazard_temperature", category: "Hazard temperature", severity: "critical", message: `${unit.name} room temperature ${room} °C is below the hazard limit of ${hazardMinTemp} °C.` });
       }
     }
-    if (typeof filterCleaningDate === "string") {
-      const cleaned = Date.parse(`${filterCleaningDate}T00:00:00Z`);
-      if (!Number.isNaN(cleaned) && at.getTime() - cleaned > FILTER_CLEANING_CYCLE_DAYS * DAY_MS) {
-        findings.push({ ...base, ruleKey: "filter_cleaning_due", category: "Filter cleaning due", severity: "warning", message: `${unit.name} filter was last cleaned on ${filterCleaningDate}; cleaning is due.` });
+    // Filter cleaning (client answer C1): one alert per stage; the old stage resolves when the next one starts.
+    const schedule = filterCleaningSchedule(unit.details, todayIn(at, timeZone));
+    if (schedule.nextDue !== null && schedule.status !== null && schedule.status !== "completed") {
+      const due = dayLabel(schedule.nextDue);
+      const filter = { ...base, category: "Filter cleaning" };
+      if (schedule.status === "upcoming") {
+        findings.push({ ...filter, ruleKey: "filter_cleaning_upcoming", severity: "info", message: `${unit.name} filter cleaning is due on ${due} (in ${schedule.daysUntilDue} days).` });
+      } else if (schedule.status === "due_today") {
+        findings.push({ ...filter, ruleKey: "filter_cleaning_due_today", severity: "warning", message: `${unit.name} filter cleaning is due today (${due}).` });
+      } else if (schedule.status === "delayed") {
+        findings.push({ ...filter, ruleKey: "filter_cleaning_delayed", severity: "warning", message: `${unit.name} filter cleaning was due on ${due} and is ${schedule.daysLate} days late.` });
+      } else {
+        findings.push({ ...filter, ruleKey: "filter_cleaning_missed", severity: "critical", message: `${unit.name} filter cleaning was due on ${due} and was missed (${schedule.daysLate} days late).` });
       }
     }
     return findings;

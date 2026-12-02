@@ -17,7 +17,8 @@ const NO_DETAILS = {
   hazardMinTemp: null,
   hazardMaxTemp: null,
   tempLock: false,
-  filterCleaningDate: null
+  filterCleaningDate: null,
+  filterCleaningIntervalDays: null
 };
 
 const RECEPTION: AcUnit = {
@@ -29,7 +30,7 @@ const RECEPTION: AcUnit = {
   nodeSerial: "NODE00021",
   slaveAddress: 1,
   location: { label: "Pune Office, ground floor", lat: 18.5204, lng: 73.8567 },
-  details: { make: "Samsung", type: "Ductable", tonnage: 1.5, deviceType: "Device 1", hazardMinTemp: 16, hazardMaxTemp: 32, tempLock: true, filterCleaningDate: "2026-11-01" },
+  details: { make: "Samsung", type: "Ductable", tonnage: 1.5, deviceType: "Device 1", hazardMinTemp: 16, hazardMaxTemp: 32, tempLock: true, filterCleaningDate: "2026-11-01", filterCleaningIntervalDays: 45 },
   online: true,
   lastSeenAt: new Date().toISOString(),
   state: null
@@ -110,6 +111,23 @@ describe("AcFormComponent (Add New Ac Unit / AC details page)", () => {
       expect(options[1]?.textContent).toContain("IR AC");
       expect(options[3]?.textContent).toContain("RS485");
       expect(root.querySelector<HTMLInputElement>("[formControlName='name']")?.value).toBe("");
+    });
+
+    it("offers 'Gateway itself' for an AC with no node serial, and registers it without one", () => {
+      port.nodes = [{ gatewaySerial: "GWY00013", nodeSerial: null, elementAddress: null, nodeType: 0, siteId: "site-001", siteName: "Sample Office" }];
+      const { fixture, root } = render();
+      const option = root.querySelector<HTMLOptionElement>("[formControlName='serialNo'] option:not([disabled])");
+      expect(option?.value).toBe("GWY00013|");
+      expect(option?.textContent).toContain("Gateway itself");
+      expect(option?.textContent).toContain("GWY00013");
+      type(root, "name", "Lobby AC");
+      type(root, "serialNo", "GWY00013|");
+      type(root, "locationLabel", "Lobby");
+      fixture.detectChanges();
+      expect(root.querySelector("[formControlName='slaveAddress']")).toBeNull();
+      click(root, "button[type='submit']");
+      fixture.detectChanges();
+      expect(port.saved[0]?.input).toEqual(jasmine.objectContaining({ gatewaySerial: "GWY00013", nodeSerial: null, siteId: "site-001" }));
     });
 
     it("the back arrow returns to the page the user came from, falling back to the AC list", () => {
@@ -259,7 +277,33 @@ describe("AcFormComponent (Add New Ac Unit / AC details page)", () => {
       lock.dispatchEvent(new Event("change"));
       second.fixture.detectChanges();
       click(second.root, "button[type='submit']");
-      expect(port.saved[0]?.input.details).toEqual({ make: "Daikin", type: "Split" as const, tonnage: 2, deviceType: "Device 2", hazardMinTemp: 18, hazardMaxTemp: 30, tempLock: true, filterCleaningDate: "2026-11-10" });
+      expect(port.saved[0]?.input.details).toEqual({ make: "Daikin", type: "Split" as const, tonnage: 2, deviceType: "Device 2", hazardMinTemp: 18, hazardMaxTemp: 30, tempLock: true, filterCleaningDate: "2026-11-10", filterCleaningIntervalDays: null });
+    });
+
+    it("asks for the filter cleaning interval of this AC in days, and says what the default is", () => {
+      const { fixture, root } = render();
+      const field = root.querySelector<HTMLInputElement>("[formControlName='filterCleaningIntervalDays']");
+      expect(field?.type).toBe("number");
+      expect(root.querySelector(".interval-hint")?.textContent).toContain("30 days");
+      fillValidForm(root);
+      type(root, "filterCleaningIntervalDays", "20");
+      fixture.detectChanges();
+      click(root, "button[type='submit']");
+      expect(port.saved[0]?.input.details.filterCleaningIntervalDays).toBe(20);
+    });
+
+    it("refuses an interval below one day or with decimals", () => {
+      const { fixture, root } = render();
+      fillValidForm(root);
+      type(root, "filterCleaningIntervalDays", "0");
+      fixture.detectChanges();
+      click(root, "button[type='submit']");
+      fixture.detectChanges();
+      expect(port.saved).toHaveSize(0);
+      type(root, "filterCleaningIntervalDays", "2.5");
+      fixture.detectChanges();
+      click(root, "button[type='submit']");
+      expect(port.saved).toHaveSize(0);
     });
 
     it("refuses a hazard minimum that is not below the maximum", () => {
@@ -302,6 +346,7 @@ describe("AcFormComponent (Add New Ac Unit / AC details page)", () => {
       expect(root.querySelector<HTMLInputElement>("[formControlName='tonnage']")?.value).toBe("1.5");
       expect(root.querySelector<HTMLInputElement>("[formControlName='tempLock']")?.checked).toBeTrue();
       expect(root.querySelector<HTMLInputElement>("[formControlName='filterCleaningDate']")?.value).toBe("2026-11-01");
+      expect(root.querySelector<HTMLInputElement>("[formControlName='filterCleaningIntervalDays']")?.value).toBe("45");
       for (const gone of ["serialNo", "siteId", "gatewaySerial", "nodeSerial", "slaveAddress"]) {
         expect(root.querySelector(`[formControlName='${gone}']`)).withContext(gone).toBeNull();
       }

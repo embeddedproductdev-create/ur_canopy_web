@@ -3,7 +3,7 @@
   "title": "Unimation application settings",
   "description": "Key values of the platform in one place. Read by the API and ingest when they start (restart them after a change) and built into the web app. COMMAND_RETRIES, COMMAND_TIMEOUT_MS and REPORT_TIME_ZONE in .env override the file; APP_SETTINGS_FILE points to another file.",
   "type": "object",
-  "required": ["presence", "commands", "alerts", "ingest", "reports", "ui", "planned"],
+  "required": ["presence", "commands", "alerts", "filterCleaning", "ingest", "reports", "ui", "autoTraffic", "planned"],
   "properties": {
     "$schema": { "type": "string" },
     "presence": {
@@ -30,9 +30,17 @@
       "type": "object",
       "properties": {
         "engineIntervalSec": { "type": "integer", "minimum": 1, "description": "How often the alert rules are checked." },
-        "filterCleaningIntervalDays": { "type": "integer", "minimum": 1, "description": "Days after the last cleaning when 'filter cleaning due' is raised (today's rule; the client's per-AC schedule is planned below)." },
         "hazardTemperatureMinC": { "type": "number", "description": "Lowest hazard temperature an administrator may set on an AC." },
         "hazardTemperatureMaxC": { "type": "number", "description": "Highest hazard temperature an administrator may set on an AC." }
+      }
+    },
+    "filterCleaning": {
+      "type": "object",
+      "description": "Filter cleaning schedule (client answer of 2026-11-28). The interval can be changed per AC on the AC form.",
+      "properties": {
+        "defaultIntervalDays": { "type": "integer", "minimum": 1, "description": "Days between cleanings for an AC that has no interval of its own (client: 30)." },
+        "upcomingWithinDays": { "type": "integer", "minimum": 0, "description": "Upcoming when the cleaning is due within this many days; Due Today on the day itself." },
+        "missedAfterDaysLate": { "type": "integer", "minimum": 0, "description": "Delayed for 1 to this many days after the due date, Missed after that." }
       }
     },
     "ingest": {
@@ -57,18 +65,21 @@
         "frequencyGaugeMaxHz": { "type": "number" }
       }
     },
+    "autoTraffic": {
+      "type": "object",
+      "description": "Node-RED 'Auto traffic' tab (local test data). The values are copied into the tab's function nodes by the flow, and a test checks they match this file.",
+      "properties": {
+        "faultsEnabled": { "type": "boolean", "description": "false sends only normal traffic: no meter faults, silent devices, hazard temperatures or malformed packets." },
+        "meterFaultEveryMin": { "type": "integer", "minimum": 1, "description": "Every this many minutes one meter reports a Modbus error (28 timeout or 29 CRC) instead of readings, so it shows 'communication lost'." },
+        "silentDeviceEveryMin": { "type": "integer", "minimum": 1, "description": "Every this many minutes one meter or AC node stays silent for longer than its offline time, so its offline alert is raised." },
+        "hazardEveryMin": { "type": "integer", "minimum": 1, "description": "Every this many minutes one AC reports a room temperature above its hazard limit." },
+        "malformedEveryMin": { "type": "integer", "minimum": 1, "description": "Every this many minutes one malformed or duplicate packet is sent, so the dead letters and the duplicate check are exercised." }
+      }
+    },
     "planned": {
       "type": "object",
       "description": "Values the client gave on 2026-11-28 for modules that are not built yet. Nothing reads them today.",
       "properties": {
-        "filterCleaning": {
-          "type": "object",
-          "properties": {
-            "defaultIntervalDays": { "type": "integer", "minimum": 1, "description": "Default cleaning interval per AC (client: 30 days, configurable per AC or group)." },
-            "upcomingWithinDays": { "type": "integer", "minimum": 0, "description": "Upcoming when due within this many days." },
-            "missedAfterDaysLate": { "type": "integer", "minimum": 0, "description": "Delayed for 1 to this many days after the due date, Missed after." }
-          }
-        },
         "co2": {
           "type": "object",
           "properties": {

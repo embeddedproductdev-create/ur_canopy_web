@@ -461,6 +461,22 @@ describe("AC unit endpoints", () => {
     expect((await call(handle, "DELETE", `/ac-units/${AC_ID}`, viewer)).status).toBe(403);
   });
 
+  it("records a filter cleaning with 201, lists the history, and refuses a viewer and bad input", async () => {
+    const { handle } = setup();
+    const auth = { token: await token(adminClaims) };
+    await call(handle, "POST", "/ac-units", { ...auth, body: newAc() });
+    const record = { cleanedOn: "2026-01-05", technician: "R. Kumar", remarks: "Washed" };
+    const recorded = await call(handle, "POST", `/ac-units/${AC_ID}/filter-cleanings`, { ...auth, body: record });
+    expect(recorded.status).toBe(201);
+    expect(recorded.body).toMatchObject({ id: AC_ID, details: { filterCleaningDate: "2026-01-05" }, filterCleaning: { intervalDays: 30, nextDue: "2026-02-04" } });
+    const history = await call(handle, "GET", `/ac-units/${AC_ID}/filter-cleanings`, auth);
+    expect(history.status).toBe(200);
+    expect(history.body).toEqual([expect.objectContaining({ cleanedOn: "2026-01-05", technician: "R. Kumar", remarks: "Washed" })]);
+    const viewer = { token: await token({ tenantId: "tenant-001", role: "viewer", siteIds: ["site-001"] }) };
+    expect((await call(handle, "POST", `/ac-units/${AC_ID}/filter-cleanings`, { ...viewer, body: record })).status).toBe(403);
+    expect((await call(handle, "POST", `/ac-units/${AC_ID}/filter-cleanings`, { ...auth, body: { cleanedOn: "2026-01-05" } })).status).toBe(400);
+  });
+
   it("updates, reads and removes a unit", async () => {
     const { handle } = setup();
     const auth = { token: await token(adminClaims) };

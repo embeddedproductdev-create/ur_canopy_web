@@ -110,12 +110,61 @@ describe("alert engine", () => {
     expect(store.alerts).toHaveLength(0);
   });
 
-  it("raises filter cleaning due when the last cleaning is more than 365 days old", async () => {
-    const { store, engine } = setup();
-    store.acUnits.set("ac-1", unit({ details: { filterCleaningDate: "2025-11-01" } }));
-    store.acUnits.set("ac-2", unit({ acId: "ac-2", name: "AC 02", SlaveAddr: 2, details: { filterCleaningDate: "2026-06-01" } }));
-    await engine.run();
-    expect(open(store).map((alert) => [alert.deviceId, alert.ruleKey])).toEqual([["ac-1", "filter_cleaning_due"]]);
+  describe("filter cleaning (client answer C1: Upcoming, Due Today, Delayed, Missed)", () => {
+    // 26 November 2026, 30-day default interval unless the unit has its own.
+    const cleaned = (acId: string, date: string, intervalDays?: number) =>
+      unit({
+        acId,
+        name: acId.toUpperCase(),
+        SlaveAddr: Number(acId.slice(-1)),
+        details: { filterCleaningDate: date, ...(intervalDays === undefined ? {} : { filterCleaningIntervalDays: intervalDays }) },
+      });
+
+    it("raises one alert per stage, with a severity that grows: upcoming info, due today and delayed warning, missed critical", async () => {
+      const { store, engine } = setup();
+      store.acUnits.set("ac-1", cleaned("ac-1", "2026-10-28")); // due 27 Nov: Upcoming
+      store.acUnits.set("ac-2", cleaned("ac-2", "2026-10-27")); // due 26 Nov: Due Today
+      store.acUnits.set("ac-3", cleaned("ac-3", "2026-10-22")); // due 21 Nov: Delayed (5 days)
+      store.acUnits.set("ac-4", cleaned("ac-4", "2026-10-01")); // due 31 Oct: Missed
+      store.acUnits.set("ac-5", cleaned("ac-5", "2026-11-20")); // due 20 Dec: Completed, no alert
+      store.acUnits.set("ac-6", cleaned("ac-6", "2026-11-10", 10)); // own interval, due 20 Nov: Delayed (6 days)
+      await engine.run();
+      expect(open(store).map((alert) => [alert.deviceId, alert.ruleKey, alert.severity]).sort()).toEqual([
+        ["ac-1", "filter_cleaning_upcoming", "info"],
+        ["ac-2", "filter_cleaning_due_today", "warning"],
+        ["ac-3", "filter_cleaning_delayed", "warning"],
+        ["ac-4", "filter_cleaning_missed", "critical"],
+        ["ac-6", "filter_cleaning_delayed", "warning"],
+      ]);
+      expect(open(store).find((alert) => alert.deviceId === "ac-1")?.message).toContain("27 Nov");
+    });
+
+    it("moves an alert to the next stage as the days pass: the old stage resolves, the new one opens", async () => {
+      const store = new MemoryMeterStore();
+      store.seedSite({ id: "site-001", tenantId: "tenant-001", name: "Poonam", state: "Maharashtra", city: "Pune", zone: "West" });
+      store.acUnits.set("ac-1", { ...cleaned("ac-1", "2026-10-28"), lastSeenAt: null });
+      let counter = 0;
+      const engineOn = (iso: string) => createAlertEngine({ store, now: () => new Date(iso), newId: () => `ALR-${(counter += 1)}` });
+      await engineOn("2026-11-26T10:00:00.000Z").run(); // Upcoming
+      await engineOn("2026-11-26T10:05:00.000Z").run(); // nothing new
+      expect(store.alerts).toHaveLength(1);
+      await engineOn("2026-11-27T10:00:00.000Z").run(); // Due Today
+      expect(store.alerts.map((alert) => [alert.ruleKey, alert.status])).toEqual([
+        ["filter_cleaning_upcoming", "resolved"],
+        ["filter_cleaning_due_today", "open"],
+      ]);
+    });
+
+    it("resolves the alert once a cleaning is recorded, and raises nothing for an AC without a cleaning date", async () => {
+      const { store, engine } = setup();
+      store.acUnits.set("ac-1", cleaned("ac-1", "2026-10-01"));
+      store.acUnits.set("ac-2", unit({ acId: "ac-2", name: "AC 02", SlaveAddr: 2 }));
+      await engine.run();
+      expect(open(store).map((alert) => alert.ruleKey)).toEqual(["filter_cleaning_missed"]);
+      store.acUnits.set("ac-1", cleaned("ac-1", "2026-11-25"));
+      await engine.run();
+      expect(open(store)).toEqual([]);
+    });
   });
 
   it("raises one alert for a command that failed after its retries, and marks the command", async () => {

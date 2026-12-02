@@ -264,6 +264,22 @@ describe("AnalyticsComponent as designed (V3)", () => {
     expect((options.series as Array<{ data: number[] }>)[0]!.data).toHaveSize(12);
   }));
 
+  it("puts the earlier months of the year (January, March, November) on their own month of the axis", fakeAsync(() => {
+    const report: AnalyticsData = { ...ANALYTICS_SAMPLE, months: ["Jan 2026", "Mar 2026", "Nov 2026"], monthly: { ...ANALYTICS_SAMPLE.monthly, values: [34, 50, 32.5] } };
+    TestBed.configureTestingModule({
+      imports: [AnalyticsComponent],
+      providers: [{ provide: ENERGY_DATA, useValue: { getSites: () => of([]), getAnalytics: () => of(report) } as unknown as EnergyDataPort }]
+    });
+    TestBed.overrideComponent(ApexViewComponent, { set: { template: "", imports: [] } });
+    TestBed.inject(AuthService).loginAs("platform_admin");
+    const fixture = TestBed.createComponent(AnalyticsComponent);
+    fixture.detectChanges();
+    tick(600);
+    fixture.detectChanges();
+    const data = (fixture.componentInstance.monthlyOptions().series as Array<{ data: number[] }>)[0]!.data;
+    expect(data).toEqual([34, 0, 50, 0, 0, 0, 0, 0, 0, 0, 32.5, 0]);
+  }));
+
   it("writes the monthly change with its own sign, never a doubled one", fakeAsync(() => {
     const fixture = render();
     const root: HTMLElement = fixture.nativeElement;
@@ -626,22 +642,26 @@ describe("AnalyticsComponent with live API data", () => {
     expect(card?.querySelector(".axis-note")?.textContent).not.toContain("KWH");
   });
 
-  it("says in each unavailable card what it waits for, naming the open question that resolves it", () => {
+  it("says in each unavailable card what it waits for: an answer the client gave (not built yet) or the question still open", () => {
     const root = renderLive();
     const reason = (selector: string) => root.querySelector(selector)?.textContent?.replace(/\s+/g, " ").trim() ?? "";
     const cardReason = (title: string) =>
       Array.from(root.querySelectorAll(".report-card"))
         .find((card) => card.querySelector("h2")?.textContent?.includes(title))
         ?.querySelector(".not-available")?.textContent?.replace(/\s+/g, " ").trim();
-    expect(cardReason("Energy Saved")).toContain("question C3");
-    expect(cardReason("CO2 Mitigated")).toContain("question C4");
+    expect(cardReason("Energy Saved")).toContain("baseline and tariff of each site");
+    expect(cardReason("Energy Saved")).toContain("not built yet");
+    expect(cardReason("CO2 Mitigated")).toContain("emission factor");
+    expect(cardReason("CO2 Mitigated")).toContain("not built yet");
     expect(cardReason("Energy Efficacy Ratio")).toContain("question C5");
     expect(cardReason("Room Temperature Versus Outside Temperature")).toContain("not in the proposal");
     expect(cardReason("KWH & weather outside")).toContain("not in the proposal");
-    expect(cardReason("Sustainability Matrix")).toContain("questions C3 and C4");
+    expect(cardReason("Sustainability Matrix")).toContain("not built yet");
+    expect(cardReason("Sustainability Matrix")).not.toContain("open question");
     expect(reason(".rank-list-utilization .not-available")).toContain("No AC history in these dates");
     expect(reason(".rank-list-filters .not-available")).toContain("filter cleaning date");
-    expect(reason(".filter-panel > .not-available")).toContain("question C1");
+    expect(reason(".filter-panel > .not-available")).toContain("filter cleaning date");
+    expect(reason(".filter-panel > .not-available")).not.toContain("open question");
   });
 
   it("shows the High Utilization and Longest Filter Cleaned lists when the API sends them", () => {

@@ -15,13 +15,12 @@ describe("API values come from config/app-settings.json", () => {
 
   it("uses the AC offline time, the meter offline time and the filter interval of the file", async () => {
     const { AC_ONLINE_WINDOW_MS } = await import("./ac-state.js");
-    const { METER_SILENT_WINDOW_MS, FILTER_CLEANING_CYCLE_DAYS, ALERT_ENGINE_INTERVAL_MS } = await import("./alert-engine.js");
+    const { METER_SILENT_WINDOW_MS, ALERT_ENGINE_INTERVAL_MS } = await import("./alert-engine.js");
     const { ONLINE_WINDOW_MS, MAX_RANGE_DAYS } = await import("./insights.js");
     const { HAZARD_MIN, HAZARD_MAX } = await import("./ac-service.js");
     expect(AC_ONLINE_WINDOW_MS).toBe(settings.presence.acOfflineAfterSec * 1000);
     expect(METER_SILENT_WINDOW_MS).toBe(settings.presence.meterOfflineAfterSec * 1000);
     expect(ONLINE_WINDOW_MS).toBe(settings.presence.meterOfflineAfterSec * 1000);
-    expect(FILTER_CLEANING_CYCLE_DAYS).toBe(settings.alerts.filterCleaningIntervalDays);
     expect(ALERT_ENGINE_INTERVAL_MS).toBe(settings.alerts.engineIntervalSec * 1000);
     expect(MAX_RANGE_DAYS).toBe(settings.reports.maxRangeDays);
     expect([HAZARD_MIN, HAZARD_MAX]).toEqual([settings.alerts.hazardTemperatureMinC, settings.alerts.hazardTemperatureMaxC]);

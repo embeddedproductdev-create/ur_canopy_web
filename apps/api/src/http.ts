@@ -241,6 +241,12 @@ ${deps.devLoginEnabled ? "<p>For local testing, <code>POST /auth/dev-login</code
       const query = request.query ?? new URLSearchParams();
       return json(200, await deps.acReports.report(claims, decodeURIComponent(reportMatch[1]), query.get("period") ?? "1d"));
     }
+    const cleaningMatch = /^\/ac-units\/([^/]+)\/filter-cleanings$/.exec(path);
+    if (cleaningMatch?.[1]) {
+      const acId = decodeURIComponent(cleaningMatch[1]);
+      if (method === "GET") return json(200, await deps.acUnits.filterCleanings(claims, acId));
+      if (method === "POST") return json(201, await deps.acUnits.recordFilterCleaning(claims, acId, parseBody(request.body)));
+    }
     const acMatch = /^\/ac-units\/([^/]+)$/.exec(path);
     if (acMatch?.[1]) {
       const acId = decodeURIComponent(acMatch[1]);

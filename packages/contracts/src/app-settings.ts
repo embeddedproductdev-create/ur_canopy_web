@@ -14,15 +14,23 @@ export interface AppSettings {
   commands: { retries: number; timeoutMs: number };
   alerts: {
     engineIntervalSec: number;
-    filterCleaningIntervalDays: number;
     hazardTemperatureMinC: number;
     hazardTemperatureMaxC: number;
   };
+  /** Filter cleaning schedule (client answer C1). */
+  filterCleaning: { defaultIntervalDays: number; upcomingWithinDays: number; missedAfterDaysLate: number };
   ingest: { duplicateWindowHours: number };
+  /** Node-RED "Auto traffic" tab: how often it plays a fault (local test data). */
+  autoTraffic: {
+    faultsEnabled: boolean;
+    meterFaultEveryMin: number;
+    silentDeviceEveryMin: number;
+    hazardEveryMin: number;
+    malformedEveryMin: number;
+  };
   reports: { timeZone: string; maxRangeDays: number };
   ui: { alertsPageSize: number; locationRefreshSec: number; frequencyGaugeMinHz: number; frequencyGaugeMaxHz: number };
   planned: {
-    filterCleaning: { defaultIntervalDays: number; upcomingWithinDays: number; missedAfterDaysLate: number };
     co2: { emissionFactorKgPerKwh: number; source: string };
     abnormalConsumptionDeviationPercent: { warning: number; high: number; critical: number };
   };
@@ -56,6 +64,12 @@ function decimal(parent: Record<string, unknown>, key: string, path: Path): numb
   return value;
 }
 
+function flag(parent: Record<string, unknown>, key: string, path: Path): boolean {
+  const value = parent[key];
+  if (typeof value !== "boolean") throw new Error(`App settings: ${path}.${key} must be true or false`);
+  return value;
+}
+
 function text(parent: Record<string, unknown>, key: string, path: Path): string {
   const value = parent[key];
   if (typeof value !== "string" || value.trim() === "") {
@@ -73,8 +87,9 @@ export function parseAppSettings(raw: unknown): AppSettings {
   const ingest = section(root.ingest, "ingest");
   const reports = section(root.reports, "reports");
   const ui = section(root.ui, "ui");
+  const auto = section(root.autoTraffic, "autoTraffic");
+  const filter = section(root.filterCleaning, "filterCleaning");
   const planned = section(root.planned, "planned");
-  const filter = section(planned.filterCleaning, "planned.filterCleaning");
   const co2 = section(planned.co2, "planned.co2");
   const abnormal = section(planned.abnormalConsumptionDeviationPercent, "planned.abnormalConsumptionDeviationPercent");
 
@@ -93,14 +108,25 @@ export function parseAppSettings(raw: unknown): AppSettings {
     },
     alerts: {
       engineIntervalSec: count(alerts, "engineIntervalSec", "alerts", 1),
-      filterCleaningIntervalDays: count(alerts, "filterCleaningIntervalDays", "alerts", 1),
       hazardTemperatureMinC: decimal(alerts, "hazardTemperatureMinC", "alerts"),
       hazardTemperatureMaxC: decimal(alerts, "hazardTemperatureMaxC", "alerts"),
+    },
+    filterCleaning: {
+      defaultIntervalDays: count(filter, "defaultIntervalDays", "filterCleaning", 1),
+      upcomingWithinDays: count(filter, "upcomingWithinDays", "filterCleaning", 0),
+      missedAfterDaysLate: count(filter, "missedAfterDaysLate", "filterCleaning", 0),
     },
     ingest: { duplicateWindowHours: count(ingest, "duplicateWindowHours", "ingest", 1) },
     reports: {
       timeZone: text(reports, "timeZone", "reports"),
       maxRangeDays: count(reports, "maxRangeDays", "reports", 1),
+    },
+    autoTraffic: {
+      faultsEnabled: flag(auto, "faultsEnabled", "autoTraffic"),
+      meterFaultEveryMin: count(auto, "meterFaultEveryMin", "autoTraffic", 1),
+      silentDeviceEveryMin: count(auto, "silentDeviceEveryMin", "autoTraffic", 1),
+      hazardEveryMin: count(auto, "hazardEveryMin", "autoTraffic", 1),
+      malformedEveryMin: count(auto, "malformedEveryMin", "autoTraffic", 1),
     },
     ui: {
       alertsPageSize: count(ui, "alertsPageSize", "ui", 1),
@@ -109,11 +135,6 @@ export function parseAppSettings(raw: unknown): AppSettings {
       frequencyGaugeMaxHz: decimal(ui, "frequencyGaugeMaxHz", "ui"),
     },
     planned: {
-      filterCleaning: {
-        defaultIntervalDays: count(filter, "defaultIntervalDays", "planned.filterCleaning", 1),
-        upcomingWithinDays: count(filter, "upcomingWithinDays", "planned.filterCleaning", 0),
-        missedAfterDaysLate: count(filter, "missedAfterDaysLate", "planned.filterCleaning", 0),
-      },
       co2: {
         emissionFactorKgPerKwh: decimal(co2, "emissionFactorKgPerKwh", "planned.co2"),
         source: text(co2, "source", "planned.co2"),

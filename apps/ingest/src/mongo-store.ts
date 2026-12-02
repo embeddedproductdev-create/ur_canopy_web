@@ -243,6 +243,19 @@ export class MongoIngestStore implements IngestStore {
       },
       { upsert: true },
     );
+    // The node is alive, so the ACs on it are online: a heartbeat extends their presence (offline after
+    // presence.acOfflineAfterSec without one). Their state is untouched and their time never moves back.
+    await this.collections.acUnits.updateMany(
+      {
+        tenantId: update.tenantId,
+        siteId: update.siteId,
+        GwySerNo: heartbeat.GwySerNo,
+        NodeSerNo: heartbeat.NodeSerNo,
+        enabled: true,
+        lastSeenAt: { $not: { $gt: receivedAt } },
+      },
+      { $set: { lastSeenAt: receivedAt } },
+    );
   }
 
   async acknowledgeNodePublishPeriod(
@@ -381,7 +394,8 @@ export class MongoIngestStore implements IngestStore {
   async findAcUnit(identity: AcUnitIdentity): Promise<AcUnitRecord | null> {
     const filter = {
       GwySerNo: identity.GwySerNo,
-      NodeSerNo: identity.NodeSerNo,
+      // null also matches a unit stored without a node serial (an AC on the gateway itself).
+      NodeSerNo: identity.NodeSerNo ?? null,
       ...(identity.SlaveAddr === undefined ? {} : { SlaveAddr: identity.SlaveAddr }),
       enabled: true,
     };
@@ -406,7 +420,7 @@ export class MongoIngestStore implements IngestStore {
       siteId: unit.siteId,
       acId: unit.acId,
       GwySerNo: identity.GwySerNo,
-      NodeSerNo: identity.NodeSerNo,
+      ...(identity.NodeSerNo === undefined ? {} : { NodeSerNo: identity.NodeSerNo }),
       SlaveAddr: unit.SlaveAddr ?? identity.SlaveAddr ?? 1,
     };
   }
@@ -420,7 +434,7 @@ export class MongoIngestStore implements IngestStore {
       acId: unit.acId,
       deviceId: unit.acId,
       GwySerNo: unit.GwySerNo,
-      NodeSerNo: unit.NodeSerNo,
+      ...(unit.NodeSerNo === undefined ? {} : { NodeSerNo: unit.NodeSerNo }),
       SlaveAddr: unit.SlaveAddr,
       JsonPacketID: update.JsonPacketID,
       source: update.source,

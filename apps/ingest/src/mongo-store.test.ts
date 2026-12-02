@@ -5,16 +5,21 @@ import { MongoIngestStore } from "./mongo-store.js";
 // Records the updates MongoIngestStore sends, without a database.
 function storeWithRecordedNodes() {
   const updates: Array<{ filter: Document; update: Document }> = [];
+  const many: Array<{ filter: Document; update: Document }> = [];
   const collection = {
     updateOne: async (filter: Document, update: Document) => {
       updates.push({ filter, update });
+      return { acknowledged: true };
+    },
+    updateMany: async (filter: Document, update: Document) => {
+      many.push({ filter, update });
       return { acknowledged: true };
     },
     insertMany: async () => ({ acknowledged: true }),
   } as unknown as Collection<Document>;
   const collections = new Proxy({} as Record<string, Collection<Document>>, { get: () => collection });
   const Store = MongoIngestStore as unknown as new (client: MongoClient, collections: unknown) => MongoIngestStore;
-  return { store: new Store({} as MongoClient, collections), updates };
+  return { store: new Store({} as MongoClient, collections), updates, many };
 }
 
 const heartbeat = (Provisioned: 0 | 1) => ({
@@ -154,5 +159,27 @@ describe("MongoIngestStore node heartbeat", () => {
       receivedAt: new Date("2026-11-21T06:00:00.000Z"),
     } as Parameters<MongoIngestStore["updateNodeHeartbeat"]>[0]);
     expect(updates[0]?.update.$set.provisioned).toBe(expected);
+  });
+});
+
+describe("MongoIngestStore AC presence from the node heartbeat (firmware answer F1/F2)", () => {
+  const receivedAt = new Date("2026-11-30T10:00:00.000Z");
+
+  it("marks the enabled ACs on the node as seen, without touching their state and never moving the time back", async () => {
+    const { store, many } = storeWithRecordedNodes();
+    await store.updateNodeHeartbeat({ tenantId: "tenant-001", siteId: "site-001", heartbeat: heartbeat(1), receivedAt } as Parameters<MongoIngestStore["updateNodeHeartbeat"]>[0]);
+    expect(many).toEqual([
+      {
+        filter: {
+          tenantId: "tenant-001",
+          siteId: "site-001",
+          GwySerNo: "GWY00013",
+          NodeSerNo: "NODE00001",
+          enabled: true,
+          lastSeenAt: { $not: { $gt: receivedAt } },
+        },
+        update: { $set: { lastSeenAt: receivedAt } },
+      },
+    ]);
   });
 });

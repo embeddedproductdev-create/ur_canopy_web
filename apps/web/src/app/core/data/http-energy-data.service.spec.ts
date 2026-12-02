@@ -174,7 +174,8 @@ describe("HttpEnergyDataService AC units", () => {
     hazardMinTemp: 16,
     hazardMaxTemp: 32,
     tempLock: true,
-    filterCleaningDate: "2026-11-01"
+    filterCleaningDate: "2026-11-01",
+    filterCleaningIntervalDays: null
   }
   };
 
@@ -204,6 +205,37 @@ describe("HttpEnergyDataService AC units", () => {
     expect(await pending).toEqual([
       { gatewaySerial: "GWY00013", nodeSerial: "NODE00030", elementAddress: 7, nodeType: 1, siteId: "site-001", siteName: "Sample Office" }
     ]);
+  });
+
+  it("maps 'the gateway itself' (no node serial) from the AC nodes, and registers it without NodeSerNo", async () => {
+    const nodes = firstValueFrom(service.getAvailableAcNodes(scope));
+    http.expectOne(`${base}/ac-nodes/available`).flush([
+      { GwySerNo: "GWY00013", NodeSerNo: null, ElementAddr: null, NodeType: 0, siteId: "site-001", siteName: "Sample Office" }
+    ]);
+    expect(await nodes).toEqual([
+      { gatewaySerial: "GWY00013", nodeSerial: null, elementAddress: null, nodeType: 0, siteId: "site-001", siteName: "Sample Office" }
+    ]);
+    const pending = firstValueFrom(service.saveAcUnit(scope, { ...input, nodeSerial: null }));
+    const request = http.expectOne(`${base}/ac-units`);
+    expect("NodeSerNo" in request.request.body).toBeFalse();
+    expect(request.request.body.GwySerNo).toBe("GWY00013");
+    request.flush({ ...unit, nodeSerial: null });
+    await pending;
+  });
+
+  it("records a filter cleaning with POST and reads the history with GET", async () => {
+    const record = firstValueFrom(service.recordFilterCleaning(scope, "ac-1", { cleanedOn: "2026-11-10", technician: "R. Kumar", remarks: "Washed" }));
+    const post = http.expectOne(`${base}/ac-units/ac-1/filter-cleanings`);
+    expect(post.request.method).toBe("POST");
+    expect(post.request.body).toEqual({ cleanedOn: "2026-11-10", technician: "R. Kumar", remarks: "Washed" });
+    post.flush(unit, { status: 201, statusText: "Created" });
+    expect(await record).toEqual(unit);
+
+    const history = firstValueFrom(service.getFilterCleanings(scope, "ac-1"));
+    const get = http.expectOne(`${base}/ac-units/ac-1/filter-cleanings`);
+    expect(get.request.method).toBe("GET");
+    get.flush([{ cleanedOn: "2026-11-10", technician: "R. Kumar", remarks: "Washed", recordedAt: "2026-11-10T04:00:00.000Z" }]);
+    expect(await history).toEqual([{ cleanedOn: "2026-11-10", technician: "R. Kumar", remarks: "Washed", recordedAt: "2026-11-10T04:00:00.000Z" }]);
   });
 
   it("registers a unit with POST, using the packet field names the API expects", async () => {

@@ -35,6 +35,7 @@ import type {
   Claims,
   CommandRecord,
   CommandStatus,
+  FilterCleaningRecord,
   MeterRecord,
 } from "./types.js";
 import { nextMsgSeqNo } from "./validation.js";
@@ -216,14 +217,14 @@ export class MemoryMeterStore implements MeterStore, CommandWatcher, InsightsSto
     const used = new Set(
       [...this.acUnits.values()]
         .filter((unit) => unit.tenantId === tenantId && unit.enabled)
-        .map((unit) => `${unit.GwySerNo}|${unit.NodeSerNo}`),
+        .map((unit) => `${unit.GwySerNo}|${unit.NodeSerNo ?? ""}`),
     );
     return this.acNodes
       .filter((node) => node.tenantId === tenantId && node.provisioned)
       .filter((node) => siteIds === null || siteIds.includes(node.siteId))
       .filter((node) => node.NodeType === 1 || !used.has(`${node.GwySerNo}|${node.NodeSerNo}`))
       .map(({ GwySerNo, NodeSerNo, ElementAddr, NodeType, siteId }) => ({ GwySerNo, NodeSerNo, ElementAddr, NodeType, siteId }))
-      .sort((a, b) => a.GwySerNo.localeCompare(b.GwySerNo) || a.NodeSerNo.localeCompare(b.NodeSerNo));
+      .sort((a, b) => a.GwySerNo.localeCompare(b.GwySerNo) || (a.NodeSerNo ?? "").localeCompare(b.NodeSerNo ?? ""));
   }
 
   private readonly acEvents: Array<{ tenantId: string; acId: string; receivedAt: Date; state: Record<string, unknown> }> = [];
@@ -266,7 +267,7 @@ export class MemoryMeterStore implements MeterStore, CommandWatcher, InsightsSto
   async findAcUnitBySlot(
     tenantId: string,
     GwySerNo: string,
-    NodeSerNo: string,
+    NodeSerNo: string | null,
     SlaveAddr: number,
   ): Promise<AcUnitRecord | null> {
     return (
@@ -274,7 +275,7 @@ export class MemoryMeterStore implements MeterStore, CommandWatcher, InsightsSto
         (unit) =>
           unit.tenantId === tenantId &&
           unit.GwySerNo === GwySerNo &&
-          unit.NodeSerNo === NodeSerNo &&
+          (unit.NodeSerNo ?? null) === NodeSerNo &&
           unit.SlaveAddr === SlaveAddr,
       ) ?? null
     );
@@ -292,6 +293,18 @@ export class MemoryMeterStore implements MeterStore, CommandWatcher, InsightsSto
     const updated = { ...unit, ...patch, updatedAt: at };
     this.acUnits.set(acId, updated);
     return updated;
+  }
+
+  readonly filterCleanings: FilterCleaningRecord[] = [];
+
+  async insertFilterCleaning(record: FilterCleaningRecord): Promise<void> {
+    this.filterCleanings.push(record);
+  }
+
+  async listFilterCleanings(tenantId: string, acId: string): Promise<FilterCleaningRecord[]> {
+    return this.filterCleanings
+      .filter((record) => record.tenantId === tenantId && record.acId === acId)
+      .sort((left, right) => right.cleanedOn.localeCompare(left.cleanedOn) || right.createdAt.getTime() - left.createdAt.getTime());
   }
 
   async listMeterStatuses(tenantId: string, siteIds: readonly string[]): Promise<MeterStatusInfo[]> {
@@ -349,6 +362,12 @@ export class MemoryMeterStore implements MeterStore, CommandWatcher, InsightsSto
         alert.status === "open" &&
         this.canViewSite(claims, alert.tenantId, alert.siteId),
     ).length;
+  }
+
+  async listGateways(tenantId: string, siteIds: readonly string[] | null): Promise<GatewayRecord[]> {
+    return this.gateways
+      .filter((g) => g.tenantId === tenantId && (siteIds === null || siteIds.includes(g.siteId)))
+      .sort((left, right) => left.GwySerNo.localeCompare(right.GwySerNo));
   }
 
   async findGateway(tenantId: string, GwySerNo: string): Promise<GatewayRecord | null> {
